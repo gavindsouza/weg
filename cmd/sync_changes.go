@@ -285,10 +285,8 @@ func handleBenchSites(benchPath string, cfg *config.BenchConfig, st *state.State
 		return err
 	}
 
-	// Remove sites
-	if err := removeBenchSites(sitesDir, st, diff.SitesToRemove); err != nil {
-		return err
-	}
+	// Sites missing from the config are never dropped here: that would
+	// destroy a database. displayChanges points at 'weg site drop'.
 
 	// Update sites (install/uninstall apps)
 	if err := updateBenchSites(benchPath, st, diff.SitesToUpdate); err != nil {
@@ -329,19 +327,6 @@ func createBenchSites(sitesDir string, cfg *config.BenchConfig, st *state.State,
 			Apps:        apps,
 			DefaultSite: siteCfg != nil && siteCfg.DefaultSite,
 		})
-	}
-	return nil
-}
-
-// removeBenchSites removes sites from bench projects
-func removeBenchSites(sitesDir string, st *state.State, sitesToRemove []string) error {
-	for _, siteName := range sitesToRemove {
-		PrintInfo("Removing site %s...", siteName)
-		if err := removeSite(sitesDir, siteName); err != nil {
-			output.Warningf("failed to remove site %s (kept in state, the next sync retries): %v", siteName, err)
-			continue
-		}
-		st.RemoveSite(siteName)
 	}
 	return nil
 }
@@ -579,12 +564,6 @@ func ensureMariaDBRootPassword(benchPath, mysqlSocket string) string {
 		PrintVerbose("Warning: could not set MariaDB root password: %v", err)
 	}
 	return rootPassword
-}
-
-func removeSite(sitesDir, name string) error {
-	benchPath := filepath.Dir(sitesDir)
-	PrintVerbose("Removing site: %s", filepath.Join(sitesDir, name))
-	return services.DropSite(benchPath, name, config.DBRootPassword(benchPath), "--no-backup")
 }
 
 func installAppOnSite(benchPath, siteName, appName string) error {

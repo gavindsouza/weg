@@ -3,6 +3,8 @@ package services
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"testing"
 )
 
@@ -147,5 +149,37 @@ func TestManagerFields(t *testing.T) {
 	}
 	if m.RunID != "myrunid" {
 		t.Errorf("RunID = %q, want myrunid", m.RunID)
+	}
+}
+
+func TestStopTargets(t *testing.T) {
+	tag := []byte("PATH=/usr/bin\x00WEG_RUNNER=run1\x00")
+	other := []byte("WEG_RUNNER=run2\x00")
+	rows := []struct {
+		cmd string
+		p   procEntry
+	}{
+		{"process-compose up -f /b/process-compose.yaml", procEntry{PID: 100, PPID: 1}},
+		{"/b/env/bin/gunicorn", procEntry{PID: 200, PPID: 100, Environ: tag}},
+		{"/b/apps/frappe/node_modules/.bin/esbuild", procEntry{PID: 201, PPID: 200}},
+		{"grandchild", procEntry{PID: 202, PPID: 201}},
+		{"nvim /b/sites/common_site_config.json", procEntry{PID: 300, PPID: 50}},
+		{"/b/env/bin/python -m pylsp", procEntry{PID: 301, PPID: 300}},
+		{"/b/env/bin/python -m frappe.utils.bench_helper frappe --site x console", procEntry{PID: 302, PPID: 50}},
+		{"/other/env/bin/gunicorn", procEntry{PID: 400, PPID: 1, Environ: other}},
+		{"self", procEntry{PID: 500, PPID: 1, Environ: tag}},
+	}
+	var table []procEntry
+	for _, r := range rows {
+		table = append(table, r.p)
+	}
+
+	got := stopTargets(table, "run1", 500)
+	sort.Ints(got)
+	if !reflect.DeepEqual(got, []int{200, 201, 202}) {
+		t.Errorf("stopTargets = %v, want [200 201 202]", got)
+	}
+	if got := stopTargets(table, "", 500); len(got) != 0 {
+		t.Errorf("empty runID selected %v, want none", got)
 	}
 }

@@ -23,7 +23,7 @@ against the recorded state and applies any differences:
   - Removes deleted apps
   - Updates changed app versions
   - Creates new sites
-  - Removes deleted sites
+  - Lists sites removed from the config (drop them with 'weg site drop')
 
 By default, sync will show a preview of changes and ask for confirmation.
 

@@ -193,6 +193,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 		mgr := services.NewManager(benchPath)
 		if rtConfig, err := runtime.Load(benchPath); err == nil {
 			mgr.RunID = rtConfig.RunID
+			mgr.ProcessComposePort = rtConfig.Ports.ProcessCompose
 		}
 		_ = mgr.Stop()
 		_ = runtime.Remove(benchPath)

@@ -146,21 +146,10 @@ func runLogin(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	// Load existing config and credentials
-	config, _ := cloud.LoadConfig()
-	if config == nil {
-		config = &cloud.CloudConfig{Clouds: make(map[string]*cloud.CloudEntry)}
-	}
-	if config.Clouds == nil {
-		config.Clouds = make(map[string]*cloud.CloudEntry)
-	}
-
-	creds, _ := cloud.LoadCredentials()
-	if creds == nil {
-		creds = &cloud.CloudCredentials{Clouds: make(map[string]*cloud.CloudAuth)}
-	}
-	if creds.Clouds == nil {
-		creds.Clouds = make(map[string]*cloud.CloudAuth)
+	// Load only the scope being written, so the other scope is not copied into it
+	config, creds, err := cloud.LoadScope(loginGlobal)
+	if err != nil {
+		return wegerrors.Config("credentials", "read", err)
 	}
 
 	// Update config

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -172,6 +173,9 @@ func (m *Manager) StopWithTimeout(timeoutSecs int, forceKill bool) error {
 	if forceKill {
 		pcArgs = append(pcArgs, "-k") // Send SIGKILL instead of SIGTERM
 	}
+	if m.ProcessComposePort > 0 {
+		pcArgs = append(pcArgs, "-p", strconv.Itoa(m.ProcessComposePort))
+	}
 
 	if m.isDevboxProject() {
 		// Stop process-compose first
@@ -202,59 +206,83 @@ func (m *Manager) StopWithTimeout(timeoutSecs int, forceKill bool) error {
 	return nil
 }
 
-// killOrphanedProcesses kills any remaining frappe processes for this bench
+// killOrphanedProcesses signals only the processes this run started
 func (m *Manager) killOrphanedProcesses() {
-	// Kill by RunID if available (precise matching via environment)
 	if m.RunID != "" {
 		m.killByRunID()
 	}
-
-	// Kill orphaned child processes (e.g. esbuild, yarn) that may have been
-	// reparented to init and lost their WEG_RUNNER env var.
-	// Uses /proc cmdline scanning instead of pkill -f to avoid matching
-	// unrelated processes with similar path substrings.
-	m.killByPathPatterns()
 }
 
-// killByRunID kills all processes with WEG_RUNNER=<runID> in their environment
-func (m *Manager) killByRunID() {
-	pattern := fmt.Sprintf("WEG_RUNNER=%s", m.RunID)
-
-	m.forEachProc(func(pid string) {
-		envData, err := os.ReadFile(fmt.Sprintf("/proc/%s/environ", pid))
-		if err != nil {
-			return
-		}
-		if containsNullDelimited(envData, pattern) {
-			syscall.Kill(atoiUnsafe(pid), syscall.SIGTERM)
-		}
-	})
+// procEntry is one row of the process table stopTargets reads.
+type procEntry struct {
+	PID, PPID int
+	Environ   []byte // raw /proc/<pid>/environ, NUL-separated
 }
 
-// killByPathPatterns kills processes whose cmdline contains bench-specific paths
-func (m *Manager) killByPathPatterns() {
-	patterns := []string{
-		filepath.Join(m.BenchPath, "sites"),                    // gunicorn, bench commands
-		filepath.Join(m.BenchPath, "apps/frappe/socketio.js"),  // socketio
-		filepath.Join(m.BenchPath, "apps/frappe/node_modules"), // esbuild, yarn
-		filepath.Join(m.BenchPath, ".devbox"),                  // devbox-spawned node/yarn
-		filepath.Join(m.BenchPath, "env"),                      // workers, scheduler, watch
+// stopTargets returns the processes weg started for runID: every process
+// tagged WEG_RUNNER=<runID> and everything descended from one. It never
+// returns self, init, or a process with no tagged ancestor.
+func stopTargets(procs []procEntry, runID string, self int) []int {
+	if runID == "" {
+		return nil
 	}
+	tag := "WEG_RUNNER=" + runID
+	children := map[int][]int{}
+	var queue []int
+	for _, p := range procs {
+		children[p.PPID] = append(children[p.PPID], p.PID)
+		if containsNullDelimited(p.Environ, tag) {
+			queue = append(queue, p.PID)
+		}
+	}
+	seen := map[int]bool{}
+	var out []int
+	for len(queue) > 0 {
+		pid := queue[0]
+		queue = queue[1:]
+		if seen[pid] || pid <= 1 || pid == self {
+			continue
+		}
+		seen[pid] = true
+		out = append(out, pid)
+		queue = append(queue, children[pid]...)
+	}
+	return out
+}
 
+// readProcTable snapshots pid, parent pid and environment of every process.
+func (m *Manager) readProcTable() []procEntry {
+	var table []procEntry
 	m.forEachProc(func(pid string) {
-		cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%s/cmdline", pid))
+		stat, err := os.ReadFile("/proc/" + pid + "/stat")
 		if err != nil {
 			return
 		}
-		// cmdline is null-delimited; join to match against full command
-		cmd := string(bytes.ReplaceAll(cmdline, []byte{0}, []byte(" ")))
-		for _, pattern := range patterns {
-			if strings.Contains(cmd, pattern) {
-				syscall.Kill(atoiUnsafe(pid), syscall.SIGTERM)
-				return
-			}
+		// comm may contain spaces and parens: parse after the last ')'
+		s := string(stat)
+		i := strings.LastIndexByte(s, ')')
+		if i < 0 || i+2 > len(s) {
+			return
 		}
+		fields := strings.Fields(s[i+2:])
+		if len(fields) < 2 {
+			return
+		}
+		ppid, err := strconv.Atoi(fields[1])
+		if err != nil {
+			return
+		}
+		env, _ := os.ReadFile("/proc/" + pid + "/environ") // unreadable: cannot be tagged
+		table = append(table, procEntry{PID: atoiUnsafe(pid), PPID: ppid, Environ: env})
 	})
+	return table
+}
+
+// killByRunID signals the processes started for this run
+func (m *Manager) killByRunID() {
+	for _, pid := range stopTargets(m.readProcTable(), m.RunID, os.Getpid()) {
+		syscall.Kill(pid, syscall.SIGTERM)
+	}
 }
 
 // forEachProc iterates over numeric /proc entries (PIDs)

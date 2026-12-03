@@ -180,14 +180,30 @@ func SaveCredentials(creds *CloudCredentials, global bool) error {
 		return err
 	}
 
-	// Encode to TOML
-	data, err := tomlMarshal(creds)
-	if err != nil {
-		return err
-	}
+	// Only the cloud table is ours; keep what other commands store in the file.
+	return fsutil.UpdateTOMLTable(path, "cloud", creds.Clouds, 0600)
+}
 
-	// Write with restricted permissions (0600 = owner read/write only)
-	return fsutil.AtomicWrite(path, data, 0600)
+// LoadScope loads only one scope's config and credentials, for callers that write that scope back.
+func LoadScope(global bool) (*CloudConfig, *CloudCredentials, error) {
+	globalConfig, localConfig, globalCreds, localCreds, err := ConfigPaths()
+	if err != nil {
+		return nil, nil, err
+	}
+	cfgPath, credPath := localConfig, localCreds
+	if global {
+		cfgPath, credPath = globalConfig, globalCreds
+	}
+	config := &CloudConfig{Clouds: map[string]*CloudEntry{}}
+	creds := &CloudCredentials{Clouds: map[string]*CloudAuth{}}
+	for path, dst := range map[string]any{cfgPath: config, credPath: creds} {
+		if data, err := os.ReadFile(path); err == nil {
+			if _, err := toml.Decode(string(data), dst); err != nil {
+				return nil, nil, fmt.Errorf("invalid %s: %w", path, err)
+			}
+		}
+	}
+	return config, creds, nil
 }
 
 // GetCloudClient returns a configured client for the specified cloud (or default)

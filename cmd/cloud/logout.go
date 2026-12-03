@@ -6,6 +6,7 @@ import (
 
 	"github.com/gavindsouza/weg/internal/cloud"
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
+	"github.com/gavindsouza/weg/internal/fsutil"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/spf13/cobra"
 )
@@ -49,15 +50,17 @@ func runLogout(cmd *cobra.Command, args []string) error {
 		cloudName = args[0]
 	}
 
-	// Load existing config and credentials
-	config, _ := cloud.LoadConfig()
-	creds, _ := cloud.LoadCredentials()
-
-	if cloudName == "" && config != nil {
-		cloudName = config.Default
+	// The default name comes from the merged view; the edit applies to one scope only.
+	merged, _ := cloud.LoadConfig()
+	if cloudName == "" && merged != nil {
+		cloudName = merged.Default
 	}
 	if cloudName == "" {
 		cloudName = "frappe"
+	}
+	config, creds, err := cloud.LoadScope(logoutGlobal)
+	if err != nil {
+		return wegerrors.Config("credentials", "read", err)
 	}
 
 	// Check if we have credentials for this cloud
@@ -113,14 +116,14 @@ func removeAllCredentials(global bool) error {
 		if err := os.Remove(globalConfig); err == nil {
 			removed = append(removed, globalConfig)
 		}
-		if err := os.Remove(globalCreds); err == nil {
+		if fsutil.FileExists(globalCreds) && fsutil.UpdateTOMLTable(globalCreds, "cloud", nil, 0600) == nil {
 			removed = append(removed, globalCreds)
 		}
 	} else {
 		if err := os.Remove(localConfig); err == nil {
 			removed = append(removed, localConfig)
 		}
-		if err := os.Remove(localCreds); err == nil {
+		if fsutil.FileExists(localCreds) && fsutil.UpdateTOMLTable(localCreds, "cloud", nil, 0600) == nil {
 			removed = append(removed, localCreds)
 		}
 	}
