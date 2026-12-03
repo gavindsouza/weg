@@ -8,8 +8,6 @@ NEVER modify files inside `.weg/` — it is managed infrastructure.
 | Anti-pattern                                 | weg command                         |
 |----------------------------------------------|-------------------------------------|
 | `bench --site X migrate`                       | `weg db migrate`                    |
-| `bench --site X clear-cache`                   | `weg cache clear`                   |
-| `bench build`                                  | `weg build`                         |
 | `cd .weg && env/bin/python -c "import..."`   | `weg py "print(frappe.get_all(...))"` |
 | `curl localhost:8000/api/resource/...`         | `weg api get DocType/name`           |
 | `mysql -e "SELECT..."`                       | `weg api get DocType --filters '{}'` |
@@ -186,7 +184,7 @@ _("User {0} not found").format(user)
 mysql -e "ALTER TABLE tabUser ADD COLUMN custom_field VARCHAR(255)"
 
 # GOOD - edit DocType JSON, then migrate
-weg migrate
+weg db migrate
 ```
 
 ### Data Changes - Use Frappe API, Not Raw SQL
@@ -227,7 +225,7 @@ names = frappe.get_all("User", filters={"enabled": 1}, pluck="name")
 curl -X POST localhost:8000/api/resource/DocType -d '...'
 
 # GOOD - create JSON files in doctype directory, then:
-weg migrate
+weg db migrate
 ```
 
 ## Quick Reference
@@ -241,7 +239,7 @@ weg migrate
 | `frappe.db.get_value(Single, Single, field)` | `frappe.db.get_single_value()` |
 | `map()/filter()` | List comprehensions |
 | Global DB calls | Wrap in functions |
-| `ALTER TABLE` | Edit JSON + `weg migrate` |
+| `ALTER TABLE` | Edit JSON + `weg db migrate` |
 | `mysql -e "UPDATE..."` | `weg api call frappe.client.set_value` |
 | `mysql -e "SELECT..."` | `weg api call frappe.client.get_list` |
 | `frappe.db.sql("SELECT x...")` | `frappe.get_all(pluck="x")` |

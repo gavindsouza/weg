@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 )
 
 var tools = []Tool{
@@ -40,12 +39,6 @@ type Tool struct {
 	InstallURL string
 	BinName    string
 	Archive    string
-}
-
-type FrappeApp struct {
-	Name   string
-	Url    string
-	Branch string
 }
 
 func EnsureToolsInstalled() {
@@ -187,49 +180,6 @@ func installTool(tool Tool) error {
 	pathSet := strings.Contains(os.Getenv("PATH"), localBin)
 	if !pathSet {
 		fmt.Printf("⚠️  Please add %s to your PATH manually.\n", localBin)
-	}
-
-	return nil
-}
-
-func CloneRepos(repos []FrappeApp, baseDir string) error {
-	var wg sync.WaitGroup
-	errChan := make(chan error, len(repos))
-
-	for _, repo := range repos {
-		wg.Add(1)
-		go func(r FrappeApp) {
-			defer wg.Done()
-			target := filepath.Join(baseDir, r.Name)
-
-			// Skip if already cloned
-			if _, err := os.Stat(target); err == nil {
-				return
-			}
-
-			// Clone with branch if specified
-			args := []string{"clone", "--depth=1"}
-			if r.Branch != "" {
-				args = append(args, "-b", r.Branch)
-			}
-			args = append(args, r.Url, target)
-
-			cmd := exec.Command("git", args...)
-			output, err := cmd.CombinedOutput()
-			if err != nil {
-				errChan <- fmt.Errorf("failed to clone %s: %v\n%s", r.Url, err, string(output))
-			}
-		}(repo)
-	}
-
-	wg.Wait()
-	close(errChan)
-
-	if len(errChan) > 0 {
-		for err := range errChan {
-			fmt.Fprintln(os.Stderr, err)
-		}
-		return fmt.Errorf("one or more clones failed")
 	}
 
 	return nil

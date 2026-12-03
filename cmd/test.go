@@ -23,7 +23,7 @@ when the app specifies multiple compatible Frappe versions in pyproject.toml.
 Examples:
   weg test                     # Run tests with default Frappe version
   weg test --all-versions      # Run tests against all compatible versions
-  weg test --version 14        # Run tests with Frappe 14
+  weg test --version 15        # Run tests with Frappe 15
   weg test --parallel          # Run multi-version tests in parallel
   weg test -- -v -x            # Pass arguments to pytest
   weg test --module myapp.tests.test_api`,
@@ -280,6 +280,6 @@ func runVersionTest(benchPath, appName, site, version string, args []string) tes
 }
 
 func isValidVersion(version string) bool {
-	return version == "13" || version == "14" || version == "15" || version == "16" ||
+	return version == "15" || version == "16" ||
 		tools.NormalizeFrappeVersion(version) != ""
 }

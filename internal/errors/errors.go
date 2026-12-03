@@ -316,20 +316,3 @@ func IsUserError(err error) bool {
 		As(err, &notFoundErr) ||
 		As(err, &notWegProject)
 }
-
-// IsRetryable returns true if the error might succeed on retry
-// (typically network errors).
-func IsRetryable(err error) bool {
-	if err == nil {
-		return false
-	}
-
-	var apiErr *APIError
-	if As(err, &apiErr) {
-		// Server errors (5xx) are typically retryable
-		// Rate limiting (429) is retryable
-		return apiErr.StatusCode >= 500 || apiErr.StatusCode == 429
-	}
-
-	return false
-}

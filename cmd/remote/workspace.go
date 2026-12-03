@@ -33,9 +33,6 @@ func refreshWorkspaceAfterPull(dirName string) {
 	for _, f := range res.Conflicts {
 		output.Warningf("Workspace conflict (local edits vs synced JSON): %s", f)
 	}
-	if len(res.Conflicts) > 0 {
-		output.Warningf("Resolve with 'weg workspace collapse --force' (keep edits) or 'weg workspace expand --force' (keep JSON)")
-	}
 	for _, e := range res.Errors {
 		output.Warningf("Workspace refresh error: %s", e)
 	}

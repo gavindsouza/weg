@@ -188,13 +188,6 @@ func Printf(format string, args ...any) {
 	}
 }
 
-// Verbose prints a message only at Verbose level or higher.
-func Verbose(message string) {
-	if Level >= VerbosityVerbose {
-		fmt.Fprintln(Writer, message)
-	}
-}
-
 // Verbosef prints a formatted message only at Verbose level or higher.
 func Verbosef(format string, args ...any) {
 	if Level >= VerbosityVerbose {

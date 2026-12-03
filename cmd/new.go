@@ -31,9 +31,8 @@ Examples:
   weg new ./apps/my-app        # Create at specific path
   weg new my-app --version 15  # Specify Frappe version
 
-When to use which: 'weg new' creates a brand-new app; use 'weg create' for
-a new bench, 'weg init' for an existing project, and 'weg run' to try out
-an existing app.`,
+When to use which: 'weg new' creates a brand-new app; use 'weg init' for an
+existing project.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: runNew,
 }
@@ -50,7 +49,7 @@ var (
 
 func init() {
 	rootCmd.AddCommand(newCmd)
-	newCmd.Flags().StringVar(&newAppVersion, "version", "", "Frappe version (14, 15, 16)")
+	newCmd.Flags().StringVar(&newAppVersion, "version", "", "Frappe version (15, 16)")
 	newCmd.Flags().StringVar(&newAppDatabase, "database", "", "Database (mariadb, postgres, sqlite)")
 	newCmd.Flags().StringVar(&newAppTitle, "title", "", "App title")
 	newCmd.Flags().StringVar(&newAppAuthor, "author", "", "Author name")
@@ -139,7 +138,7 @@ func runNew(cmd *cobra.Command, args []string) error {
 	if version == "" {
 		version = "15"
 		if !yes {
-			fmt.Printf("Frappe version (14/15/16) [%s]: ", version)
+			fmt.Printf("Frappe version (15/16) [%s]: ", version)
 			if input, _ := reader.ReadString('\n'); strings.TrimSpace(input) != "" {
 				version = strings.TrimSpace(input)
 			}
@@ -147,8 +146,8 @@ func runNew(cmd *cobra.Command, args []string) error {
 	}
 
 	// Validate version
-	if version != "14" && version != "15" && version != "16" {
-		return errors.Validation("version", fmt.Sprintf("must be 14, 15, or 16, got %s", version))
+	if version != "15" && version != "16" {
+		return errors.Validation("version", fmt.Sprintf("must be 15 or 16, got %s", version))
 	}
 
 	// Database

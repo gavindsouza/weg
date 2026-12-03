@@ -13,6 +13,5 @@ var DoctypeCmd = &cobra.Command{
 Examples:
   weg doctype list                       # List custom doctypes
   weg doctype list myapp                 # List doctypes in app
-  weg doctype show User                  # Show DocType structure
-  weg doctype reload myapp module MyDoc  # Reload from disk`,
+  weg doctype show User                  # Show DocType structure`,
 }

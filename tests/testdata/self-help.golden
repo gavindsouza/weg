@@ -2,16 +2,12 @@ Manage the weg CLI tool and its system-level dependencies.
 
 Examples:
   weg self install-tools   # Install devbox, direnv, etc
-  weg self doctor          # Check system compatibility
-  weg self update          # Update weg to latest version
 
 Usage:
   weg self [command]
 
 Available Commands:
-  doctor        Check system setup and environment compatibility
   install-tools Install required tools (devbox, direnv, etc)
-  update        Update weg to the latest version
 
 Flags:
   -h, --help   help for self

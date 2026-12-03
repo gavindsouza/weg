@@ -36,7 +36,7 @@ var (
 )
 
 func init() {
-	newCmd.Flags().StringVar(&newVersion, "version", "", "Frappe version (14, 15, 16)")
+	newCmd.Flags().StringVar(&newVersion, "version", "", "Frappe version (15, 16)")
 	newCmd.Flags().StringVar(&newDatabase, "database", "", "Database (mariadb, postgres, sqlite)")
 }
 
@@ -70,8 +70,8 @@ func runNew(cmd *cobra.Command, args []string) error {
 	}
 
 	// Validate version
-	if version != "14" && version != "15" && version != "16" {
-		return wegerrors.Validation("version", fmt.Sprintf("must be 14, 15, or 16, got %s", version))
+	if version != "15" && version != "16" {
+		return wegerrors.Validation("version", fmt.Sprintf("must be 15 or 16, got %s", version))
 	}
 
 	// Get database
@@ -187,7 +187,7 @@ node_modules/
 
 func promptForVersion() (string, error) {
 	reader := bufio.NewReader(os.Stdin)
-	fmt.Print("Frappe version (14/15/16) [15]: ")
+	fmt.Print("Frappe version (15/16) [15]: ")
 	answer, err := reader.ReadString('\n')
 	if err != nil {
 		return "15", nil

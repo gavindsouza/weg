@@ -16,14 +16,10 @@ Usage:
 
 Getting Started:
   bootstrap   Migrate an existing project into weg management
-  create      Create a new Frappe bench with Devbox
   init        Initialize weg in a directory
   new         Create a new Frappe app
-  run         Clone and run a Frappe app instantly
-  scaffold    Scaffold development tooling into your project
 
 Daily Development:
-  build       Build assets and frontend
   doctor      Check environment health
   log         View and manage logs
   restart     Restart development services
@@ -35,38 +31,27 @@ Daily Development:
 
 Site & Data:
   api         Make API calls to Frappe sites
-  cache       Manage Frappe cache
   db          Database operations
   doc         Document operations
   doctype     DocType operations
   exec        Run a command in the bench context
-  fixtures    Manage data fixtures
   py          Run Python with frappe context pre-loaded
-  scheduler   Manage the background job scheduler
   site        Manage Frappe sites
-  user        User management
 
 Apps:
   add         Add an app to the project
   app         Manage Frappe apps
   remove      Remove an app from the project
   update      Update apps to latest versions
-  upgrade     Upgrade Frappe to next version
 
 Deployment:
   bench       Run bench commands
-  cloud       Frappe Cloud operations
-  docker      Docker Compose operations
-  image       Build and manage container images
   remote      Work with remote Frappe sites
 
 Weg Itself:
-  config      View and modify weg configuration
   convert     Convert between app-centric and bench-centric modes
-  mcp         MCP server for AI assistant integration
   self        Manage weg itself and its dependencies
   version     Show version information
-  workspace   Manage expanded code workspace
 
 Additional Commands:
   completion  Generate the autocompletion script for the specified shell

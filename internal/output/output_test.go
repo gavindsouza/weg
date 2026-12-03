@@ -2,7 +2,6 @@ package output
 
 import (
 	"bytes"
-	"net/http"
 	"strings"
 	"testing"
 )
@@ -107,109 +106,6 @@ func TestTable(t *testing.T) {
 	}
 	if !strings.Contains(output, "running") {
 		t.Error("expected running in output")
-	}
-}
-
-func TestTableEmpty(t *testing.T) {
-	var buf bytes.Buffer
-	table := NewTableWriter(&buf, "Name", "Status")
-
-	if !table.Empty() {
-		t.Error("expected table to be empty")
-	}
-
-	table.Row("site1", "running")
-
-	if table.Empty() {
-		t.Error("expected table to not be empty")
-	}
-}
-
-func TestRedact(t *testing.T) {
-	tests := []struct {
-		input string
-		want  string
-	}{
-		{"", ""},
-		{"short", "***"},          // < 8 chars
-		{"exactly8", "exa***ly8"}, // exactly 8 chars
-		{"longsecretvalue", "lon***lue"},
-		{"abcdefghij", "abc***hij"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			got := Redact(tt.input)
-			if got != tt.want {
-				t.Errorf("Redact(%q) = %q, want %q", tt.input, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestIsSecretField(t *testing.T) {
-	secrets := []string{
-		"password", "PASSWORD", "Password",
-		"api_key", "API_KEY", "ApiKey",
-		"secret", "token", "authorization",
-	}
-
-	for _, name := range secrets {
-		if !IsSecretField(name) {
-			t.Errorf("IsSecretField(%q) = false, want true", name)
-		}
-	}
-
-	// Substring matching: compound field names containing secret keywords
-	substringSecrets := []string{
-		"db_password", "db_password_hash", "admin_password",
-		"api_token_v2", "access_token_expiry", "refresh_token_hash",
-	}
-
-	for _, name := range substringSecrets {
-		if !IsSecretField(name) {
-			t.Errorf("IsSecretField(%q) = false, want true (substring match)", name)
-		}
-	}
-
-	nonSecrets := []string{
-		"name", "email", "status", "url", "path",
-	}
-
-	for _, name := range nonSecrets {
-		if IsSecretField(name) {
-			t.Errorf("IsSecretField(%q) = true, want false", name)
-		}
-	}
-}
-
-func TestRedactMap(t *testing.T) {
-	input := map[string]any{
-		"name":     "test",
-		"password": "supersecret123",
-		"api_key":  "abc123xyz789",
-		"nested": map[string]any{
-			"token": "nestedtoken",
-		},
-	}
-
-	result := RedactMap(input)
-
-	if result["name"] != "test" {
-		t.Errorf("name should not be redacted, got %v", result["name"])
-	}
-
-	if result["password"] == "supersecret123" {
-		t.Error("password should be redacted")
-	}
-
-	if result["api_key"] == "abc123xyz789" {
-		t.Error("api_key should be redacted")
-	}
-
-	nested := result["nested"].(map[string]any)
-	if nested["token"] == "nestedtoken" {
-		t.Error("nested token should be redacted")
 	}
 }
 
@@ -398,34 +294,6 @@ func TestSymbols_JSONMode(t *testing.T) {
 	}
 }
 
-func TestTraceEnabled(t *testing.T) {
-	SaveForTest(t)
-
-	// Test: trace disabled at debug level
-	Level = VerbosityDebug
-	DebugCategories = nil
-	if TraceEnabled(DebugConfig) {
-		t.Error("expected trace disabled at debug level")
-	}
-
-	// Test: trace enabled at trace level
-	Level = VerbosityTrace
-	DebugCategories = nil
-	if !TraceEnabled(DebugConfig) {
-		t.Error("expected trace enabled at trace level")
-	}
-
-	// Test: specific category
-	Level = VerbosityTrace
-	DebugCategories = map[DebugCategory]bool{DebugConfig: true}
-	if !TraceEnabled(DebugConfig) {
-		t.Error("expected config category enabled")
-	}
-	if TraceEnabled(DebugNet) {
-		t.Error("expected net category disabled")
-	}
-}
-
 func TestDebugOutput(t *testing.T) {
 	SaveForTest(t)
 
@@ -435,7 +303,7 @@ func TestDebugOutput(t *testing.T) {
 	DebugCategories = nil
 	ShowTimestamps = false
 
-	Debug(DebugConfig, "test message")
+	Debugf(DebugConfig, "test message")
 
 	output := buf.String()
 	if !strings.Contains(output, "[DEBUG]") {
@@ -466,43 +334,6 @@ func TestDebugf(t *testing.T) {
 	}
 }
 
-func TestTraceOutput(t *testing.T) {
-	SaveForTest(t)
-
-	var buf bytes.Buffer
-	ErrWriter = &buf
-	Level = VerbosityTrace
-	DebugCategories = nil
-	ShowTimestamps = false
-
-	Trace(DebugFS, "reading file")
-
-	output := buf.String()
-	if !strings.Contains(output, "[TRACE]") {
-		t.Errorf("expected [TRACE] prefix, got %q", output)
-	}
-	if !strings.Contains(output, "fs:") {
-		t.Errorf("expected category in output, got %q", output)
-	}
-}
-
-func TestTracef(t *testing.T) {
-	SaveForTest(t)
-
-	var buf bytes.Buffer
-	ErrWriter = &buf
-	Level = VerbosityTrace
-	DebugCategories = nil
-	ShowTimestamps = false
-
-	Tracef(DebugExec, "running %s", "git status")
-
-	output := buf.String()
-	if !strings.Contains(output, "running git status") {
-		t.Errorf("expected formatted message, got %q", output)
-	}
-}
-
 func TestDebugWithTimestamps(t *testing.T) {
 	SaveForTest(t)
 
@@ -512,7 +343,7 @@ func TestDebugWithTimestamps(t *testing.T) {
 	DebugCategories = nil
 	ShowTimestamps = true
 
-	Debug(DebugConfig, "test")
+	Debugf(DebugConfig, "test")
 
 	output := buf.String()
 	// Timestamp format: [DEBUG 14:23:01.123]
@@ -528,128 +359,10 @@ func TestDebugDisabled(t *testing.T) {
 	ErrWriter = &buf
 	Level = VerbosityNormal
 
-	Debug(DebugConfig, "should not appear")
+	Debugf(DebugConfig, "should not appear")
 
 	if buf.Len() > 0 {
 		t.Errorf("expected no output at normal level, got %q", buf.String())
-	}
-}
-
-func TestItem(t *testing.T) {
-	SaveForTest(t)
-
-	type TestItem struct {
-		Name   string `json:"name"`
-		Status string `json:"status"`
-		Count  int    `json:"count"`
-	}
-
-	item := TestItem{Name: "test", Status: "active", Count: 42}
-
-	var buf bytes.Buffer
-	Writer = &buf
-	CurrentFormat = FormatTable
-
-	err := Item(item)
-	if err != nil {
-		t.Fatalf("Item() error = %v", err)
-	}
-
-	output := buf.String()
-	if !strings.Contains(output, "FIELD") {
-		t.Error("expected FIELD header in table output")
-	}
-	if !strings.Contains(output, "test") {
-		t.Error("expected name value in output")
-	}
-}
-
-func TestItem_JSON(t *testing.T) {
-	SaveForTest(t)
-
-	type TestItem struct {
-		Name string `json:"name"`
-	}
-
-	var buf bytes.Buffer
-	Writer = &buf
-	CurrentFormat = FormatJSON
-
-	err := Item(TestItem{Name: "test"})
-	if err != nil {
-		t.Fatalf("Item() error = %v", err)
-	}
-
-	output := buf.String()
-	if !strings.Contains(output, `"name"`) {
-		t.Error("expected JSON output")
-	}
-}
-
-func TestItem_Plain(t *testing.T) {
-	SaveForTest(t)
-
-	type TestItem struct {
-		Name   string `json:"name"`
-		Status string `json:"status"`
-	}
-
-	var buf bytes.Buffer
-	Writer = &buf
-	CurrentFormat = FormatPlain
-
-	err := Item(TestItem{Name: "mysite", Status: "running"})
-	if err != nil {
-		t.Fatalf("Item() error = %v", err)
-	}
-
-	output := buf.String()
-	if !strings.Contains(output, "mysite") {
-		t.Error("expected name in plain output")
-	}
-	if !strings.Contains(output, "status=running") {
-		t.Error("expected status=running in plain output")
-	}
-}
-
-func TestItem_Quiet(t *testing.T) {
-	SaveForTest(t)
-
-	type TestItem struct {
-		Name   string `json:"name"`
-		Status string `json:"status"`
-	}
-
-	var buf bytes.Buffer
-	Writer = &buf
-	CurrentFormat = FormatQuiet
-
-	err := Item(TestItem{Name: "mysite", Status: "running"})
-	if err != nil {
-		t.Fatalf("Item() error = %v", err)
-	}
-
-	output := strings.TrimSpace(buf.String())
-	if output != "mysite" {
-		t.Errorf("expected only name in quiet output, got %q", output)
-	}
-}
-
-func TestItem_NonStruct(t *testing.T) {
-	SaveForTest(t)
-
-	var buf bytes.Buffer
-	Writer = &buf
-	CurrentFormat = FormatTable
-
-	err := Item("just a string")
-	if err != nil {
-		t.Fatalf("Item() error = %v", err)
-	}
-
-	output := strings.TrimSpace(buf.String())
-	if output != "just a string" {
-		t.Errorf("expected string value, got %q", output)
 	}
 }
 
@@ -762,28 +475,6 @@ func TestPrintf(t *testing.T) {
 	}
 }
 
-func TestVerbose(t *testing.T) {
-	SaveForTest(t)
-
-	var buf bytes.Buffer
-	Writer = &buf
-
-	// Test: not shown at normal level
-	Level = VerbosityNormal
-	Verbose("should not appear")
-	if buf.Len() > 0 {
-		t.Errorf("expected no output at normal level")
-	}
-
-	// Test: shown at verbose level
-	buf.Reset()
-	Level = VerbosityVerbose
-	Verbose("visible message")
-	if !strings.Contains(buf.String(), "visible message") {
-		t.Errorf("expected message at verbose level")
-	}
-}
-
 func TestVerbosef(t *testing.T) {
 	SaveForTest(t)
 
@@ -841,25 +532,6 @@ func TestWarning(t *testing.T) {
 	}
 }
 
-func TestError(t *testing.T) {
-	SaveForTest(t)
-
-	var buf bytes.Buffer
-	ErrWriter = &buf
-	Level = VerbosityNormal
-	CurrentFormat = FormatTable
-
-	Error("something failed")
-
-	output := buf.String()
-	if !strings.Contains(output, SymbolError) {
-		t.Errorf("expected error symbol, got %q", output)
-	}
-	if !strings.Contains(output, "something failed") {
-		t.Errorf("expected message, got %q", output)
-	}
-}
-
 func TestInfo(t *testing.T) {
 	SaveForTest(t)
 
@@ -876,67 +548,6 @@ func TestInfo(t *testing.T) {
 	}
 	if !strings.Contains(output, "informational message") {
 		t.Errorf("expected message, got %q", output)
-	}
-}
-
-func TestRedactString(t *testing.T) {
-	tests := []struct {
-		input    string
-		contains string
-		desc     string
-	}{
-		{
-			input:    `Authorization: Bearer abc123_token-test.value`,
-			contains: "***",
-			desc:     "bearer token should be redacted",
-		},
-		{
-			input:    `Authorization: Basic dXNlcm5hbWU6cGFzc3dvcmQ=`,
-			contains: "***",
-			desc:     "basic auth should be redacted",
-		},
-		{
-			input:    `abc1234567890123456:secret1234567890123`,
-			contains: "***",
-			desc:     "key:secret format (16+ chars each) should be redacted",
-		},
-		{
-			input:    `no secrets here`,
-			contains: "no secrets here",
-			desc:     "non-matching strings should pass through",
-		},
-		{
-			input:    `token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U`,
-			contains: "***",
-			desc:     "JWT token should be redacted",
-		},
-		{
-			input:    `aws_key: AKIAIOSFODNN7EXAMPLE`,
-			contains: "***",
-			desc:     "AWS access key ID should be redacted",
-		},
-		{
-			input:    `token: ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij`,
-			contains: "***",
-			desc:     "GitHub classic PAT should be redacted",
-		},
-		{
-			input:    `token: github_pat_ABCDEFGHIJKLMNOPQRSTUVw`,
-			contains: "***",
-			desc:     "GitHub fine-grained PAT should be redacted",
-		},
-		{
-			input:    `token: gho_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij`,
-			contains: "***",
-			desc:     "GitHub OAuth token should be redacted",
-		},
-	}
-
-	for _, tt := range tests {
-		got := RedactString(tt.input)
-		if !strings.Contains(got, tt.contains) {
-			t.Errorf("%s: RedactString(%q) = %q, want to contain %q", tt.desc, tt.input, got, tt.contains)
-		}
 	}
 }
 
@@ -1029,105 +640,6 @@ func TestStatusf(t *testing.T) {
 	}
 	if !strings.Contains(output, "processing 3 of 10") {
 		t.Errorf("expected formatted message, got %q", output)
-	}
-}
-
-func TestStep(t *testing.T) {
-	SaveForTest(t)
-
-	var buf bytes.Buffer
-	Writer = &buf
-	Level = VerbosityNormal
-	CurrentFormat = FormatTable
-
-	Step(2, 5, "Installing dependencies")
-
-	output := buf.String()
-	if !strings.Contains(output, "[2/5]") {
-		t.Errorf("expected step number, got %q", output)
-	}
-	if !strings.Contains(output, "Installing dependencies") {
-		t.Errorf("expected message, got %q", output)
-	}
-}
-
-func TestStepf(t *testing.T) {
-	SaveForTest(t)
-
-	var buf bytes.Buffer
-	Writer = &buf
-	Level = VerbosityNormal
-	CurrentFormat = FormatTable
-
-	Stepf(1, 3, "Building %s", "app.go")
-
-	output := buf.String()
-	if !strings.Contains(output, "[1/3]") {
-		t.Errorf("expected step number, got %q", output)
-	}
-	if !strings.Contains(output, "Building app.go") {
-		t.Errorf("expected formatted message, got %q", output)
-	}
-}
-
-func TestRedactHeaders(t *testing.T) {
-	headers := http.Header{
-		"Authorization": []string{"Bearer token123456789012345"},
-		"Content-Type":  []string{"application/json"},
-		"X-Api-Key":     []string{"secret-api-key-12345678901"},
-		"X-Request-Id":  []string{"abc123"},
-		"Cookie":        []string{"session=secretsessionvalue12345"},
-	}
-
-	redacted := RedactHeaders(headers)
-
-	// Non-sensitive headers should be unchanged
-	if redacted.Get("Content-Type") != "application/json" {
-		t.Errorf("Content-Type should be unchanged")
-	}
-	if redacted.Get("X-Request-Id") != "abc123" {
-		t.Errorf("X-Request-Id should be unchanged")
-	}
-
-	// Sensitive headers should be redacted (contain ***)
-	if !strings.Contains(redacted.Get("Authorization"), "***") {
-		t.Errorf("Authorization should be redacted, got %q", redacted.Get("Authorization"))
-	}
-	if !strings.Contains(redacted.Get("X-Api-Key"), "***") {
-		t.Errorf("X-Api-Key should be redacted, got %q", redacted.Get("X-Api-Key"))
-	}
-	if !strings.Contains(redacted.Get("Cookie"), "***") {
-		t.Errorf("Cookie should be redacted, got %q", redacted.Get("Cookie"))
-	}
-}
-
-func TestJSONCompact(t *testing.T) {
-	SaveForTest(t)
-
-	var buf bytes.Buffer
-	Writer = &buf
-
-	data := map[string]string{"name": "test", "value": "123"}
-	JSONCompact(data)
-
-	output := buf.String()
-	// Compact JSON should not have newlines or extra spaces
-	if strings.Contains(output, "  ") {
-		t.Errorf("expected compact JSON without extra spaces, got %q", output)
-	}
-	if !strings.Contains(output, `"name":"test"`) && !strings.Contains(output, `"name": "test"`) {
-		t.Errorf("expected JSON content, got %q", output)
-	}
-}
-
-func TestJSONCompactTo(t *testing.T) {
-	var buf bytes.Buffer
-	data := map[string]int{"count": 42}
-	JSONCompactTo(&buf, data)
-
-	output := buf.String()
-	if !strings.Contains(output, "42") {
-		t.Errorf("expected JSON content, got %q", output)
 	}
 }
 

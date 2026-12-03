@@ -409,7 +409,6 @@ func runClone(cobraCmd *cobra.Command, args []string) error {
 	output.Print("")
 	output.Print("Next steps:")
 	output.Printf("  cd %s", dirName)
-	output.Print("  weg workspace expand    # Extract scripts for editing")
 	output.Print("  weg remote status       # Check sync state")
 	output.Print("  weg remote push         # Push local changes")
 

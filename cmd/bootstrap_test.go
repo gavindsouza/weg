@@ -69,7 +69,7 @@ func TestDetectCICompatibility_StandaloneStyle(t *testing.T) {
     strategy:
       matrix:
         include:
-          - python-version: "3.10"
+          - python-version: "3.12"
           - python-version: "3.11"
     services:
       postgres:
@@ -81,7 +81,7 @@ func TestDetectCICompatibility_StandaloneStyle(t *testing.T) {
 
 	versions, databases := detectCICompatibility(repo)
 
-	if want := []string{"14", "15"}; !reflect.DeepEqual(versions, want) {
+	if want := []string{"15", "16"}; !reflect.DeepEqual(versions, want) {
 		t.Errorf("expected versions %v, got %v", want, versions)
 	}
 	if want := []string{"mariadb", "postgres"}; !reflect.DeepEqual(databases, want) {

@@ -38,29 +38,6 @@ func List(items any) error {
 	}
 }
 
-// Item prints a single item in the appropriate format.
-//
-// For table format, it prints as key-value pairs.
-// For JSON format, it outputs as a JSON object.
-// For plain format, it prints a simple representation.
-// For quiet format, it prints only the first field.
-func Item(item any) error {
-	format := EffectiveFormat()
-
-	switch format {
-	case FormatJSON:
-		return JSON(item)
-	case FormatTable:
-		return itemTable(item)
-	case FormatPlain:
-		return itemPlain(item)
-	case FormatQuiet:
-		return itemQuiet(item)
-	default:
-		return itemTable(item)
-	}
-}
-
 // listTable renders a slice as a table using tabwriter.
 func listTable(items any) error {
 	v := reflect.ValueOf(items)
@@ -144,63 +121,6 @@ func listQuiet(items any) error {
 		} else {
 			fmt.Fprintln(Writer, elem.Interface())
 		}
-	}
-
-	return nil
-}
-
-// itemTable renders a single item as key-value pairs.
-func itemTable(item any) error {
-	v := reflect.ValueOf(item)
-	if v.Kind() == reflect.Ptr {
-		v = v.Elem()
-	}
-
-	if v.Kind() != reflect.Struct {
-		// For non-structs, just print the value
-		fmt.Fprintln(Writer, v.Interface())
-		return nil
-	}
-
-	t := NewTable("Field", "Value")
-	typ := v.Type()
-
-	for i := 0; i < v.NumField(); i++ {
-		field := typ.Field(i)
-		if !field.IsExported() {
-			continue
-		}
-
-		name := getFieldName(field)
-		value := v.Field(i).Interface()
-		t.Row(name, value)
-	}
-
-	return t.Flush()
-}
-
-// itemPlain renders a single item as plain text.
-func itemPlain(item any) error {
-	v := reflect.ValueOf(item)
-	if v.Kind() == reflect.Ptr {
-		v = v.Elem()
-	}
-
-	fmt.Fprintln(Writer, formatPlainItem(v))
-	return nil
-}
-
-// itemQuiet renders only the first field of an item.
-func itemQuiet(item any) error {
-	v := reflect.ValueOf(item)
-	if v.Kind() == reflect.Ptr {
-		v = v.Elem()
-	}
-
-	if v.Kind() == reflect.Struct && v.NumField() > 0 {
-		fmt.Fprintln(Writer, v.Field(0).Interface())
-	} else {
-		fmt.Fprintln(Writer, v.Interface())
 	}
 
 	return nil

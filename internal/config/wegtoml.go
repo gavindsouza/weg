@@ -220,8 +220,6 @@ type RuntimePorts struct {
 // resolveVersionBranch converts a version number to a branch name
 func resolveVersionBranch(version string) string {
 	switch version {
-	case "14":
-		return "version-14"
 	case "15":
 		return "version-15"
 	case "16":
@@ -245,8 +243,8 @@ func HasWegToml(path string) bool {
 func ValidateBenchConfig(config *BenchConfig) error {
 	// Validate Frappe version
 	validVersions := map[string]bool{
-		"14": true, "15": true, "16": true, "develop": true,
-		"version-14": true, "version-15": true, "version-16": true,
+		"15": true, "16": true, "develop": true,
+		"version-15": true, "version-16": true,
 	}
 	if !validVersions[config.Frappe.Version] {
 		return fmt.Errorf("invalid Frappe version %q", config.Frappe.Version)

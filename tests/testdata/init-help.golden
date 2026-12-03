@@ -14,8 +14,7 @@ Examples:
   weg init --bench      # Force bench-style initialization
 
 When to use which: 'weg init' adopts an existing directory; use 'weg new'
-for a brand-new app, 'weg create' for a new bench, and 'weg run' to try
-out an existing app.
+for a brand-new app.
 
 Usage:
   weg init [path] [flags]

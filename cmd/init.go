@@ -34,8 +34,7 @@ Examples:
   weg init --bench      # Force bench-style initialization
 
 When to use which: 'weg init' adopts an existing directory; use 'weg new'
-for a brand-new app, 'weg create' for a new bench, and 'weg run' to try
-out an existing app.`,
+for a brand-new app.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: runInit,
 }
@@ -136,7 +135,7 @@ func initFreshApp(path string) error {
 	// Get Frappe version
 	frappeVersion := "15"
 	if !AssumeYes() {
-		fmt.Printf("Frappe version (14/15/16) [%s]: ", frappeVersion)
+		fmt.Printf("Frappe version (15/16) [%s]: ", frappeVersion)
 		reader := bufio.NewReader(os.Stdin)
 		input, _ := reader.ReadString('\n')
 		input = strings.TrimSpace(input)
@@ -238,7 +237,7 @@ func initFreshBench(path string) error {
 	// Get Frappe version
 	frappeVersion := "15"
 	if !AssumeYes() {
-		fmt.Printf("Frappe version (14/15/16) [%s]: ", frappeVersion)
+		fmt.Printf("Frappe version (15/16) [%s]: ", frappeVersion)
 		reader := bufio.NewReader(os.Stdin)
 		input, _ := reader.ReadString('\n')
 		input = strings.TrimSpace(input)
@@ -326,7 +325,7 @@ func initApp(path string, result *config.DetectionResult) error {
 	// Get Frappe version
 	frappeVersion := "15"
 	if !AssumeYes() {
-		fmt.Printf("Frappe version (14/15/16) [%s]: ", frappeVersion)
+		fmt.Printf("Frappe version (15/16) [%s]: ", frappeVersion)
 		reader := bufio.NewReader(os.Stdin)
 		input, _ := reader.ReadString('\n')
 		input = strings.TrimSpace(input)

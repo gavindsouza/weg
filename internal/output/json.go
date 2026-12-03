@@ -17,14 +17,3 @@ func JSONTo(w io.Writer, v any) error {
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(v)
 }
-
-// JSONCompact prints a value as compact JSON (no indentation).
-func JSONCompact(v any) error {
-	return JSONCompactTo(Writer, v)
-}
-
-// JSONCompactTo prints a value as compact JSON to a custom writer.
-func JSONCompactTo(w io.Writer, v any) error {
-	encoder := json.NewEncoder(w)
-	return encoder.Encode(v)
-}

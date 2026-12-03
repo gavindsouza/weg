@@ -15,9 +15,8 @@ Examples:
   weg new ./apps/my-app        # Create at specific path
   weg new my-app --version 15  # Specify Frappe version
 
-When to use which: 'weg new' creates a brand-new app; use 'weg create' for
-a new bench, 'weg init' for an existing project, and 'weg run' to try out
-an existing app.
+When to use which: 'weg new' creates a brand-new app; use 'weg init' for an
+existing project.
 
 Usage:
   weg new [path] [flags]
@@ -30,7 +29,7 @@ Flags:
       --license string    License (default "MIT")
       --skip-init         Skip initializing .weg environment
       --title string      App title
-      --version string    Frappe version (14, 15, 16)
+      --version string    Frappe version (15, 16)
 
 Global Flags:
   -C, --chdir string              Run as if weg was started in <path>

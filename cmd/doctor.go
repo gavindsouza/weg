@@ -30,8 +30,7 @@ Examples:
   weg doctor       # Run all checks in current project
   weg doctor -v    # Run with verbose output
 
-Exits non-zero if any check fails, so it can gate scripts and CI.
-For system-level compatibility checks, see 'weg self doctor'.`,
+Exits non-zero if any check fails, so it can gate scripts and CI.`,
 	RunE: runDoctor,
 	// Doctor prints its own results; the returned error only sets the exit code.
 	SilenceErrors: true,
