@@ -110,7 +110,7 @@ func runSwitch(cmd *cobra.Command, args []string) error {
 	}
 
 	output.Successf("Successfully switched %s to %s", appName, branch)
-	output.Print("Note: Remember to update weg.toml and run 'weg build' if needed")
+	output.Print("Note: Remember to update weg.toml and run 'weg bench build' if needed")
 
 	return nil
 }

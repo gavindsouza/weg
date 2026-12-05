@@ -8,8 +8,6 @@ NEVER modify files inside `.weg/` — it is managed infrastructure.
 | Anti-pattern                                 | weg command                         |
 |----------------------------------------------|-------------------------------------|
 | `bench --site X migrate`                       | `weg db migrate`                    |
-| `bench --site X clear-cache`                   | `weg cache clear`                   |
-| `bench build`                                  | `weg build`                         |
 | `cd .weg && env/bin/python -c "import..."`   | `weg py "print(frappe.get_all(...))"` |
 | `curl localhost:8000/api/resource/...`         | `weg api get DocType/name`           |
 | `mysql -e "SELECT..."`                       | `weg api get DocType --filters '{}'` |

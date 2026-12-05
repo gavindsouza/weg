@@ -14,6 +14,5 @@ Examples:
   weg db migrate                    # Run migrations
   weg db console                    # Open database shell
   weg db backup                     # Backup database
-  weg db restore backup.sql.gz      # Restore from backup
-  weg db trim --days 30             # Trim log tables`,
+  weg db restore backup.sql.gz      # Restore from backup`,
 }

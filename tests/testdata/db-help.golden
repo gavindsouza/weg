@@ -5,7 +5,6 @@ Examples:
   weg db console                    # Open database shell
   weg db backup                     # Backup database
   weg db restore backup.sql.gz      # Restore from backup
-  weg db trim --days 30             # Trim log tables
 
 Usage:
   weg db [command]
@@ -14,7 +13,6 @@ Available Commands:
   console     Open database shell
   migrate     Run database migrations
   query       Run SQL query against database
-  trim        Trim log tables to reduce database size
 
 Flags:
   -h, --help   help for db

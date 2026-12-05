@@ -14,17 +14,12 @@ import (
 
 	"github.com/gavindsouza/weg/cmd/api"
 	"github.com/gavindsouza/weg/cmd/app"
-	"github.com/gavindsouza/weg/cmd/build"
-	"github.com/gavindsouza/weg/cmd/cache"
 	"github.com/gavindsouza/weg/cmd/db"
 	"github.com/gavindsouza/weg/cmd/doc"
 	"github.com/gavindsouza/weg/cmd/doctype"
-	"github.com/gavindsouza/weg/cmd/fixtures"
 	"github.com/gavindsouza/weg/cmd/log"
 	"github.com/gavindsouza/weg/cmd/remote"
-	"github.com/gavindsouza/weg/cmd/scheduler"
 	"github.com/gavindsouza/weg/cmd/site"
-	"github.com/gavindsouza/weg/cmd/user"
 	"github.com/spf13/cobra"
 )
 
@@ -133,17 +128,12 @@ func init() {
 	rootCmd.AddCommand(api.ApiCmd)
 	rootCmd.AddCommand(app.AppCmd)
 	// Note: benchCmd is registered in cmd/bench.go (passthrough to bench CLI)
-	rootCmd.AddCommand(build.BuildCmd)
-	rootCmd.AddCommand(cache.CacheCmd)
 	rootCmd.AddCommand(db.DbCmd)
 	rootCmd.AddCommand(doc.DocCmd)
 	rootCmd.AddCommand(doctype.DoctypeCmd)
-	rootCmd.AddCommand(fixtures.FixturesCmd)
 	rootCmd.AddCommand(log.LogCmd)
 	rootCmd.AddCommand(remote.RemoteCmd)
-	rootCmd.AddCommand(scheduler.SchedulerCmd)
 	rootCmd.AddCommand(site.SiteCmd)
-	rootCmd.AddCommand(user.UserCmd)
 
 	// Group commands in the root help output
 	rootCmd.AddGroup(
@@ -160,8 +150,8 @@ func init() {
 		cmds []*cobra.Command
 	}{
 		{groupGettingStarted, []*cobra.Command{newCmd, initCmd, bootstrapCmd}},
-		{groupDailyDev, []*cobra.Command{startCmd, stopCmd, restartCmd, statusCmd, syncCmd, testCmd, build.BuildCmd, log.LogCmd, doctorCmd}},
-		{groupSiteData, []*cobra.Command{site.SiteCmd, db.DbCmd, doc.DocCmd, doctype.DoctypeCmd, user.UserCmd, fixtures.FixturesCmd, cache.CacheCmd, scheduler.SchedulerCmd, api.ApiCmd, pyCmd, execCmd}},
+		{groupDailyDev, []*cobra.Command{startCmd, stopCmd, restartCmd, statusCmd, syncCmd, testCmd, log.LogCmd, doctorCmd}},
+		{groupSiteData, []*cobra.Command{site.SiteCmd, db.DbCmd, doc.DocCmd, doctype.DoctypeCmd, api.ApiCmd, pyCmd, execCmd}},
 		{groupApps, []*cobra.Command{addCmd, removeCmd, app.AppCmd, updateCmd}},
 		{groupDeployment, []*cobra.Command{remote.RemoteCmd, benchCmd}},
 		{groupWegItself, []*cobra.Command{selfCmd, versionCmd, convertCmd}},

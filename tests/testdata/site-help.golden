@@ -17,7 +17,6 @@ Available Commands:
   hosts       Manage /etc/hosts entries for sites
   install     Install an app on a site
   list        List all sites
-  maintenance Manage site maintenance mode
   new         Create a new site
   password    Set or reset a user password
   restore     Restore a Frappe site from backup

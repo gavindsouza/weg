@@ -20,7 +20,6 @@ Getting Started:
   new         Create a new Frappe app
 
 Daily Development:
-  build       Build assets and frontend
   doctor      Check environment health
   log         View and manage logs
   restart     Restart development services
@@ -32,16 +31,12 @@ Daily Development:
 
 Site & Data:
   api         Make API calls to Frappe sites
-  cache       Manage Frappe cache
   db          Database operations
   doc         Document operations
   doctype     DocType operations
   exec        Run a command in the bench context
-  fixtures    Manage data fixtures
   py          Run Python with frappe context pre-loaded
-  scheduler   Manage the background job scheduler
   site        Manage Frappe sites
-  user        User management
 
 Apps:
   add         Add an app to the project
