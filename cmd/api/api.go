@@ -6,7 +6,7 @@ import (
 
 	"github.com/gavindsouza/weg/internal/config"
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
-	"github.com/gavindsouza/weg/internal/remote"
+	remote "github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/gavindsouza/weg/internal/state"
 	"github.com/spf13/cobra"
 )

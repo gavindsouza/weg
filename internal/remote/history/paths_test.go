@@ -1,13 +1,15 @@
 /*
 Copyright © 2025 Gavin <me@gavv.in>
 */
-package remote
+package history
 
 import (
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 func TestPathSegment(t *testing.T) {

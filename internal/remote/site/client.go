@@ -3,7 +3,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 Frappe REST API client for remote site operations.
 */
-package remote
+package site
 
 import (
 	"bytes"

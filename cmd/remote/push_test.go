@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gavindsouza/weg/internal/remote"
+	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // fakeFrappe is an httptest-backed fake of the Frappe /api/resource endpoints.

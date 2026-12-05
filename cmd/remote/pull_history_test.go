@@ -19,7 +19,8 @@ import (
 	"time"
 
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
-	"github.com/gavindsouza/weg/internal/remote"
+	"github.com/gavindsouza/weg/internal/remote/history"
+	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // fakeHistorySite serves what the history pipeline reads from Frappe: the
@@ -274,7 +275,7 @@ func (r *historyRepo) pullResult(until time.Time, result *remote.FetchResult) er
 		dir:           r.dir,
 		siteURL:       cfg.Site.URL,
 		modulesFile:   filepath.Join(r.dir, "modules.txt"),
-		fetcher:       remote.NewFetcher(client, cfg),
+		fetcher:       history.NewFetcher(client, cfg),
 		result:        result,
 		since:         cfg.Sync.LastSync,
 		until:         until,

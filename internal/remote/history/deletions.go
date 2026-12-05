@@ -5,13 +5,15 @@ Removals: the site's Deleted Document rows, replayed as deletion commits, and
 the committed export files (or Custom Field / Property Setter rows) the
 current fetch no longer produces, removed only when the site confirms it.
 */
-package remote
+package history
 
 import (
 	"encoding/json"
 	"fmt"
 	"net/url"
 	"sort"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // deletedDocumentFields are the Deleted Document columns a replay needs:
@@ -54,7 +56,7 @@ func (f *Fetcher) FetchDeletions(window HistoryWindow) ([]VersionRecord, error) 
 		params.Set("order_by", "creation asc, name asc")
 		params.Set("limit_page_length", fmt.Sprintf("%d", versionPageSize))
 		params.Set("limit_start", fmt.Sprintf("%d", offset))
-		body, err := f.Client.request("GET", "/api/resource/"+url.PathEscape("Deleted Document")+"?"+params.Encode(), nil)
+		body, err := f.Client.Request("GET", "/api/resource/"+url.PathEscape("Deleted Document")+"?"+params.Encode(), nil)
 		if err != nil {
 			return nil, err
 		}
@@ -86,41 +88,4 @@ func (f *Fetcher) FetchDeletions(window HistoryWindow) ([]VersionRecord, error) 
 	}
 	sort.SliceStable(recs, func(i, j int) bool { return lessVersion(recs[i], recs[j]) })
 	return recs, nil
-}
-
-// Enabled reports whether an entity type is synced.
-func (e EntitySyncSettings) Enabled(et EntityType) bool {
-	switch et {
-	case EntityDocType:
-		return e.DocType
-	case EntityCustomField:
-		return e.CustomField
-	case EntityPropertySetter:
-		return e.PropertySetter
-	case EntityClientScript:
-		return e.ClientScript
-	case EntityServerScript:
-		return e.ServerScript
-	case EntityReport:
-		return e.Report
-	case EntityPrintFormat:
-		return e.PrintFormat
-	case EntityWorkflow:
-		return e.Workflow
-	case EntityNotification:
-		return e.Notification
-	case EntityLetterHead:
-		return e.LetterHead
-	case EntityWorkspace:
-		return e.Workspace
-	case EntityWebTemplate:
-		return e.WebTemplate
-	case EntityNumberCard:
-		return e.NumberCard
-	case EntityDashboard:
-		return e.Dashboard
-	case EntityDashboardChart:
-		return e.DashboardChart
-	}
-	return false
 }

@@ -59,8 +59,14 @@ components:
   cli:
     in: internal/cli
 
+  site:
+    in: internal/remote/site
+
   gitx:
     in: internal/remote/gitx
+
+  history:
+    in: internal/remote/history
 
   # go-arch-lint maps whole packages. A legacy.txt directory entry becomes
   # the directory and its subtree. A legacy file inside a package that also
@@ -146,6 +152,14 @@ deps:
       - compat
       - result
       - fsutil
+  site:
+    mayDependOn:
+      - errs
+      - fsutil
+      - iostreams
+      - compat
+      - run
+      - result
   gitx:
     mayDependOn:
       - errs
@@ -155,6 +169,16 @@ deps:
       - run
       - result
       - legacy
+  history:
+    mayDependOn:
+      - errs
+      - fsutil
+      - iostreams
+      - compat
+      - run
+      - result
+      - site
+      - gitx
   # The bridge: the one strict component that may reach legacy code. It
   # mounts the legacy command tree until phase 13 drains it.
   cli:

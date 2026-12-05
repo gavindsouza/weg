@@ -3,11 +3,13 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 k-way merge of per-doctype Version JSONL streams into global chronological order.
 */
-package remote
+package history
 
 import (
 	"encoding/json"
 	"io"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // mergeVersions reads VersionRecords from each reader (one JSON value per line,

@@ -1,4 +1,4 @@
-package remote
+package history
 
 import (
 	"encoding/json"

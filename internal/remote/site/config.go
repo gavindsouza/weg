@@ -4,7 +4,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 Remote site configuration handling.
 Manages .weg/site.toml and .weg/credentials.toml files.
 */
-package remote
+package site
 
 import (
 	"fmt"

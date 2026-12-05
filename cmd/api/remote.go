@@ -1,7 +1,7 @@
 package api
 
 import (
-	"github.com/gavindsouza/weg/internal/remote"
+	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // RemoteResult wraps the result for consistent interface with local API

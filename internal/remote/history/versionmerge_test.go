@@ -1,9 +1,11 @@
-package remote
+package history
 
 import (
 	"io"
 	"strings"
 	"testing"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 func TestMergeVersions_GlobalOrder(t *testing.T) {

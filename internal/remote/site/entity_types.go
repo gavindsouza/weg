@@ -3,15 +3,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 Core entity types for syncing customizations from remote Frappe sites.
 */
-package remote
-
-import (
-	"encoding/json"
-	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
-)
+package site
 
 // EntityType represents a type of syncable entity
 type EntityType string
@@ -61,49 +53,39 @@ type FetchResult struct {
 	ModuleLookupFailed []string
 }
 
-// WriteEntity writes an entity to disk. It refuses a FilePath that
-// CheckExportPath rejects.
-func WriteEntity(baseDir string, entity Entity) error {
-	fullPath, err := ExportFilePath(baseDir, entity.FilePath)
-	if err != nil {
-		return err
+// Enabled reports whether an entity type is synced.
+func (e EntitySyncSettings) Enabled(et EntityType) bool {
+	switch et {
+	case EntityDocType:
+		return e.DocType
+	case EntityCustomField:
+		return e.CustomField
+	case EntityPropertySetter:
+		return e.PropertySetter
+	case EntityClientScript:
+		return e.ClientScript
+	case EntityServerScript:
+		return e.ServerScript
+	case EntityReport:
+		return e.Report
+	case EntityPrintFormat:
+		return e.PrintFormat
+	case EntityWorkflow:
+		return e.Workflow
+	case EntityNotification:
+		return e.Notification
+	case EntityLetterHead:
+		return e.LetterHead
+	case EntityWorkspace:
+		return e.Workspace
+	case EntityWebTemplate:
+		return e.WebTemplate
+	case EntityNumberCard:
+		return e.NumberCard
+	case EntityDashboard:
+		return e.Dashboard
+	case EntityDashboardChart:
+		return e.DashboardChart
 	}
-
-	// Create directory
-	dir := filepath.Dir(fullPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("failed to create directory %s: %w", dir, err)
-	}
-
-	// Marshal to JSON with indentation
-	data, err := json.MarshalIndent(entity.Data, "", "  ")
-	if err != nil {
-		return fmt.Errorf("failed to marshal entity: %w", err)
-	}
-
-	// Write file
-	if err := os.WriteFile(fullPath, data, 0644); err != nil {
-		return fmt.Errorf("failed to write file %s: %w", fullPath, err)
-	}
-
-	return nil
-}
-
-// getString extracts a string value from a map
-func getString(m map[string]any, key string) string {
-	if v, ok := m[key]; ok {
-		if s, ok := v.(string); ok {
-			return s
-		}
-	}
-	return ""
-}
-
-// toSnakeCase converts a string to snake_case
-func toSnakeCase(s string) string {
-	// Simple conversion: lowercase and replace spaces with underscores
-	s = strings.ToLower(s)
-	s = strings.ReplaceAll(s, " ", "_")
-	s = strings.ReplaceAll(s, "-", "_")
-	return s
+	return false
 }

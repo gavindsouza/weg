@@ -15,7 +15,8 @@ import (
 
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/output"
-	"github.com/gavindsouza/weg/internal/remote"
+	"github.com/gavindsouza/weg/internal/remote/history"
+	remote "github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/spf13/cobra"
 )
 
@@ -154,7 +155,7 @@ func detectRemoteChanges(client *remote.Client, config *remote.SiteConfig, baseD
 	var changes []RemoteChange
 
 	// Fetch current remote entities
-	fetcher := remote.NewFetcher(client, config)
+	fetcher := history.NewFetcher(client, config)
 	result, err := fetcher.FetchAll()
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch remote entities: %w", err)

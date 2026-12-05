@@ -1,7 +1,7 @@
 /*
 Copyright © 2025 Gavin <me@gavv.in>
 */
-package remote
+package history
 
 import (
 	"encoding/json"
@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // Deleted Document rows are filtered like Versions: by the enabled entity

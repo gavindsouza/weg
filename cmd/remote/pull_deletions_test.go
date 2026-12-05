@@ -13,7 +13,8 @@ import (
 	"time"
 
 	"github.com/gavindsouza/weg/internal/output"
-	"github.com/gavindsouza/weg/internal/remote"
+	"github.com/gavindsouza/weg/internal/remote/history"
+	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 var (
@@ -197,7 +198,7 @@ func TestPullRemovesWhatTheSiteNoLongerExports(t *testing.T) {
 					}
 				} else {
 					t.Chdir(repo.dir)
-					fetcher := remote.NewFetcher(remote.NewClient(site.server.URL, "key", "secret"), repo.config)
+					fetcher := history.NewFetcher(remote.NewClient(site.server.URL, "key", "secret"), repo.config)
 					if err := pullSnapshot(repo.config, fetcher, &remote.FetchResult{Entities: current}, deletionsUntil); err != nil {
 						t.Fatalf("snapshot pull: %v", err)
 					}
@@ -383,7 +384,7 @@ func TestApplyReplayedCommitRefusesUnsafeRemoval(t *testing.T) {
 
 	for _, p := range []string{"../evil.json", ".git/config", "/etc/passwd", "projects/../../evil.json"} {
 		touched := map[string]bool{}
-		c := remote.ReconstructedCommit{Removed: []string{"projects/server_script/a.json", p}, Author: "A <a@example.com>", Message: "chore: remove"}
+		c := history.ReconstructedCommit{Removed: []string{"projects/server_script/a.json", p}, Author: "A <a@example.com>", Message: "chore: remove"}
 		if ok, err := applyReplayedCommit(dir, c, touched); err == nil || ok || !strings.Contains(err.Error(), "refusing") {
 			t.Errorf("removing %q: committed=%v err=%v, want a refusal", p, ok, err)
 		}
@@ -835,7 +836,7 @@ func TestPullKeepsWhatTheSiteStillHas(t *testing.T) {
 			err = repo.pull(deletionsUntil, nil)
 		} else {
 			t.Chdir(repo.dir)
-			fetcher := remote.NewFetcher(remote.NewClient(site.server.URL, "key", "secret"), repo.config)
+			fetcher := history.NewFetcher(remote.NewClient(site.server.URL, "key", "secret"), repo.config)
 			err = pullSnapshot(repo.config, fetcher, &remote.FetchResult{}, deletionsUntil.Add(time.Hour))
 		}
 		if err != nil {

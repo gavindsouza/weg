@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gavindsouza/weg/internal/remote"
+	remote "github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/gavindsouza/weg/internal/workspace"
 )
 

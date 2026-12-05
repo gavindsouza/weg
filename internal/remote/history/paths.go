@@ -5,12 +5,14 @@ Export file paths: built from site-controlled names, so every path is made of
 safe segments and checked to stay inside the export directory before weg
 writes or removes it.
 */
-package remote
+package history
 
 import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // pathSegment turns a module or document name into a single path segment:

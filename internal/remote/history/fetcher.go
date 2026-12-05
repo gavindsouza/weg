@@ -3,10 +3,12 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 Fetcher for syncing entity customizations from remote Frappe sites.
 */
-package remote
+package history
 
 import (
 	"fmt"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // Fetcher handles fetching entities from a remote site

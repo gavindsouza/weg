@@ -9,7 +9,7 @@ to rebuild a state backwards from the current one: those of Custom Field and
 Property Setter rows (small), and on a pull those of the few documents missing
 from the committed export.
 */
-package remote
+package history
 
 import (
 	"bufio"
@@ -21,6 +21,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // ReconstructedCommit is one git commit's worth of reconstructed state, yielded

@@ -23,8 +23,9 @@ import (
 
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/output"
-	"github.com/gavindsouza/weg/internal/remote"
 	"github.com/gavindsouza/weg/internal/remote/gitx"
+	"github.com/gavindsouza/weg/internal/remote/history"
+	remote "github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/gavindsouza/weg/internal/workspace"
 	"github.com/schollz/progressbar/v3"
 	"github.com/spf13/cobra"
@@ -330,7 +331,7 @@ func runClone(cobraCmd *cobra.Command, args []string) error {
 	// being missed.
 	output.Print("Fetching customizations...")
 	syncedAt := time.Now()
-	fetcher := remote.NewFetcher(client, config)
+	fetcher := history.NewFetcher(client, config)
 	result, err := fetcher.FetchAll()
 	if err != nil {
 		return fmt.Errorf("failed to fetch customizations: %w", err)
@@ -430,7 +431,7 @@ type historyRun struct {
 	siteURL       string
 	frappeVersion string
 	modulesFile   string
-	fetcher       *remote.Fetcher
+	fetcher       *history.Fetcher
 	result        *remote.FetchResult
 
 	// since/until bound the replayed Version records: zero since replays the
@@ -535,7 +536,7 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	touchExport := func() {
 		for _, e := range result.Entities {
 			// A refused path is never written, so there is nothing to restore.
-			if remote.CheckExportPath(e.FilePath) == nil {
+			if history.CheckExportPath(e.FilePath) == nil {
 				touched[e.FilePath] = true
 			}
 		}
@@ -560,7 +561,7 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	default:
 		output.Printf("Site time zone: %s", loc)
 	}
-	window := remote.HistoryWindow{Since: run.since, Until: run.until, Location: loc}
+	window := history.HistoryWindow{Since: run.since, Until: run.until, Location: loc}
 
 	// What has local work not yet pushed is read before the replay commits
 	// anything, so the pull's own commits never count as local work.
@@ -614,7 +615,7 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	// A pull asks the site about every committed record the fetch does not
 	// reproduce before anything is replayed: a deletion is replayed only
 	// for a record the site confirms is gone (or exports again).
-	var plan *remote.StalePlan
+	var plan *history.StalePlan
 	if run.fromCommitted {
 		plan = planStaleExport(committed, result, fetcher, local, deletions)
 		deletions = plan.Deletions
@@ -626,7 +627,7 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 		return fmt.Errorf("failed to resolve custom doctypes: %w", err)
 	}
 
-	opts := remote.HistoryOptions{Window: window, Deletions: deletions, Baseline: committed}
+	opts := history.HistoryOptions{Window: window, Deletions: deletions, Baseline: committed}
 
 	// Resolve author names so git blame shows who changed what.
 	users := func(emails []string) map[string]remote.UserInfo {
@@ -642,7 +643,7 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	// Phase 3: replay history forward into per-version commits.
 	output.Print("Reconstructing history...")
 	commitCount := 0
-	hist, err := fetcher.StreamHistory(tmpDir, customDoctypes, result.Entities, users, opts, func(c remote.ReconstructedCommit) error {
+	hist, err := fetcher.StreamHistory(tmpDir, customDoctypes, result.Entities, users, opts, func(c history.ReconstructedCommit) error {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("interrupted: %w", err)
 		}
@@ -704,10 +705,10 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 			if currentPaths[p] {
 				continue
 			}
-			if et, ok := remote.EntityTypeOfPath(p); ok && len(result.Incomplete[et]) > 0 {
+			if et, ok := history.EntityTypeOfPath(p); ok && len(result.Incomplete[et]) > 0 {
 				continue
 			}
-			if err := remote.CheckExportPath(p); err != nil {
+			if err := history.CheckExportPath(p); err != nil {
 				return err
 			}
 			touched[p] = true
@@ -736,7 +737,7 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 // already staged must not be credited to the site user. Every path is
 // checked to stay inside the export before it is touched. It reports
 // whether a commit was made (none when the files were already as replayed).
-func applyReplayedCommit(dir string, c remote.ReconstructedCommit, touched map[string]bool) (bool, error) {
+func applyReplayedCommit(dir string, c history.ReconstructedCommit, touched map[string]bool) (bool, error) {
 	paths := append([]string(nil), c.Removed...)
 	if c.FilePath != "" {
 		paths = append(paths, c.FilePath)
@@ -745,7 +746,7 @@ func applyReplayedCommit(dir string, c remote.ReconstructedCommit, touched map[s
 		return false, nil
 	}
 	for _, p := range paths {
-		if err := remote.CheckExportPath(p); err != nil {
+		if err := history.CheckExportPath(p); err != nil {
 			return false, err
 		}
 	}
@@ -779,10 +780,10 @@ func applyReplayedCommit(dir string, c remote.ReconstructedCommit, touched map[s
 // removeExportFiles removes the given files from the index and the working
 // tree, recording them in touched (when given), and prints them. A file
 // already gone (a replayed deletion removed it) is skipped.
-func removeExportFiles(dir string, planned []remote.Removal, touched map[string]bool) error {
-	var removals []remote.Removal
+func removeExportFiles(dir string, planned []history.Removal, touched map[string]bool) error {
+	var removals []history.Removal
 	for _, r := range planned {
-		if err := remote.CheckExportPath(r.Path); err != nil {
+		if err := history.CheckExportPath(r.Path); err != nil {
 			return err
 		}
 		if _, err := os.Lstat(filepath.Join(dir, r.Path)); err == nil {
@@ -811,11 +812,11 @@ func removeExportFiles(dir string, planned []remote.Removal, touched map[string]
 	return nil
 }
 
-// planStaleExport plans, with remote.Fetcher.PlanStale, what a pull removes
+// planStaleExport plans, with history.Fetcher.PlanStale, what a pull removes
 // from the committed export (path -> content) and which of the window's
 // deletions it replays, and warns about what it keeps and why. Rows the
 // site still has are merged back into result.
-func planStaleExport(committed map[string][]byte, result *remote.FetchResult, fetcher *remote.Fetcher, local localState, deletions []remote.VersionRecord) *remote.StalePlan {
+func planStaleExport(committed map[string][]byte, result *remote.FetchResult, fetcher *history.Fetcher, local localState, deletions []remote.VersionRecord) *history.StalePlan {
 	for et, docs := range result.Incomplete {
 		output.Warningf("Could not read %d %s documents, so no %s file is removed: %s",
 			len(docs), et, et, strings.Join(docs, "; "))
@@ -824,7 +825,7 @@ func planStaleExport(committed map[string][]byte, result *remote.FetchResult, fe
 		output.Warningf("Could not read the module of %d DocTypes, so no file is removed: %s",
 			n, strings.Join(result.ModuleLookupFailed, "; "))
 	}
-	ev := remote.StaleEvidence{Committed: committed, Local: local.changed, HasBaseline: local.hasBaseline, Deletions: deletions}
+	ev := history.StaleEvidence{Committed: committed, Local: local.changed, HasBaseline: local.hasBaseline, Deletions: deletions}
 	if local.err != nil {
 		ev.Hold = local.err.Error() + ", so local work cannot be told apart"
 	}
@@ -900,7 +901,7 @@ func outsideExport(p string) bool {
 func snapshotAfterHistoryFailure(run historyRun, local localState, committed map[string][]byte, fetchErr error) error {
 	dirName := run.dir
 	output.Warningf("history-fallback: version history could not be fetched: %v", fetchErr)
-	var plan *remote.StalePlan
+	var plan *history.StalePlan
 	if run.fromCommitted {
 		plan = planStaleExport(committed, run.result, run.fetcher, local, nil)
 	}
@@ -1171,7 +1172,7 @@ func writeAllEntities(dirName string, entities []remote.Entity, modulesFile stri
 	var failed []string
 	mods := make(map[string]bool)
 	for _, entity := range entities {
-		if err := remote.WriteEntity(dirName, entity); err != nil {
+		if err := history.WriteEntity(dirName, entity); err != nil {
 			output.Errorf("Failed to write %s: %v", entity.Name, err)
 			failed = append(failed, entity.Name)
 			continue
@@ -1197,10 +1198,10 @@ func writeAllEntities(dirName string, entities []remote.Entity, modulesFile stri
 }
 
 // writeFileContent writes JSON content to a file path through
-// remote.WriteEntity, so a replayed file matches the exported one byte for
+// history.WriteEntity, so a replayed file matches the exported one byte for
 // byte and passes the same path check.
 func writeFileContent(baseDir, filePath string, content map[string]any) error {
-	return remote.WriteEntity(baseDir, remote.Entity{FilePath: filePath, Data: content})
+	return history.WriteEntity(baseDir, remote.Entity{FilePath: filePath, Data: content})
 }
 
 // formatGitDate formats a replayed commit's time for git --date, keeping

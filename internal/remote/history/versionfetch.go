@@ -8,7 +8,7 @@ Each versioned doctype is paginated on its own goroutine and streamed to
 have been durably written. Memory stays flat (one page per doctype); a crash
 resumes from the cursor instead of refetching.
 */
-package remote
+package history
 
 import (
 	"bufio"
@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"github.com/gavindsouza/weg/internal/fsutil"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // frappeFilterLayout keeps microseconds in Version filters: Version.creation
@@ -247,7 +249,7 @@ func (f *Fetcher) getVersionPage(doctype string, offset int, window HistoryWindo
 	params.Set("limit_start", fmt.Sprintf("%d", offset))
 
 	endpoint := "/api/resource/Version?" + params.Encode()
-	body, err := f.Client.request("GET", endpoint, nil)
+	body, err := f.Client.Request("GET", endpoint, nil)
 	if err != nil {
 		return nil, err
 	}

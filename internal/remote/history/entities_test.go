@@ -1,7 +1,7 @@
 /*
 Copyright © 2025 Gavin <me@gavv.in>
 */
-package remote
+package history
 
 import (
 	"encoding/json"
@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 func TestNewFetcher(t *testing.T) {

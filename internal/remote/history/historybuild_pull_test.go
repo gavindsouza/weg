@@ -1,4 +1,4 @@
-package remote
+package history
 
 import (
 	"bytes"
@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // Fixtures shared by the pull-mode history tests. The site runs in

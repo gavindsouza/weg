@@ -3,7 +3,9 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 History fetching for tracking entity version history from Frappe sites.
 */
-package remote
+package history
+
+import . "github.com/gavindsouza/weg/internal/remote/site"
 
 // HistoryEntry represents a single change in the version history
 type HistoryEntry struct {

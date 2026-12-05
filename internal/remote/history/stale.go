@@ -6,7 +6,7 @@ short (a page boundary shifting under an edit, a list narrowed by the API
 user's permissions, a document it could not read), so nothing is removed on
 the fetch's word: each record is asked for by name.
 */
-package remote
+package history
 
 import (
 	"encoding/json"
@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // probeWorkers bounds the GetDoc requests a plan has in flight.

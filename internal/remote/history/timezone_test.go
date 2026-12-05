@@ -1,9 +1,11 @@
-package remote
+package history
 
 import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 func TestResolveLocation(t *testing.T) {

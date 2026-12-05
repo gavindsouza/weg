@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gavindsouza/weg/internal/remote"
+	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // With the export in a subdirectory of a larger repository (weg -C catalog),

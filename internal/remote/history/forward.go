@@ -18,7 +18,7 @@ A Version's data is the diff Frappe's get_diff produced:
 An insert Version (only written for data imports and similar) carries no diff
 keys at all, just creation metadata.
 */
-package remote
+package history
 
 import "strconv"
 

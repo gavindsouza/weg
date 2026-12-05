@@ -1,10 +1,12 @@
-package remote
+package history
 
 import (
 	"encoding/json"
 	"os"
 	"strings"
 	"testing"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // newTestFetcher builds a Fetcher with a default site config and no client.

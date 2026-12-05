@@ -8,7 +8,7 @@ import (
 	"net/url"
 
 	"github.com/gavindsouza/weg/internal/output"
-	"github.com/gavindsouza/weg/internal/remote"
+	remote "github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/spf13/cobra"
 )
 

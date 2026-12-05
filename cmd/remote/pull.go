@@ -14,8 +14,9 @@ import (
 
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/output"
-	"github.com/gavindsouza/weg/internal/remote"
 	"github.com/gavindsouza/weg/internal/remote/gitx"
+	"github.com/gavindsouza/weg/internal/remote/history"
+	remote "github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/spf13/cobra"
 )
 
@@ -139,7 +140,7 @@ func runPull(cobraCmd *cobra.Command, args []string) error {
 	// than missed; Versions newer than it are left to the next pull too.
 	output.Print("Fetching customizations...")
 	syncedAt := time.Now()
-	fetcher := remote.NewFetcher(client, config)
+	fetcher := history.NewFetcher(client, config)
 	result, err := fetcher.FetchAll()
 	if err != nil {
 		return fmt.Errorf("failed to fetch: %w", err)
@@ -225,7 +226,7 @@ func advancePushBaseline(dir, startHead string, clean bool) {
 
 // pullSnapshot writes the current entity state and records it as a single git
 // commit (the --no-history path, and the pre-history default behavior).
-func pullSnapshot(config *remote.SiteConfig, fetcher *remote.Fetcher, result *remote.FetchResult, syncedAt time.Time) error {
+func pullSnapshot(config *remote.SiteConfig, fetcher *history.Fetcher, result *remote.FetchResult, syncedAt time.Time) error {
 	local := readLocalState(".")
 	committed, err := readCommittedFiles(".")
 	if err != nil {
@@ -237,7 +238,7 @@ func pullSnapshot(config *remote.SiteConfig, fetcher *remote.Fetcher, result *re
 	// Write entities
 	output.Infof("Updating %d entities...\n", len(result.Entities))
 	for _, entity := range result.Entities {
-		if err := remote.WriteEntity(".", entity); err != nil {
+		if err := history.WriteEntity(".", entity); err != nil {
 			output.Errorf("Failed to write %s: %v", entity.Name, err)
 		}
 	}
@@ -287,7 +288,7 @@ func pullSnapshot(config *remote.SiteConfig, fetcher *remote.Fetcher, result *re
 // reconciles the current state into a final snapshot commit. last_sync is
 // written only right before that commit (and lands in it), so a failed pull
 // re-fetches the same window on the next run.
-func pullWithHistory(ctx context.Context, config *remote.SiteConfig, fetcher *remote.Fetcher, result *remote.FetchResult, syncedAt time.Time) error {
+func pullWithHistory(ctx context.Context, config *remote.SiteConfig, fetcher *history.Fetcher, result *remote.FetchResult, syncedAt time.Time) error {
 	return reconstructHistory(ctx, historyRun{
 		dir:           ".",
 		siteURL:       config.Site.URL,

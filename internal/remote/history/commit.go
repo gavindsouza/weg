@@ -3,12 +3,14 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 Commit generation from entity version history.
 */
-package remote
+package history
 
 import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	. "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // versionChange represents a single field change with old and new values
@@ -627,6 +629,6 @@ func formatAuthor(email string, users map[string]UserInfo) string {
 	}
 
 	// Fallback: derive name from email
-	name := deriveNameFromEmail(email)
+	name := DeriveNameFromEmail(email)
 	return fmt.Sprintf("%s <%s>", name, email)
 }
