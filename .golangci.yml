@@ -226,7 +226,6 @@ linters:
       - ^internal/remote/
       - ^internal/workspace/
       - ^internal/config/
-      - ^internal/fsutil/toml\.go$
       - ^cmd/remote/
       - ^cmd/api/
       - ^cmd/bench/
@@ -308,7 +307,6 @@ formatters:
       - ^internal/remote/
       - ^internal/workspace/
       - ^internal/config/
-      - ^internal/fsutil/toml\.go$
       - ^cmd/remote/
       - ^cmd/api/
       - ^cmd/bench/

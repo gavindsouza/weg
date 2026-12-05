@@ -59,6 +59,12 @@ components:
   cli:
     in: internal/cli
 
+  sitetoml:
+    in: internal/files/sitetoml
+
+  credfile:
+    in: internal/files/credfile
+
   site:
     in: internal/remote/site
 
@@ -155,6 +161,14 @@ deps:
       - compat
       - result
       - fsutil
+  sitetoml:
+    mayDependOn:
+      - errs
+      - fsutil
+  credfile:
+    mayDependOn:
+      - errs
+      - fsutil
   site:
     mayDependOn:
       - errs
@@ -163,6 +177,8 @@ deps:
       - compat
       - run
       - result
+      - credfile
+      - sitetoml
   gitx:
     mayDependOn:
       - errs

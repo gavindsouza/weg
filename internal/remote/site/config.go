@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BurntSushi/toml"
-	"github.com/gavindsouza/weg/internal/fsutil"
+	"github.com/gavindsouza/weg/internal/files/credfile"
+	"github.com/gavindsouza/weg/internal/files/sitetoml"
 )
 
 // SiteConfig represents the .weg/site.toml configuration
@@ -156,41 +156,16 @@ func NewSiteConfig(url, name string) *SiteConfig {
 
 // LoadSiteConfig loads configuration from .weg/site.toml
 func LoadSiteConfig(dir string) (*SiteConfig, error) {
-	configPath := filepath.Join(dir, ".weg", "site.toml")
-
-	data, err := os.ReadFile(configPath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read site config: %w", err)
-	}
-
 	var config SiteConfig
-	if err := toml.Unmarshal(data, &config); err != nil {
-		return nil, fmt.Errorf("failed to parse site config: %w", err)
+	if err := sitetoml.Load(dir, &config); err != nil {
+		return nil, err
 	}
-
 	return &config, nil
 }
 
 // Save writes the configuration to .weg/site.toml
 func (c *SiteConfig) Save(dir string) error {
-	wegDir := filepath.Join(dir, ".weg")
-	if err := os.MkdirAll(wegDir, 0755); err != nil {
-		return fmt.Errorf("failed to create .weg directory: %w", err)
-	}
-
-	configPath := filepath.Join(wegDir, "site.toml")
-	f, err := os.Create(configPath)
-	if err != nil {
-		return fmt.Errorf("failed to create site config: %w", err)
-	}
-	defer f.Close()
-
-	encoder := toml.NewEncoder(f)
-	if err := encoder.Encode(c); err != nil {
-		return fmt.Errorf("failed to write site config: %w", err)
-	}
-
-	return nil
+	return sitetoml.Save(dir, c)
 }
 
 // GlobalConfigDir returns the global config directory (~/.config/weg or $XDG_CONFIG_HOME/weg)
@@ -237,7 +212,7 @@ func LoadCredentialsForSite(dir string, siteHost string) (*Credentials, error) {
 	credPath := filepath.Join(dir, ".weg", "credentials.toml")
 	if data, err := os.ReadFile(credPath); err == nil {
 		var creds Credentials
-		if err := toml.Unmarshal(data, &creds); err == nil {
+		if err := credfile.Decode(data, &creds); err == nil {
 			if creds.Auth.APIKey != "" && creds.Auth.APISecret != "" {
 				return &creds, nil
 			}
@@ -251,7 +226,7 @@ func LoadCredentialsForSite(dir string, siteHost string) (*Credentials, error) {
 			globalCredPath := filepath.Join(globalDir, "credentials.toml")
 			if data, err := os.ReadFile(globalCredPath); err == nil {
 				var globalCreds GlobalCredentials
-				if err := toml.Unmarshal(data, &globalCreds); err == nil {
+				if err := credfile.Decode(data, &globalCreds); err == nil {
 					if auth := globalCreds.Sites[siteHost]; auth != nil {
 						if auth.APIKey != "" && auth.APISecret != "" {
 							return &Credentials{Auth: *auth}, nil
@@ -286,7 +261,7 @@ func (c *Credentials) Save(dir string) error {
 		return fmt.Errorf("failed to create .weg directory: %w", err)
 	}
 
-	if err := fsutil.UpdateTOMLTable(filepath.Join(wegDir, "credentials.toml"), "auth", c.Auth, 0600); err != nil {
+	if err := credfile.UpdateTable(filepath.Join(wegDir, "credentials.toml"), "auth", c.Auth, 0600); err != nil {
 		return fmt.Errorf("failed to write credentials: %w", err)
 	}
 	return nil
@@ -310,7 +285,7 @@ func LoadGlobalCredentials() (*GlobalCredentials, error) {
 	}
 
 	var creds GlobalCredentials
-	if err := toml.Unmarshal(data, &creds); err != nil {
+	if err := credfile.Decode(data, &creds); err != nil {
 		return nil, fmt.Errorf("failed to parse global credentials: %w", err)
 	}
 
@@ -342,7 +317,7 @@ func SaveGlobalCredentials(siteHost string, auth *CredentialAuth) error {
 	// Add/update this site's credentials
 	creds.Sites[siteHost] = auth
 
-	return fsutil.UpdateTOMLTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0600)
+	return credfile.UpdateTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0600)
 }
 
 // HasGlobalCredentials checks if credentials exist globally for a site
@@ -374,7 +349,7 @@ func RemoveGlobalCredentials(siteHost string) error {
 		return err
 	}
 
-	return fsutil.UpdateTOMLTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0600)
+	return credfile.UpdateTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0600)
 }
 
 // IsRemoteSite checks if a directory is a remote site clone

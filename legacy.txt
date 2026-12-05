@@ -17,7 +17,6 @@ internal/workspace/  4  workspace discovery, replaced by the new workspace packa
 
 # Phase 6: configuration becomes one typed loader.
 internal/config/        6  legacy config loader, replaced by the typed config package
-internal/fsutil/toml.go 6  TOML helper used only by the legacy config loader
 
 # Phase 8: remote commands move onto the new command tree.
 cmd/remote/  8  remote commands, rewritten on the new cli root
