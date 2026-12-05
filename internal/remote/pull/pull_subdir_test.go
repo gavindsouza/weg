@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gavindsouza/weg/internal/remote/export"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
 
@@ -152,7 +153,7 @@ func TestReconstructHistoryPullRefusesEscapingPath(t *testing.T) {
 	}
 }
 
-// readCommittedFiles lists the export relative to its own directory when
+// export.ReadCommittedFiles lists the export relative to its own directory when
 // it is a subdirectory of the repository, and nothing outside it.
 func TestReadCommittedFilesInSubdirectory(t *testing.T) {
 	root := t.TempDir()
@@ -167,7 +168,7 @@ func TestReadCommittedFilesInSubdirectory(t *testing.T) {
 	gitRun(t, root, "add", "-A")
 	gitRun(t, root, "commit", "-q", "-m", "base")
 
-	files, err := readCommittedFiles(t.Context(), newTestEngine(t).git, filepath.Join(root, "catalog"))
+	files, err := export.ReadCommittedFiles(t.Context(), newTestEngine(t).git, filepath.Join(root, "catalog"))
 	if err != nil {
 		t.Fatal(err)
 	}

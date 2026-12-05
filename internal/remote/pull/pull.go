@@ -78,7 +78,7 @@ func Pull(ctx context.Context, opts PullOptions) (*DryRun, error) {
 	}
 
 	if opts.DryRun {
-		committed, err := readCommittedFiles(ctx, e.git, ".")
+		committed, err := export.ReadCommittedFiles(ctx, e.git, ".")
 		if err != nil {
 			return nil, err
 		}
@@ -152,7 +152,7 @@ func (e *engine) advancePushBaseline(ctx context.Context, dir, startHead string,
 // empty message commits with one naming the site and the time.
 func (e *engine) pullSnapshot(ctx context.Context, config *remote.SiteConfig, fetcher *history.Fetcher, result *remote.FetchResult, syncedAt time.Time, message string) error {
 	local := readLocalState(ctx, e.git, ".")
-	committed, err := readCommittedFiles(ctx, e.git, ".")
+	committed, err := export.ReadCommittedFiles(ctx, e.git, ".")
 	if err != nil {
 		return err
 	}

@@ -4,12 +4,9 @@ Copyright © 2025 Gavin <me@gavv.in>
 package pull
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"os/signal"
@@ -90,7 +87,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	if _, err := os.Stat(dirName); err == nil {
 		if _, err := os.Stat(filepath.Join(dirName, ".weg", "tmp", "versions")); err == nil {
 			e.step("Resuming previous clone (reusing cached version history)...")
-			if err := resetForResume(dirName); err != nil {
+			if err := export.ResetForResume(dirName); err != nil {
 				return fmt.Errorf("failed to prepare resume: %w", err)
 			}
 		} else {
@@ -534,7 +531,7 @@ func (e *engine) replayHistory(ctx context.Context, run historyRun, touched map[
 	if run.fromCommitted {
 		local = readLocalState(gitCtx, e.git, dirName)
 		var err error
-		if committed, err = readCommittedFiles(gitCtx, e.git, dirName); err != nil {
+		if committed, err = export.ReadCommittedFiles(gitCtx, e.git, dirName); err != nil {
 			return fmt.Errorf("failed to read the committed export: %w", err)
 		}
 	}
@@ -850,12 +847,6 @@ func readLocalState(ctx context.Context, git gitx.Git, dir string) localState {
 	return st
 }
 
-// outsideExport reports whether a path under the export directory is weg's
-// own state or the workspace rather than exported site content.
-func outsideExport(p string) bool {
-	return strings.HasPrefix(p, ".weg/") || strings.HasPrefix(p, workspace.WorkspaceDir+"/")
-}
-
 // snapshotAfterHistoryFailure commits the current state as one snapshot when
 // the version history could not be fetched, then returns an error so the run
 // still exits non-zero. The staged cache is kept for a resume.
@@ -963,101 +954,6 @@ func entityPathSet(entities []remote.Entity) map[string]bool {
 		set[e.FilePath] = true
 	}
 	return set
-}
-
-// resetForResume preserves the .weg version cache and credentials, wiping the
-// rest so a resumed clone rebuilds cleanly from the cached (expensive) JSONL.
-func resetForResume(dir string) error {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if e.Name() == ".weg" {
-			continue
-		}
-		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
-			return err
-		}
-	}
-	wegEntries, err := os.ReadDir(filepath.Join(dir, ".weg"))
-	if err != nil {
-		return err
-	}
-	for _, e := range wegEntries {
-		if e.Name() == "tmp" || e.Name() == "credentials.toml" {
-			continue
-		}
-		os.RemoveAll(filepath.Join(dir, ".weg", e.Name()))
-	}
-	return nil
-}
-
-// ReadCommittedFiles is readCommittedFiles for the push command, which stays
-// in cmd/remote until phase 8 and has no context to pass.
-func ReadCommittedFiles(dir string) (map[string][]byte, error) {
-	return readCommittedFiles(context.Background(), gitx.New(run.Exec{}), dir)
-}
-
-// readCommittedFiles returns the JSON files committed at HEAD under dir (path
-// relative to dir -> content), outside .weg/ and the workspace. An unborn HEAD
-// yields an empty map. Reading HEAD rather than the working tree keeps
-// uncommitted local edits out of the replayed site history.
-//
-// The export may be a subdirectory of the repository (weg -C catalog), so
-// paths are listed relative to dir, the way every other git call here and
-// the entity file paths see them.
-func readCommittedFiles(ctx context.Context, git gitx.Git, dir string) (map[string][]byte, error) {
-	files := make(map[string][]byte)
-	if git.Head(ctx, dir) == "" {
-		return files, nil
-	}
-	out, err := git.ListTree(ctx, dir, "HEAD", false)
-	if err != nil {
-		return nil, errs.Failure(errs.CodeGit, "git ls-tree failed: could not list HEAD", err)
-	}
-
-	var paths []string
-	var batch bytes.Buffer
-	for _, entry := range bytes.Split(out, []byte{0}) {
-		// "<mode> <type> <sha>\t<path>"
-		meta, path, ok := strings.Cut(string(entry), "\t")
-		if !ok || !strings.HasSuffix(path, ".json") || !strings.Contains(meta, " blob ") || outsideExport(path) {
-			continue
-		}
-		fields := strings.Fields(meta)
-		paths = append(paths, path)
-		batch.WriteString(fields[2] + "\n")
-	}
-	if len(paths) == 0 {
-		return files, nil
-	}
-
-	blobs, err := git.Input(ctx, dir, &batch, "cat-file", "--batch")
-	if err != nil {
-		return nil, errs.Failure(errs.CodeGit, "git cat-file failed: could not read HEAD blobs", err)
-	}
-	r := bufio.NewReader(bytes.NewReader(blobs))
-	for _, path := range paths {
-		header, err := r.ReadString('\n')
-		if err != nil {
-			return nil, fmt.Errorf("git cat-file: truncated output at %s", path)
-		}
-		var sha, kind string
-		var size int
-		if _, err := fmt.Sscanf(header, "%s %s %d", &sha, &kind, &size); err != nil {
-			return nil, fmt.Errorf("git cat-file: unexpected header %q", strings.TrimSpace(header))
-		}
-		content := make([]byte, size)
-		if _, err := io.ReadFull(r, content); err != nil {
-			return nil, fmt.Errorf("git cat-file: short read for %s: %w", path, err)
-		}
-		if _, err := r.ReadByte(); err != nil { // trailing newline
-			return nil, fmt.Errorf("git cat-file: truncated output at %s", path)
-		}
-		files[path] = content
-	}
-	return files, nil
 }
 
 // initWorkspace sets up the workspace directory with gitignore and pre-commit hooks

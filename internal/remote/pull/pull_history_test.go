@@ -570,12 +570,12 @@ func TestReconstructHistoryPullGitFailure(t *testing.T) {
 	}
 }
 
-// readCommittedFiles reads the export from HEAD, not the working tree, so
+// export.ReadCommittedFiles reads the export from HEAD, not the working tree, so
 // local edits never leak into replayed site history.
 func TestReadCommittedFiles(t *testing.T) {
 	dir := t.TempDir()
 	gitRun(t, dir, "init", "-q")
-	files, err := readCommittedFiles(t.Context(), newTestEngine(t).git, dir)
+	files, err := export.ReadCommittedFiles(t.Context(), newTestEngine(t).git, dir)
 	if err != nil || len(files) != 0 {
 		t.Fatalf("unborn HEAD: %v, %v", files, err)
 	}
@@ -594,7 +594,7 @@ func TestReadCommittedFiles(t *testing.T) {
 	gitRun(t, dir, "commit", "-q", "-m", "base")
 	write("projects/server_script/a.json", "local edit")
 
-	files, err = readCommittedFiles(t.Context(), newTestEngine(t).git, dir)
+	files, err = export.ReadCommittedFiles(t.Context(), newTestEngine(t).git, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

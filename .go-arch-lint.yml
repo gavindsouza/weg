@@ -198,6 +198,7 @@ deps:
       - errs
       - fsutil
       - site
+      - gitx
   history:
     mayDependOn:
       - errs
