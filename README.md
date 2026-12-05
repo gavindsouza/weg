@@ -246,6 +246,6 @@ Exit codes are meaningful (0 success, 2 usage, 3 config, 5 network, 6 not found,
 
 ## Status & license
 
-Weg is pre-1.0 software: used daily for real Frappe development, but interfaces may still change between releases. Design decisions are recorded in [docs/decisions/](docs/decisions/).
+Weg is pre-1.0 software: used daily for real Frappe development, but interfaces may still change between releases. Design decisions are recorded in [docs/adr/](docs/adr/).
 
 Licensed under [Apache 2.0](LICENSE).
