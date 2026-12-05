@@ -184,6 +184,12 @@ linters:
         linters:
           - gosec
         text: G304|G306
+      # run is the one place that starts processes, and it always receives
+      # argv, never a shell string.
+      - path: ^internal/run/
+        linters:
+          - gosec
+        text: G204
       # These packages exist to read user-named files.
       - path: ^internal/(fsutil|files/)
         linters:

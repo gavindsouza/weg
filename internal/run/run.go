@@ -1,0 +1,89 @@
+// Package run starts external processes. It is the only package that
+// imports os/exec, and it always receives argv, never a shell string.
+//
+// Every process starts in its own process group, so cancelling its context
+// or calling Process.Signal reaches the whole group rather than only the
+// leader. A group is signalled only after kill(-pgid, 0) shows it still
+// exists, and only the group this package started; processes are never
+// selected by name.
+//
+// Code that starts processes takes a Runner, so tests can pass a Fake.
+package run
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"syscall"
+)
+
+// ErrGroupGone reports that a process group has no members left to signal.
+var ErrGroupGone = errors.New("process group gone")
+
+// Cmd describes one process to start.
+type Cmd struct {
+	Name string
+	Args []string
+	Dir  string
+	// Env nil inherits the environment of weg; non-nil replaces it.
+	Env []string
+	// Stdin nil reads from the null device.
+	Stdin io.Reader
+	// Stdout and Stderr nil discard the output.
+	Stdout io.Writer
+	Stderr io.Writer
+}
+
+// Runner starts processes.
+type Runner interface {
+	// Run starts c and waits for it to exit.
+	Run(ctx context.Context, c Cmd) error
+	// Output runs c and returns its standard output, ignoring c.Stdout.
+	// When c.Stderr is nil, standard error is captured into the
+	// *ExitError of a failed run.
+	Output(ctx context.Context, c Cmd) ([]byte, error)
+	// Start starts c and returns without waiting for it.
+	Start(ctx context.Context, c Cmd) (Process, error)
+}
+
+// Process is a started process and the process group it leads.
+type Process interface {
+	Pid() int
+	// Wait waits for the process to exit.
+	Wait() error
+	// Signal sends sig to the process group. It returns an error wrapping
+	// ErrGroupGone when the group has no members left.
+	Signal(sig syscall.Signal) error
+}
+
+// ExitError reports a process that exited with a non-zero status. Code is
+// -1 when a signal ended it.
+type ExitError struct {
+	Name   string
+	Code   int
+	Stderr []byte
+
+	err error
+}
+
+// Error names the command and how it ended.
+func (e *ExitError) Error() string {
+	if e.err != nil {
+		return e.Name + ": " + e.err.Error()
+	}
+	return fmt.Sprintf("%s: exit status %d", e.Name, e.Code)
+}
+
+// Unwrap returns the underlying *exec.ExitError, if any.
+func (e *ExitError) Unwrap() error { return e.err }
+
+// LookPath finds name in PATH.
+func LookPath(name string) (string, error) {
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return "", fmt.Errorf("look up %s: %w", name, err)
+	}
+	return path, nil
+}

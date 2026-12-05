@@ -44,6 +44,9 @@ components:
   compat:
     in: internal/frappe/compat
 
+  run:
+    in: internal/run
+
   # go-arch-lint maps whole packages. A legacy.txt directory entry becomes
   # the directory and its subtree. A legacy file inside a package that also
   # holds strict code is not listed: golangci-lint and deadcode exempt it,
@@ -111,6 +114,9 @@ deps:
     mayDependOn:
       - errs
   compat:
+    mayDependOn:
+      - errs
+  run:
     mayDependOn:
       - errs
   legacy:

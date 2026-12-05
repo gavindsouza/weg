@@ -25,7 +25,7 @@ done | tar -cf - -T -) | tar -xf - -C "$tmp"
 cd "$tmp"
 
 pkg=internal/zzgate
-mkdir -p "$pkg" internal/run internal/fsutil
+mkdir -p "$pkg"
 
 # write <path> <imports> <body>
 write() {
@@ -54,7 +54,6 @@ done
 printf '// Package zzgate holds confinement self-test violations.\npackage zzgate\n' >"$pkg/doc.go"
 
 # The same uses inside the packages that own them must pass.
-printf '// Package run starts processes.\npackage run\n' >internal/run/doc.go
 write internal/run/zzgate.go '	"os/exec"' 'var _ = exec.Command'
 write internal/fsutil/zzgate.go '	"fmt"
 	"os"
@@ -87,10 +86,9 @@ for allowed in internal/run/zzgate.go internal/fsutil/zzgate.go; do
 	printf 'allowed %s\n' "$allowed"
 done
 
-# Map the new packages, check they attach, then cross into legacy.
+# Map the new package, check it attaches, then cross into legacy.
 awk '{ print } /^components:$/ {
 	print "  zzgate:\n    in: internal/zzgate"
-	print "  run:\n    in: internal/run"
 }' .go-arch-lint.yml >.go-arch-lint.yml.new
 mv .go-arch-lint.yml.new .go-arch-lint.yml
 arch="$(go-arch-lint check --output-color=false 2>&1)" || fail "go-arch-lint rejects the mapped copy:"$'\n'"$arch"
