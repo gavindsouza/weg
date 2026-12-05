@@ -106,6 +106,7 @@ func TestGolden_Help(t *testing.T) {
 		{"sync-help", []string{"sync"}},
 		{"status-help", []string{"status"}},
 		{"doctor-help", []string{"doctor"}},
+		{"version-help", []string{"version"}},
 		{"new-help", []string{"new"}},
 		{"create-help", []string{"create"}},
 		{"init-help", []string{"init"}},

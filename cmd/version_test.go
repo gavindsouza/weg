@@ -14,27 +14,6 @@ import (
 	"github.com/gavindsouza/weg/internal/output"
 )
 
-func TestVersionCommand_Setup(t *testing.T) {
-	// Test command is properly configured
-	if versionCmd.Use != "version" {
-		t.Errorf("expected Use 'version', got %s", versionCmd.Use)
-	}
-
-	if versionCmd.Short != "Show version information" {
-		t.Errorf("unexpected Short description: %s", versionCmd.Short)
-	}
-
-	// Test --apps flag exists
-	flag := versionCmd.Flags().Lookup("apps")
-	if flag == nil {
-		t.Error("expected --apps flag to be defined")
-	}
-
-	if flag.DefValue != "false" {
-		t.Errorf("expected --apps default false, got %s", flag.DefValue)
-	}
-}
-
 func TestRunVersionCmd_Basic(t *testing.T) {
 	// Save original values
 	origVersion := Version
