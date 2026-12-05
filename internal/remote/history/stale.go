@@ -6,6 +6,7 @@ short (a page boundary shifting under an edit, a list narrowed by the API
 user's permissions, a document it could not read), so nothing is removed on
 the fetch's word: each record is asked for by name.
 */
+
 package history
 
 import (
@@ -105,37 +106,18 @@ func (c *siteCheck) get(ctx context.Context, doctype, name string) RecordProbe {
 // belongs to, read with GetDoc. A record whose module cannot be read is an
 // error, never the fetch's catch-all module "_", which says nothing about
 // where the record belongs.
-func (c *siteCheck) placement(ctx context.Context, et site.EntityType, name string, doc map[string]any) (string, error) {
-	module, ref := "", ""
-	switch et {
-	case site.EntityDocType:
-		module = getString(doc, "module")
-	case site.EntityServerScript:
-		if getString(doc, "script_type") == "DocType Event" {
-			ref = getString(doc, "reference_doctype")
-		} else {
-			module = getString(doc, "module")
-		}
-	case site.EntityClientScript:
-		ref = getString(doc, "dt")
-	case site.EntityReport:
-		ref = getString(doc, "ref_doctype")
-	case site.EntityPrintFormat:
-		ref = getString(doc, "doc_type")
-	case site.EntityWorkflow, site.EntityNotification:
-		ref = getString(doc, "document_type")
-	case site.EntityLetterHead:
-		module = "Custom"
-	case site.EntityCustomField, site.EntityPropertySetter:
-		ref = name
-	default:
-		return "", fmt.Errorf("no export layout for %s", et)
+func (c *siteCheck) placement(
+	ctx context.Context, et site.EntityType, name string, doc map[string]any,
+) (string, error) {
+	module, ref, err := placementSource(et, name, doc)
+	if err != nil {
+		return "", err
 	}
 	if ref != "" {
 		p := c.get(ctx, "DocType", ref)
 		switch {
 		case p.Err != nil:
-			return "", fmt.Errorf("could not read DocType %q (%v)", ref, p.Err)
+			return "", fmt.Errorf("could not read DocType %q (%w)", ref, p.Err)
 		case p.Gone:
 			return "", fmt.Errorf("the site has no DocType %q", ref)
 		}
@@ -145,6 +127,37 @@ func (c *siteCheck) placement(ctx context.Context, et site.EntityType, name stri
 		return "", errors.New("the site gives it no module")
 	}
 	return export.FilePath(et, name, module), nil
+}
+
+// placementSource says where a record's module comes from: the record's own
+// module, or ref, the DocType whose module it takes.
+func placementSource(et site.EntityType, name string, doc map[string]any) (module, ref string, err error) {
+	switch et {
+	case site.EntityDocType:
+		return getString(doc, "module"), "", nil
+	case site.EntityServerScript:
+		if getString(doc, "script_type") == "DocType Event" {
+			return "", getString(doc, "reference_doctype"), nil
+		}
+		return getString(doc, "module"), "", nil
+	case site.EntityClientScript:
+		return "", getString(doc, "dt"), nil
+	case site.EntityReport:
+		return "", getString(doc, "ref_doctype"), nil
+	case site.EntityPrintFormat:
+		return "", getString(doc, "doc_type"), nil
+	case site.EntityWorkflow, site.EntityNotification:
+		return "", getString(doc, "document_type"), nil
+	case site.EntityLetterHead:
+		return "Custom", "", nil
+	case site.EntityCustomField, site.EntityPropertySetter:
+		return "", name, nil
+	case site.EntityWorkspace, site.EntityWebTemplate, site.EntityNumberCard,
+		site.EntityDashboard, site.EntityDashboardChart:
+		return "", "", fmt.Errorf("no export layout for %s", et)
+	default:
+		return "", "", fmt.Errorf("no export layout for %s", et)
+	}
 }
 
 // Removal is a committed export file the site confirmed should go, and why.
@@ -217,286 +230,432 @@ type StalePlan struct {
 // record is gone, so a record restored or created again since, which the
 // fetch missed, is never removed.
 func (f *Fetcher) PlanStale(ctx context.Context, result *site.FetchResult, ev StaleEvidence) *StalePlan {
-	plan := &StalePlan{}
-	check := &siteCheck{client: f.Client, probes: make(map[recordKey]RecordProbe)}
-	cfg := f.Config
+	p := &stalePlanner{
+		plan:     &StalePlan{},
+		check:    &siteCheck{client: f.Client, probes: make(map[recordKey]RecordProbe)},
+		cfg:      f.Config,
+		result:   result,
+		ev:       ev,
+		fetched:  indexFetch(result),
+		unsynced: unsyncedModules(f.Config),
+		inWindow: make(map[string]site.VersionRecord),
+	}
+	p.collectCommitted()
+	p.check.prefetch(ctx, p.keys)
+	for _, d := range ev.Deletions {
+		p.gateDeletion(d)
+	}
+	for _, d := range p.docs {
+		p.planDoc(ctx, d)
+	}
+	for _, rf := range p.files {
+		p.planRows(ctx, rf)
+	}
+	sort.SliceStable(p.plan.Removals, func(i, j int) bool { return p.plan.Removals[i].Path < p.plan.Removals[j].Path })
+	return p.plan
+}
 
-	// What the fetch exports now.
-	exportedAt := make(map[string]string)       // document unit -> path
-	byPath := make(map[string]bool)             // fetched paths
-	rowsNow := make(map[string]bool)            // fetched row units
-	aggregated := make(map[string]*site.Entity) // Custom Field / Property Setter file unit -> entity
+// Reasons a file stays that several rules give.
+const (
+	noBaseline = "without a push baseline (.weg/last_push_commit) the file may be local work not pushed yet; " +
+		"remove it by hand if the record was deleted"
+	unsyncedGone = "its module is marked sync = false, " +
+		"where only a deletion recorded in this pull's window removes a file"
+	lookupFailedHold = "the module of some DocTypes could not be read, " +
+		"so files may have been placed away from their usual paths"
+)
+
+// fetchIndex is what the fetch exports now.
+type fetchIndex struct {
+	exportedAt map[string]string       // document unit -> path
+	byPath     map[string]bool         // fetched paths
+	rowsNow    map[string]bool         // fetched row units
+	aggregated map[string]*site.Entity // Custom Field / Property Setter file unit -> entity
+}
+
+func indexFetch(result *site.FetchResult) fetchIndex {
+	idx := fetchIndex{
+		exportedAt: make(map[string]string),
+		byPath:     make(map[string]bool),
+		rowsNow:    make(map[string]bool),
+		aggregated: make(map[string]*site.Entity),
+	}
 	for i := range result.Entities {
 		e := &result.Entities[i]
-		byPath[e.FilePath] = true
+		idx.byPath[e.FilePath] = true
 		if rowsKey, agg := aggregatedRows[e.Type]; agg {
-			aggregated[entityKey(e.Type, e.Name)] = e
+			idx.aggregated[entityKey(e.Type, e.Name)] = e
 			for _, row := range rowList(e.Data[rowsKey]) {
-				rowsNow[entityKey(e.Type, getString(row, "name"))] = true
+				idx.rowsNow[entityKey(e.Type, getString(row, "name"))] = true
 			}
 			continue
 		}
-		exportedAt[entityKey(e.Type, e.Name)] = e.FilePath
+		idx.exportedAt[entityKey(e.Type, e.Name)] = e.FilePath
 	}
+	return idx
+}
+
+// unsyncedModules returns the path segments of the modules marked sync = false.
+func unsyncedModules(cfg *site.SiteConfig) map[string]bool {
 	unsynced := make(map[string]bool)
 	for name, info := range cfg.Modules {
 		if !info.Sync {
 			unsynced[export.Segment(name)] = true
 		}
 	}
+	return unsynced
+}
 
-	// The committed records the fetch does not reproduce.
-	type docFile struct {
-		path string
-		et   site.EntityType
-		name string
-	}
-	type rowsFile struct {
-		path    string
-		et      site.EntityType
-		target  string
-		missing []map[string]any
-	}
-	var docs []docFile
-	var files []rowsFile
-	var keys []recordKey
-	paths := make([]string, 0, len(ev.Committed))
-	for p := range ev.Committed {
-		paths = append(paths, p)
+// docFile is a committed document file the fetch does not reproduce.
+type docFile struct {
+	path string
+	et   site.EntityType
+	name string
+}
+
+// rowsFile is a committed Custom Field / Property Setter file the fetch does
+// not reproduce, with the rows of it the fetch did not list.
+type rowsFile struct {
+	path    string
+	et      site.EntityType
+	target  string
+	missing []map[string]any
+}
+
+// keptRows are the rows of a rowsFile that stay, each with why.
+type keptRows struct {
+	rows []any
+	why  []string
+}
+
+// stalePlanner holds one PlanStale run.
+type stalePlanner struct {
+	plan     *StalePlan
+	check    *siteCheck
+	cfg      *site.SiteConfig
+	result   *site.FetchResult
+	ev       StaleEvidence
+	fetched  fetchIndex
+	unsynced map[string]bool
+	// inWindow is the newest deletion in the window per record unit.
+	inWindow map[string]site.VersionRecord
+
+	// The committed records the fetch does not reproduce, and the records
+	// to ask the site about.
+	docs  []docFile
+	files []rowsFile
+	keys  []recordKey
+}
+
+// collectCommitted finds the committed records the fetch does not
+// reproduce, in path order.
+func (p *stalePlanner) collectCommitted() {
+	paths := make([]string, 0, len(p.ev.Committed))
+	for path := range p.ev.Committed {
+		paths = append(paths, path)
 	}
 	sort.Strings(paths)
-	for _, p := range paths {
-		if export.CheckExportPath(p) != nil {
-			continue
-		}
-		et, ok := entityTypeOfPath(p)
-		if !ok || !cfg.Sync.Entities.Enabled(et) {
-			continue
-		}
-		var doc map[string]any
-		if err := json.Unmarshal(ev.Committed[p], &doc); err != nil || doc == nil {
-			if !byPath[p] {
-				plan.keep(p, "cannot read which document it holds")
-			}
-			continue
-		}
-		rowsKey, agg := aggregatedRows[et]
-		if !agg {
-			if byPath[p] {
-				continue
-			}
-			name := getString(doc, "name")
-			if name == "" {
-				plan.keep(p, "cannot tell which document it holds")
-				continue
-			}
-			docs = append(docs, docFile{p, et, name})
-			keys = append(keys, recordKey{entityTypeDoctype(et), name})
-			continue
-		}
-		target := getString(doc, "doctype")
-		if target == "" {
-			if !byPath[p] {
-				plan.keep(p, "cannot tell which DocType its rows belong to")
-			}
-			continue
-		}
-		have := make(map[string]bool)
-		if e := aggregated[entityKey(et, target)]; e != nil {
-			for _, row := range rowList(e.Data[rowsKey]) {
-				have[getString(row, "name")] = true
-			}
-		}
-		var missing []map[string]any
-		for _, row := range rowList(doc[rowsKey]) {
-			if n := getString(row, "name"); n != "" && !have[n] {
-				missing = append(missing, row)
-				keys = append(keys, recordKey{entityTypeDoctype(et), n})
-			}
-		}
-		if e := aggregated[entityKey(et, target)]; e != nil && e.FilePath == p && len(missing) == 0 {
-			continue
-		}
-		files = append(files, rowsFile{p, et, target, missing})
+	for _, path := range paths {
+		p.collectFile(path)
 	}
-	check.prefetch(ctx, keys)
+}
 
-	// The window's deletions: the newest per record, and which the replay
-	// may apply.
-	inWindow := make(map[string]site.VersionRecord)
-	for _, d := range ev.Deletions {
-		et, ok := DoctypeToEntityType[d.RefDoctype]
-		if !ok {
-			plan.Deletions = append(plan.Deletions, d)
-			continue
-		}
-		unit := entityKey(et, d.Docname)
-		if prev, seen := inWindow[unit]; !seen || lessVersion(prev, d) {
-			inWindow[unit] = d
-		}
-		_, exported := exportedAt[unit]
-		if exported || rowsNow[unit] {
-			// Created again since: the replay removes it, then brings it back.
-			plan.Deletions = append(plan.Deletions, d)
-			continue
-		}
-		probe, held := check.probes[recordKey{d.RefDoctype, d.Docname}]
-		switch {
-		case !held || probe.Gone:
-			plan.Deletions = append(plan.Deletions, d)
-		case probe.Err != nil:
-			plan.Skipped = append(plan.Skipped, fmt.Sprintf("%s %q (deleted by %s at %s): could not ask the site whether it still has it (%v)",
-				d.RefDoctype, d.Docname, d.Owner, d.Creation, probe.Err))
-		default:
-			plan.Skipped = append(plan.Skipped, fmt.Sprintf("%s %q (deleted by %s at %s): the site has it again",
-				d.RefDoctype, d.Docname, d.Owner, d.Creation))
-		}
+func (p *stalePlanner) collectFile(path string) {
+	if export.CheckExportPath(path) != nil {
+		return
 	}
-	deletedBy := func(unit string) string {
-		d, ok := inWindow[unit]
-		if !ok {
-			return ""
-		}
-		return fmt.Sprintf("deleted by %s at %s", d.Owner, d.Creation)
+	et, ok := entityTypeOfPath(path)
+	if !ok || !p.cfg.Sync.Entities.Enabled(et) {
+		return
 	}
+	var doc map[string]any
+	if err := json.Unmarshal(p.ev.Committed[path], &doc); err != nil || doc == nil {
+		if !p.fetched.byPath[path] {
+			p.plan.keep(path, "cannot read which document it holds")
+		}
+		return
+	}
+	if rowsKey, agg := aggregatedRows[et]; agg {
+		p.collectRowsFile(path, et, rowsKey, doc)
+		return
+	}
+	p.collectDocFile(path, et, doc)
+}
 
-	hold := func(et site.EntityType, p string) string {
-		switch {
-		case ev.Hold != "":
-			return ev.Hold
-		case len(result.ModuleLookupFailed) > 0:
-			return "the module of some DocTypes could not be read, so files may have been placed away from their usual paths"
-		case len(result.Incomplete[et]) > 0:
-			return fmt.Sprintf("the fetch could not read every %s", et)
-		case ev.Local[p]:
-			return "it has local changes not yet pushed"
+func (p *stalePlanner) collectDocFile(path string, et site.EntityType, doc map[string]any) {
+	if p.fetched.byPath[path] {
+		return
+	}
+	name := getString(doc, "name")
+	if name == "" {
+		p.plan.keep(path, "cannot tell which document it holds")
+		return
+	}
+	p.docs = append(p.docs, docFile{path, et, name})
+	p.keys = append(p.keys, recordKey{entityTypeDoctype(et), name})
+}
+
+func (p *stalePlanner) collectRowsFile(path string, et site.EntityType, rowsKey string, doc map[string]any) {
+	target := getString(doc, "doctype")
+	if target == "" {
+		if !p.fetched.byPath[path] {
+			p.plan.keep(path, "cannot tell which DocType its rows belong to")
 		}
+		return
+	}
+	e := p.fetched.aggregated[entityKey(et, target)]
+	have := make(map[string]bool)
+	if e != nil {
+		for _, row := range rowList(e.Data[rowsKey]) {
+			have[getString(row, "name")] = true
+		}
+	}
+	var missing []map[string]any
+	for _, row := range rowList(doc[rowsKey]) {
+		if n := getString(row, "name"); n != "" && !have[n] {
+			missing = append(missing, row)
+			p.keys = append(p.keys, recordKey{entityTypeDoctype(et), n})
+		}
+	}
+	if e != nil && e.FilePath == path && len(missing) == 0 {
+		return
+	}
+	p.files = append(p.files, rowsFile{path, et, target, missing})
+}
+
+// gateDeletion records the newest deletion per record and decides whether
+// the replay may apply d.
+func (p *stalePlanner) gateDeletion(d site.VersionRecord) {
+	et, ok := DoctypeToEntityType[d.RefDoctype]
+	if !ok {
+		p.plan.Deletions = append(p.plan.Deletions, d)
+		return
+	}
+	unit := entityKey(et, d.Docname)
+	if prev, seen := p.inWindow[unit]; !seen || lessVersion(prev, d) {
+		p.inWindow[unit] = d
+	}
+	_, exported := p.fetched.exportedAt[unit]
+	if exported || p.fetched.rowsNow[unit] {
+		// Created again since: the replay removes it, then brings it back.
+		p.plan.Deletions = append(p.plan.Deletions, d)
+		return
+	}
+	probe, held := p.check.probes[recordKey{d.RefDoctype, d.Docname}]
+	switch {
+	case !held || probe.Gone:
+		p.plan.Deletions = append(p.plan.Deletions, d)
+	case probe.Err != nil:
+		p.plan.Skipped = append(p.plan.Skipped, fmt.Sprintf(
+			"%s %q (deleted by %s at %s): could not ask the site whether it still has it (%v)",
+			d.RefDoctype, d.Docname, d.Owner, d.Creation, probe.Err))
+	default:
+		p.plan.Skipped = append(p.plan.Skipped, fmt.Sprintf("%s %q (deleted by %s at %s): the site has it again",
+			d.RefDoctype, d.Docname, d.Owner, d.Creation))
+	}
+}
+
+// deletedBy names who deleted the record unit inside the window, or is
+// empty when the window recorded no deletion of it.
+func (p *stalePlanner) deletedBy(unit string) string {
+	d, ok := p.inWindow[unit]
+	if !ok {
 		return ""
 	}
-	isUnsynced := func(p string) bool {
-		module, _, _ := strings.Cut(p, "/")
-		return unsynced[module]
-	}
-	noBaseline := "without a push baseline (.weg/last_push_commit) the file may be local work not pushed yet; remove it by hand if the record was deleted"
-	unsyncedGone := "its module is marked sync = false, where only a deletion recorded in this pull's window removes a file"
+	return fmt.Sprintf("deleted by %s at %s", d.Owner, d.Creation)
+}
 
-	for _, d := range docs {
-		doctype := entityTypeDoctype(d.et)
-		unit := entityKey(d.et, d.name)
-		probe := check.get(ctx, doctype, d.name)
-		held, off := hold(d.et, d.path), isUnsynced(d.path)
-		switch {
-		case probe.Gone && deletedBy(unit) != "":
-			if held == "" {
-				plan.remove(d.path, deletedBy(unit))
-			}
-		case held != "":
-			plan.keep(d.path, held)
-		case probe.Err != nil:
-			plan.keep(d.path, fmt.Sprintf("could not ask the site for %s %q (%v)", doctype, d.name, probe.Err))
-		case probe.Gone && off:
-			plan.keep(d.path, fmt.Sprintf("the site has no %s %q, but %s", doctype, d.name, unsyncedGone))
-		case probe.Gone && ev.HasBaseline:
-			plan.remove(d.path, "deleted")
-		case probe.Gone:
-			plan.keep(d.path, fmt.Sprintf("the site has no %s %q and recorded no deletion of it in this pull's window, and %s", doctype, d.name, noBaseline))
-		case !exportable(d.et, probe.Doc):
-			if off {
-				plan.keep(d.path, fmt.Sprintf("the site no longer exports %s %q, but its module is marked sync = false", doctype, d.name))
-			} else {
-				plan.remove(d.path, "no longer exported (made standard)")
-			}
-		case exportedAt[unit] != "":
-			to := exportedAt[unit]
-			want, err := check.placement(ctx, d.et, d.name, probe.Doc)
-			switch {
-			case err != nil:
-				plan.keep(d.path, fmt.Sprintf("the fetch exports %s %q at %s, but its placement could not be confirmed: %v", doctype, d.name, to, err))
-			case want != to:
-				plan.keep(d.path, fmt.Sprintf("the fetch exports %s %q at %s, but the site places it at %s", doctype, d.name, to, want))
-			case off:
-				plan.keep(d.path, fmt.Sprintf("%s %q moved to %s, but its old module is marked sync = false", doctype, d.name, to))
-			default:
-				plan.remove(d.path, "moved to "+to)
-			}
-		default:
-			plan.keep(d.path, fmt.Sprintf("the site still has %s %q and would export it, but the fetch did not list it", doctype, d.name))
+// hold says why the file at path stays whatever the site answers, or is
+// empty.
+func (p *stalePlanner) hold(et site.EntityType, path string) string {
+	switch {
+	case p.ev.Hold != "":
+		return p.ev.Hold
+	case len(p.result.ModuleLookupFailed) > 0:
+		return lookupFailedHold
+	case len(p.result.Incomplete[et]) > 0:
+		return fmt.Sprintf("the fetch could not read every %s", et)
+	case p.ev.Local[path]:
+		return "it has local changes not yet pushed"
+	}
+	return ""
+}
+
+// isUnsynced reports whether path lies in a module marked sync = false.
+func (p *stalePlanner) isUnsynced(path string) bool {
+	module, _, _ := strings.Cut(path, "/")
+	return p.unsynced[module]
+}
+
+// planDoc decides whether a committed document file goes.
+func (p *stalePlanner) planDoc(ctx context.Context, d docFile) {
+	doctype := entityTypeDoctype(d.et)
+	unit := entityKey(d.et, d.name)
+	probe := p.check.get(ctx, doctype, d.name)
+	held, off := p.hold(d.et, d.path), p.isUnsynced(d.path)
+	switch {
+	case probe.Gone && p.deletedBy(unit) != "":
+		if held == "" {
+			p.plan.remove(d.path, p.deletedBy(unit))
+		}
+	case held != "":
+		p.plan.keep(d.path, held)
+	case probe.Err != nil:
+		p.plan.keep(d.path, fmt.Sprintf("could not ask the site for %s %q (%v)", doctype, d.name, probe.Err))
+	case probe.Gone:
+		p.planGoneDoc(d, doctype, off)
+	case !exportable(d.et, probe.Doc):
+		p.planUnexportedDoc(d, doctype, off)
+	case p.fetched.exportedAt[unit] != "":
+		p.planMovedDoc(ctx, d, doctype, probe.Doc, off)
+	default:
+		p.plan.keep(d.path, fmt.Sprintf(
+			"the site still has %s %q and would export it, but the fetch did not list it", doctype, d.name))
+	}
+}
+
+// planGoneDoc handles a document the site answered 404 for, with no
+// deletion of it recorded in the window.
+func (p *stalePlanner) planGoneDoc(d docFile, doctype string, off bool) {
+	switch {
+	case off:
+		p.plan.keep(d.path, fmt.Sprintf("the site has no %s %q, but %s", doctype, d.name, unsyncedGone))
+	case p.ev.HasBaseline:
+		p.plan.remove(d.path, "deleted")
+	default:
+		p.plan.keep(d.path, fmt.Sprintf(
+			"the site has no %s %q and recorded no deletion of it in this pull's window, and %s",
+			doctype, d.name, noBaseline))
+	}
+}
+
+// planUnexportedDoc handles a document the site has but would not export.
+func (p *stalePlanner) planUnexportedDoc(d docFile, doctype string, off bool) {
+	if off {
+		p.plan.keep(d.path, fmt.Sprintf(
+			"the site no longer exports %s %q, but its module is marked sync = false", doctype, d.name))
+		return
+	}
+	p.plan.remove(d.path, "no longer exported (made standard)")
+}
+
+// planMovedDoc handles a document the fetch exports at another path: it goes
+// only when the site's copy places it exactly there.
+func (p *stalePlanner) planMovedDoc(ctx context.Context, d docFile, doctype string, doc map[string]any, off bool) {
+	to := p.fetched.exportedAt[entityKey(d.et, d.name)]
+	want, err := p.check.placement(ctx, d.et, d.name, doc)
+	switch {
+	case err != nil:
+		p.plan.keep(d.path, fmt.Sprintf(
+			"the fetch exports %s %q at %s, but its placement could not be confirmed: %v", doctype, d.name, to, err))
+	case want != to:
+		p.plan.keep(d.path, fmt.Sprintf(
+			"the fetch exports %s %q at %s, but the site places it at %s", doctype, d.name, to, want))
+	case off:
+		p.plan.keep(d.path, fmt.Sprintf("%s %q moved to %s, but its old module is marked sync = false", doctype, d.name, to))
+	default:
+		p.plan.remove(d.path, "moved to "+to)
+	}
+}
+
+// planRows decides what happens to a committed Custom Field / Property
+// Setter file and the rows of it the fetch did not list.
+func (p *stalePlanner) planRows(ctx context.Context, rf rowsFile) {
+	held := p.hold(rf.et, rf.path)
+	kept := p.keepRows(ctx, rf)
+	e := p.fetched.aggregated[entityKey(rf.et, rf.target)]
+	switch {
+	case e != nil && e.FilePath == rf.path:
+		mergeRows(e, aggregatedRows[rf.et], kept.rows)
+		p.keepEach(rf.path, "kept a row: ", kept.why)
+	case e != nil:
+		p.planMovedRows(ctx, rf, e, kept, held)
+	case held != "":
+		p.plan.keep(rf.path, held)
+	case len(kept.rows) > 0:
+		p.keepEach(rf.path, "", kept.why)
+	default:
+		p.plan.remove(rf.path, fmt.Sprintf("the site no longer has its %s rows", entityTypeDoctype(rf.et)))
+	}
+}
+
+// keepRows asks the site about each missing row of rf and returns the rows
+// that stay.
+func (p *stalePlanner) keepRows(ctx context.Context, rf rowsFile) keptRows {
+	var kept keptRows
+	off := p.isUnsynced(rf.path)
+	for _, row := range rf.missing {
+		if reason := p.rowKeepReason(ctx, rf, row, off); reason != "" {
+			kept.rows = append(kept.rows, row)
+			kept.why = append(kept.why, reason)
 		}
 	}
+	return kept
+}
 
-	for _, rf := range files {
-		rowsKey := aggregatedRows[rf.et]
-		doctype := entityTypeDoctype(rf.et)
-		held, off := hold(rf.et, rf.path), isUnsynced(rf.path)
-		var kept []any
-		var why []string
-		for _, row := range rf.missing {
-			n := getString(row, "name")
-			unit := entityKey(rf.et, n)
-			probe := check.get(ctx, doctype, n)
-			reason := ""
-			switch {
-			case probe.Gone && deletedBy(unit) != "":
-			case probe.Err != nil:
-				reason = fmt.Sprintf("could not ask the site for %s %q (%v)", doctype, n, probe.Err)
-			case probe.Gone && off:
-				reason = fmt.Sprintf("the site has no %s %q, but %s", doctype, n, unsyncedGone)
-			case probe.Gone && ev.HasBaseline && !ev.Local[rf.path]:
-			case probe.Gone:
-				reason = fmt.Sprintf("the site has no %s %q and recorded no deletion of it in this pull's window, and %s", doctype, n, noBaseline)
-			case !exportableRow(rf.et, probe.Doc):
-				if off {
-					reason = fmt.Sprintf("the site no longer exports %s %q, but the module is marked sync = false", doctype, n)
-				}
-			case rowTarget(rf.et, probe.Doc) != rf.target && rowsNow[unit]:
-				// Exported in its own DocType's file now.
-			default:
-				reason = fmt.Sprintf("the site still has %s %q and would export it, but the fetch did not list it", doctype, n)
-			}
-			if reason != "" {
-				kept = append(kept, row)
-				why = append(why, reason)
-			}
+// rowKeepReason says why a row the fetch did not list stays, or is empty
+// when it goes.
+func (p *stalePlanner) rowKeepReason(ctx context.Context, rf rowsFile, row map[string]any, off bool) string {
+	doctype := entityTypeDoctype(rf.et)
+	n := getString(row, "name")
+	unit := entityKey(rf.et, n)
+	probe := p.check.get(ctx, doctype, n)
+	switch {
+	case probe.Gone && p.deletedBy(unit) != "":
+		return ""
+	case probe.Err != nil:
+		return fmt.Sprintf("could not ask the site for %s %q (%v)", doctype, n, probe.Err)
+	case probe.Gone && off:
+		return fmt.Sprintf("the site has no %s %q, but %s", doctype, n, unsyncedGone)
+	case probe.Gone && p.ev.HasBaseline && !p.ev.Local[rf.path]:
+		return ""
+	case probe.Gone:
+		return fmt.Sprintf("the site has no %s %q and recorded no deletion of it in this pull's window, and %s",
+			doctype, n, noBaseline)
+	case !exportableRow(rf.et, probe.Doc):
+		if off {
+			return fmt.Sprintf("the site no longer exports %s %q, but the module is marked sync = false", doctype, n)
 		}
-
-		e := aggregated[entityKey(rf.et, rf.target)]
-		switch {
-		case e != nil && e.FilePath == rf.path:
-			mergeRows(e, rowsKey, kept)
-			for _, w := range why {
-				plan.keep(rf.path, "kept a row: "+w)
-			}
-		case e != nil:
-			want, err := check.placement(ctx, rf.et, rf.target, nil)
-			switch {
-			case err != nil:
-				plan.keep(rf.path, fmt.Sprintf("the fetch exports the %s rows of %s at %s, but their placement could not be confirmed: %v", doctype, rf.target, e.FilePath, err))
-			case want != e.FilePath:
-				plan.keep(rf.path, fmt.Sprintf("the fetch exports the %s rows of %s at %s, but the site places them at %s", doctype, rf.target, e.FilePath, want))
-			case held != "":
-				plan.keep(rf.path, held)
-			case off:
-				plan.keep(rf.path, fmt.Sprintf("the %s rows of %s moved to %s, but the old module is marked sync = false", doctype, rf.target, e.FilePath))
-			default:
-				mergeRows(e, rowsKey, kept)
-				for _, w := range why {
-					plan.keep(e.FilePath, "kept a row: "+w)
-				}
-				plan.remove(rf.path, "moved to "+e.FilePath)
-			}
-		case held != "":
-			plan.keep(rf.path, held)
-		case len(kept) > 0:
-			for _, w := range why {
-				plan.keep(rf.path, w)
-			}
-		default:
-			plan.remove(rf.path, fmt.Sprintf("the site no longer has its %s rows", doctype))
-		}
+		return ""
+	case rowTarget(rf.et, probe.Doc) != rf.target && p.fetched.rowsNow[unit]:
+		// Exported in its own DocType's file now.
+		return ""
+	default:
+		return fmt.Sprintf("the site still has %s %q and would export it, but the fetch did not list it", doctype, n)
 	}
+}
 
-	sort.SliceStable(plan.Removals, func(i, j int) bool { return plan.Removals[i].Path < plan.Removals[j].Path })
-	return plan
+// planMovedRows handles a rows file whose rows the fetch exports in another
+// file: it goes only when the site places them exactly there.
+func (p *stalePlanner) planMovedRows(ctx context.Context, rf rowsFile, e *site.Entity, kept keptRows, held string) {
+	doctype := entityTypeDoctype(rf.et)
+	want, err := p.check.placement(ctx, rf.et, rf.target, nil)
+	switch {
+	case err != nil:
+		p.plan.keep(rf.path, fmt.Sprintf(
+			"the fetch exports the %s rows of %s at %s, but their placement could not be confirmed: %v",
+			doctype, rf.target, e.FilePath, err))
+	case want != e.FilePath:
+		p.plan.keep(rf.path, fmt.Sprintf(
+			"the fetch exports the %s rows of %s at %s, but the site places them at %s",
+			doctype, rf.target, e.FilePath, want))
+	case held != "":
+		p.plan.keep(rf.path, held)
+	case p.isUnsynced(rf.path):
+		p.plan.keep(rf.path, fmt.Sprintf(
+			"the %s rows of %s moved to %s, but the old module is marked sync = false", doctype, rf.target, e.FilePath))
+	default:
+		mergeRows(e, aggregatedRows[rf.et], kept.rows)
+		p.keepEach(e.FilePath, "kept a row: ", kept.why)
+		p.plan.remove(rf.path, "moved to "+e.FilePath)
+	}
+}
+
+// keepEach adds a Kept line for path per reason, each after prefix.
+func (p *stalePlanner) keepEach(path, prefix string, why []string) {
+	for _, w := range why {
+		p.plan.keep(path, prefix+w)
+	}
 }
 
 func (p *StalePlan) keep(path, why string) { p.Kept = append(p.Kept, path+": "+why) }
@@ -524,6 +683,10 @@ func exportable(et site.EntityType, doc map[string]any) bool {
 		return getString(doc, "is_standard") == "No"
 	case site.EntityPrintFormat:
 		return getString(doc, "standard") == "No"
+	case site.EntityCustomField, site.EntityPropertySetter, site.EntityClientScript, site.EntityServerScript,
+		site.EntityWorkflow, site.EntityNotification, site.EntityWorkspace, site.EntityLetterHead,
+		site.EntityWebTemplate, site.EntityNumberCard, site.EntityDashboard, site.EntityDashboardChart:
+		return true
 	}
 	return true
 }

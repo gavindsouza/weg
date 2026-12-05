@@ -25,25 +25,28 @@ func TestBuildDeletionFilters(t *testing.T) {
 		Until:    time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC),
 		Location: berlin,
 	}
-	got := marshalPlain(buildDeletionFilters([]string{"Server Script", "Custom Field"}, w))
+	got := marshalPlain(t, buildDeletionFilters([]string{"Server Script", "Custom Field"}, w))
 	want := `[["Deleted Document","deleted_doctype","in",["Server Script","Custom Field"]],` +
 		`["Deleted Document","creation",">","2026-10-20 07:30:35.288949"],` +
 		`["Deleted Document","creation","<=","2026-10-21 07:00:00.000000"]]`
-	if string(got) != want {
+	if got != want {
 		t.Errorf("filters =\n%s\nwant\n%s", got, want)
 	}
-	clone := marshalPlain(buildDeletionFilters([]string{"Server Script"}, HistoryWindow{}))
-	if string(clone) != `[["Deleted Document","deleted_doctype","in",["Server Script"]]]` {
+	clone := marshalPlain(t, buildDeletionFilters([]string{"Server Script"}, HistoryWindow{}))
+	if clone != `[["Deleted Document","deleted_doctype","in",["Server Script"]]]` {
 		t.Errorf("clone filters = %s", clone)
 	}
 }
 
 // marshalPlain is json.Marshal without HTML escaping, for readable wants.
-func marshalPlain(v any) string {
+func marshalPlain(t *testing.T, v any) string {
+	t.Helper()
 	var b strings.Builder
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	enc.Encode(v)
+	if err := enc.Encode(v); err != nil {
+		t.Fatal(err)
+	}
 	return strings.TrimSpace(b.String())
 }
 
@@ -65,11 +68,13 @@ func TestFetchDeletionsPages(t *testing.T) {
 		size, _ := strconv.Atoi(q.Get("limit_page_length"))
 		var rows []map[string]string
 		for i := start; i < total && i < start+size; i++ {
-			rows = append(rows, map[string]string{"name": fmt.Sprintf("d%03d", i), "deleted_doctype": "Server Script",
+			rows = append(rows, map[string]string{
+				"name": fmt.Sprintf("d%03d", i), "deleted_doctype": "Server Script",
 				"deleted_name": fmt.Sprintf("S%d", i), "owner": "a@example.com",
-				"creation": fmt.Sprintf("2026-10-20 10:%02d:%02d.000000", i/60, i%60)})
+				"creation": fmt.Sprintf("2026-10-20 10:%02d:%02d.000000", i/60, i%60),
+			})
 		}
-		json.NewEncoder(w).Encode(map[string]any{"data": rows})
+		writeJSON(t, w, map[string]any{"data": rows})
 	}))
 	defer srv.Close()
 
@@ -97,18 +102,23 @@ func TestFetchDeletionsPages(t *testing.T) {
 func planSite(t *testing.T, answers map[string]struct {
 	status int
 	body   string
-}) *Fetcher {
+},
+) *Fetcher {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimPrefix(r.URL.Path, "/api/resource/")
 		a, ok := answers[key]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
-			fmt.Fprint(w, `{"exc_type": "DoesNotExistError"}`)
+			if _, err := fmt.Fprint(w, `{"exc_type": "DoesNotExistError"}`); err != nil {
+				t.Error(err)
+			}
 			return
 		}
 		w.WriteHeader(a.status)
-		fmt.Fprint(w, a.body)
+		if _, err := fmt.Fprint(w, a.body); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	cfg := site.NewSiteConfig(srv.URL, "test")
@@ -116,8 +126,12 @@ func planSite(t *testing.T, answers map[string]struct {
 	return NewFetcher(site.NewClient(srv.URL, "k", "s"), cfg)
 }
 
-func docJSON(kv ...any) string {
-	b, _ := json.Marshal(map[string]any{"data": docJSONMap(kv...)})
+func docJSON(t *testing.T, kv ...any) string {
+	t.Helper()
+	b, err := json.Marshal(map[string]any{"data": docJSONMap(t, kv...)})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return string(b)
 }
 
@@ -131,7 +145,7 @@ func TestPlanStale(t *testing.T) {
 		status int
 		body   string
 	}
-	ok := func(kv ...any) answer { return answer{http.StatusOK, docJSON(kv...)} }
+	ok := func(kv ...any) answer { return answer{http.StatusOK, docJSON(t, kv...)} }
 	f := planSite(t, map[string]answer{
 		"Server Script/Live":       ok("name", "Live", "script_type", "API", "module", "Custom"),
 		"Server Script/Forbidden":  {http.StatusForbidden, `{"exc_type": "PermissionError"}`},
@@ -150,7 +164,7 @@ func TestPlanStale(t *testing.T) {
 		"Custom Field/Lead-sys":    ok("name", "Lead-sys", "dt", "Lead", "is_system_generated", 1),
 		"Custom Field/Lead-slow":   {http.StatusBadGateway, `{}`},
 	})
-	doc := func(kv ...any) []byte { b, _ := json.Marshal(docJSONMap(kv...)); return b }
+	doc := func(kv ...any) []byte { return docFileJSON(t, kv...) }
 	committed := map[string][]byte{
 		"custom/server_script/gone.json":      doc("name", "Gone"),      // 404, pushed: goes
 		"custom/server_script/live.json":      doc("name", "Live"),      // the site has it: stays
@@ -170,8 +184,11 @@ func TestPlanStale(t *testing.T) {
 		"custom/notification/alert.json":      doc("name", "Alert"),     // notifications not synced
 		"custom/server_script/nested/x.json":  doc("name", "X"),         // not weg's layout
 		"custom/custom_field/lead.json": doc("doctype", "Lead", "custom_fields", []any{
-			map[string]any{"name": "Lead-a"}, map[string]any{"name": "Lead-live"}, map[string]any{"name": "Lead-sys"},
-			map[string]any{"name": "Lead-gone"}, map[string]any{"name": "Lead-slow"},
+			map[string]any{"name": "Lead-a"},
+			map[string]any{"name": "Lead-live"},
+			map[string]any{"name": "Lead-sys"},
+			map[string]any{"name": "Lead-gone"},
+			map[string]any{"name": "Lead-slow"},
 		}),
 	}
 	result := &site.FetchResult{Entities: []site.Entity{
@@ -179,10 +196,14 @@ func TestPlanStale(t *testing.T) {
 		{Type: site.EntityWorkflow, Name: "Flow", Module: "Projects", FilePath: "projects/workflow/flow.json"},
 		{Type: site.EntityClientScript, Name: "Lost", Module: "_", FilePath: "_/client_script/lost.json"},
 		{Type: site.EntityClientScript, Name: "Kept", Module: "Selling", FilePath: "custom/client_script/kept.json"},
-		{Type: site.EntityCustomField, Name: "Lead", Module: "Custom", FilePath: "custom/custom_field/lead.json",
-			Data: map[string]any{"doctype": "Lead", "custom_fields": []map[string]any{{"name": "Lead-a"}}}},
+		{
+			Type: site.EntityCustomField, Name: "Lead", Module: "Custom", FilePath: "custom/custom_field/lead.json",
+			Data: map[string]any{"doctype": "Lead", "custom_fields": []map[string]any{{"name": "Lead-a"}}},
+		},
 	}}
-	ev := StaleEvidence{Committed: committed, HasBaseline: true, Local: map[string]bool{"custom/server_script/local.json": true}}
+	ev := StaleEvidence{
+		Committed: committed, HasBaseline: true, Local: map[string]bool{"custom/server_script/local.json": true},
+	}
 	plan := f.PlanStale(t.Context(), result, ev)
 
 	var removed []string
@@ -204,7 +225,10 @@ func TestPlanStale(t *testing.T) {
 			t.Errorf("no note for the kept custom/server_script/%s.json:\n%s", p, kept)
 		}
 	}
-	for _, p := range []string{"custom/workflow/flow.json", "custom/client_script/lost.json", "selling/client_script/kept.json", "selling/client_script/old.json", "custom/doctype/widget/widget.json"} {
+	for _, p := range []string{
+		"custom/workflow/flow.json", "custom/client_script/lost.json", "selling/client_script/kept.json",
+		"selling/client_script/old.json", "custom/doctype/widget/widget.json",
+	} {
 		if !strings.Contains(kept, p+": ") {
 			t.Errorf("no note for the kept %s:\n%s", p, kept)
 		}
@@ -223,20 +247,32 @@ func TestPlanStale(t *testing.T) {
 	ev = StaleEvidence{Committed: map[string][]byte{
 		"custom/server_script/gone.json":    doc("name", "Gone"),
 		"custom/server_script/dropped.json": doc("name", "Dropped"),
-	}, Deletions: []site.VersionRecord{{Name: "d1", RefDoctype: "Server Script", Docname: "Dropped",
-		Owner: "a@example.com", Creation: "2026-10-20 10:00:00.000000", Deleted: true}}}
+	}, Deletions: []site.VersionRecord{{
+		Name: "d1", RefDoctype: "Server Script", Docname: "Dropped",
+		Owner: "a@example.com", Creation: "2026-10-20 10:00:00.000000", Deleted: true,
+	}}}
 	plan = f.PlanStale(t.Context(), &site.FetchResult{}, ev)
-	if len(plan.Removals) != 1 || plan.Removals[0].Path != "custom/server_script/dropped.json" || !strings.Contains(plan.Removals[0].Reason, "a@example.com") {
+	if len(plan.Removals) != 1 || plan.Removals[0].Path != "custom/server_script/dropped.json" ||
+		!strings.Contains(plan.Removals[0].Reason, "a@example.com") {
 		t.Errorf("removals without a baseline = %+v, want only dropped.json, deleted by a@example.com", plan.Removals)
 	}
 
 	// A failed module lookup, an incomplete fetch or an unknown baseline
 	// hold everything.
+	// Built by assignment: the map is partial on purpose, and keys for the
+	// other entity types would change its length and what ranging over it
+	// yields.
+	incomplete := make(map[site.EntityType][]string)
+	incomplete[site.EntityServerScript] = []string{"X (502)"}
 	for _, r := range []*site.FetchResult{
 		{ModuleLookupFailed: []string{"Lead (502)"}},
-		{Incomplete: map[site.EntityType][]string{site.EntityServerScript: {"X (502)"}}},
+		{Incomplete: incomplete},
 	} {
-		if plan := f.PlanStale(t.Context(), r, StaleEvidence{Committed: map[string][]byte{"custom/server_script/gone.json": doc("name", "Gone")}, HasBaseline: true}); len(plan.Removals) != 0 {
+		gone := StaleEvidence{
+			Committed:   map[string][]byte{"custom/server_script/gone.json": doc("name", "Gone")},
+			HasBaseline: true,
+		}
+		if plan := f.PlanStale(t.Context(), r, gone); len(plan.Removals) != 0 {
 			t.Errorf("removals = %+v with %+v", plan.Removals, r)
 		}
 	}
@@ -256,11 +292,11 @@ func TestPlanStaleGatesDeletions(t *testing.T) {
 		status int
 		body   string
 	}{
-		"Server Script/Restored": {http.StatusOK, docJSON("name", "Restored", "script_type", "API")},
+		"Server Script/Restored": {http.StatusOK, docJSON(t, "name", "Restored", "script_type", "API")},
 		"Server Script/Flaky":    {http.StatusBadGateway, `{}`},
-		"Custom Field/Lead-back": {http.StatusOK, docJSON("name", "Lead-back", "dt", "Lead")},
+		"Custom Field/Lead-back": {http.StatusOK, docJSON(t, "name", "Lead-back", "dt", "Lead")},
 	})
-	doc := func(kv ...any) []byte { b, _ := json.Marshal(docJSONMap(kv...)); return b }
+	doc := func(kv ...any) []byte { return docFileJSON(t, kv...) }
 	committed := map[string][]byte{
 		"custom/server_script/gone.json":     doc("name", "Gone"),
 		"custom/server_script/restored.json": doc("name", "Restored"),
@@ -271,8 +307,10 @@ func TestPlanStaleGatesDeletions(t *testing.T) {
 		}),
 	}
 	del := func(doctype, name string) site.VersionRecord {
-		return site.VersionRecord{Name: "d-" + name, RefDoctype: doctype, Docname: name,
-			Owner: "a@example.com", Creation: "2026-10-20 10:00:00.000000", Deleted: true}
+		return site.VersionRecord{
+			Name: "d-" + name, RefDoctype: doctype, Docname: name,
+			Owner: "a@example.com", Creation: "2026-10-20 10:00:00.000000", Deleted: true,
+		}
 	}
 	deletions := []site.VersionRecord{
 		del("Server Script", "Gone"), del("Server Script", "Restored"), del("Server Script", "Flaky"),
@@ -295,10 +333,25 @@ func TestPlanStaleGatesDeletions(t *testing.T) {
 	}
 }
 
-func docJSONMap(kv ...any) map[string]any {
+// docFileJSON is a committed export file holding the document kv.
+func docFileJSON(t *testing.T, kv ...any) []byte {
+	t.Helper()
+	b, err := json.Marshal(docJSONMap(t, kv...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func docJSONMap(t *testing.T, kv ...any) map[string]any {
+	t.Helper()
 	doc := map[string]any{}
 	for i := 0; i < len(kv); i += 2 {
-		doc[kv[i].(string)] = kv[i+1]
+		key, ok := kv[i].(string)
+		if !ok {
+			t.Fatalf("docJSONMap key %v is not a string", kv[i])
+		}
+		doc[key] = kv[i+1]
 	}
 	return doc
 }
@@ -310,13 +363,13 @@ func TestFetchAllReportsUnreadableDocuments(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/resource/Server Script":
-			json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"name": "Good"}, {"name": "Flaky"}}})
+			writeJSON(t, w, map[string]any{"data": []map[string]any{{"name": "Good"}, {"name": "Flaky"}}})
 		case "/api/resource/Server Script/Good":
-			json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"name": "Good", "script_type": "API"}})
+			writeJSON(t, w, map[string]any{"data": map[string]any{"name": "Good", "script_type": "API"}})
 		case "/api/resource/Server Script/Flaky":
 			w.WriteHeader(http.StatusBadGateway)
 		default:
-			json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{}})
+			writeJSON(t, w, map[string]any{"data": []map[string]any{}})
 		}
 	}))
 	defer srv.Close()

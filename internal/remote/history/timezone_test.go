@@ -57,7 +57,9 @@ func TestSiteLocation(t *testing.T) {
 					rep = reply{404, `{}`}
 				}
 				w.WriteHeader(rep.status)
-				w.Write([]byte(rep.body))
+				if _, err := w.Write([]byte(rep.body)); err != nil {
+					t.Error(err)
+				}
 			}))
 			defer srv.Close()
 			f := &Fetcher{Client: site.NewClient(srv.URL, "k", "s")}

@@ -3,6 +3,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 Fetcher for syncing entity customizations from remote Frappe sites.
 */
+
 package history
 
 import (
@@ -96,118 +97,17 @@ func (f *Fetcher) FetchAll(ctx context.Context) (*site.FetchResult, error) {
 
 	f.incomplete, f.moduleLookupFailed = nil, nil
 
-	// Get Frappe version
-	version, err := f.Client.GetFrappeVersion(ctx)
-	if err != nil {
-		// Non-fatal, continue without version
-		version = "unknown"
-	}
-	result.FrappeVer = version
+	result.FrappeVer = f.frappeVersion(ctx)
+	f.discoverModules(ctx, result)
+	f.discoverApps(ctx, result)
 
-	// Get modules
-	modules, err := f.Client.GetModules(ctx)
-	if err == nil {
-		for _, mod := range modules {
-			name := getString(mod, "name")
-			appName := getString(mod, "app_name")
-			if name != "" {
-				result.Modules[name] = site.ModuleInfo{
-					App:  appName,
-					Sync: f.shouldSyncModule(name),
-				}
-			}
+	for _, step := range f.entityFetches() {
+		if !step.enabled {
+			continue
 		}
-	}
-
-	// Get apps
-	apps, err := f.Client.GetInstalledApps(ctx)
-	if err == nil {
-		for _, app := range apps {
-			name := getString(app, "app_name")
-			version := getString(app, "app_version")
-			if name != "" {
-				result.Apps[name] = site.AppInfo{Version: version}
-			}
-		}
-	}
-
-	// Fetch each entity type
-	if f.Config.Sync.Entities.DocType {
-		entities, err := f.fetchCustomDocTypes(ctx)
+		entities, err := step.fetch(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("failed to fetch custom doctypes: %w", err)
-		}
-		result.Entities = append(result.Entities, entities...)
-	}
-
-	if f.Config.Sync.Entities.CustomField {
-		entities, err := f.fetchCustomFields(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch custom fields: %w", err)
-		}
-		result.Entities = append(result.Entities, entities...)
-	}
-
-	if f.Config.Sync.Entities.PropertySetter {
-		entities, err := f.fetchPropertySetters(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch property setters: %w", err)
-		}
-		result.Entities = append(result.Entities, entities...)
-	}
-
-	if f.Config.Sync.Entities.ClientScript {
-		entities, err := f.fetchClientScripts(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch client scripts: %w", err)
-		}
-		result.Entities = append(result.Entities, entities...)
-	}
-
-	if f.Config.Sync.Entities.ServerScript {
-		entities, err := f.fetchServerScripts(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch server scripts: %w", err)
-		}
-		result.Entities = append(result.Entities, entities...)
-	}
-
-	if f.Config.Sync.Entities.Report {
-		entities, err := f.fetchReports(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch reports: %w", err)
-		}
-		result.Entities = append(result.Entities, entities...)
-	}
-
-	if f.Config.Sync.Entities.PrintFormat {
-		entities, err := f.fetchPrintFormats(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch print formats: %w", err)
-		}
-		result.Entities = append(result.Entities, entities...)
-	}
-
-	if f.Config.Sync.Entities.Workflow {
-		entities, err := f.fetchWorkflows(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch workflows: %w", err)
-		}
-		result.Entities = append(result.Entities, entities...)
-	}
-
-	if f.Config.Sync.Entities.Notification {
-		entities, err := f.fetchNotifications(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch notifications: %w", err)
-		}
-		result.Entities = append(result.Entities, entities...)
-	}
-
-	if f.Config.Sync.Entities.LetterHead {
-		entities, err := f.fetchLetterHeads(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch letter heads: %w", err)
+			return nil, fmt.Errorf("failed to fetch %s: %w", step.what, err)
 		}
 		result.Entities = append(result.Entities, entities...)
 	}
@@ -221,6 +121,74 @@ func (f *Fetcher) FetchAll(ctx context.Context) (*site.FetchResult, error) {
 	result.ModuleLookupFailed = f.moduleLookupFailed
 
 	return result, nil
+}
+
+// frappeVersion returns the site's Frappe version, or "unknown": the fetch
+// goes on without it.
+func (f *Fetcher) frappeVersion(ctx context.Context) string {
+	version, err := f.Client.GetFrappeVersion(ctx)
+	if err != nil {
+		return "unknown"
+	}
+	return version
+}
+
+// discoverModules records the site's modules and whether each is synced.
+// A failed lookup leaves them out.
+func (f *Fetcher) discoverModules(ctx context.Context, result *site.FetchResult) {
+	modules, err := f.Client.GetModules(ctx)
+	if err != nil {
+		return
+	}
+	for _, mod := range modules {
+		name := getString(mod, "name")
+		if name != "" {
+			result.Modules[name] = site.ModuleInfo{
+				App:  getString(mod, "app_name"),
+				Sync: f.shouldSyncModule(name),
+			}
+		}
+	}
+}
+
+// discoverApps records the site's installed apps. A failed lookup leaves
+// them out.
+func (f *Fetcher) discoverApps(ctx context.Context, result *site.FetchResult) {
+	apps, err := f.Client.GetInstalledApps(ctx)
+	if err != nil {
+		return
+	}
+	for _, app := range apps {
+		name := getString(app, "app_name")
+		if name != "" {
+			result.Apps[name] = site.AppInfo{Version: getString(app, "app_version")}
+		}
+	}
+}
+
+// entityFetch is the fetch of one entity type.
+type entityFetch struct {
+	enabled bool
+	what    string
+	fetch   func(context.Context) ([]site.Entity, error)
+}
+
+// entityFetches lists the fetch of every entity type, in the order the
+// fetch runs them.
+func (f *Fetcher) entityFetches() []entityFetch {
+	on := f.Config.Sync.Entities
+	return []entityFetch{
+		{on.DocType, "custom doctypes", f.fetchCustomDocTypes},
+		{on.CustomField, "custom fields", f.fetchCustomFields},
+		{on.PropertySetter, "property setters", f.fetchPropertySetters},
+		{on.ClientScript, "client scripts", f.fetchClientScripts},
+		{on.ServerScript, "server scripts", f.fetchServerScripts},
+		{on.Report, "reports", f.fetchReports},
+		{on.PrintFormat, "print formats", f.fetchPrintFormats},
+		{on.Workflow, "workflows", f.fetchWorkflows},
+		{on.Notification, "notifications", f.fetchNotifications},
+		{on.LetterHead, "letter heads", f.fetchLetterHeads},
+	}
 }
 
 // fetchCustomDocTypes fetches custom DocTypes (custom=1)
@@ -417,17 +385,7 @@ func (f *Fetcher) fetchServerScripts(ctx context.Context) ([]site.Entity, error)
 		return nil, err
 	}
 
-	// Collect reference doctypes for DocType Event scripts
-	var targetDocTypes []string
-	for _, doc := range docs {
-		scriptType := getString(doc, "script_type")
-		if scriptType == "DocType Event" {
-			if dt := getString(doc, "reference_doctype"); dt != "" {
-				targetDocTypes = append(targetDocTypes, dt)
-			}
-		}
-	}
-	f.prefetchDocTypeModules(ctx, targetDocTypes)
+	f.prefetchDocTypeModules(ctx, eventScriptTargets(docs))
 
 	var entities []site.Entity
 	for _, doc := range docs {
@@ -442,21 +400,7 @@ func (f *Fetcher) fetchServerScripts(ctx context.Context) ([]site.Entity, error)
 			continue
 		}
 
-		// Determine module based on script type
-		var module string
-		scriptType := getString(fullDoc, "script_type")
-
-		if scriptType == "DocType Event" {
-			// Use the reference doctype's module
-			refDoctype := getString(fullDoc, "reference_doctype")
-			module = f.getDocTypeModule(ctx, refDoctype)
-		} else {
-			// For other types (Scheduler Event, API, Permission Query), use script's own module
-			module = getString(fullDoc, "module")
-			if module == "" {
-				module = "_"
-			}
-		}
+		module := f.serverScriptModule(ctx, fullDoc)
 
 		entities = append(entities, site.Entity{
 			Type:     site.EntityServerScript,
@@ -468,6 +412,34 @@ func (f *Fetcher) fetchServerScripts(ctx context.Context) ([]site.Entity, error)
 	}
 
 	return entities, nil
+}
+
+// eventScriptTargets returns the reference doctypes of the DocType Event
+// scripts in docs.
+func eventScriptTargets(docs []map[string]any) []string {
+	var targets []string
+	for _, doc := range docs {
+		if getString(doc, "script_type") != "DocType Event" {
+			continue
+		}
+		if dt := getString(doc, "reference_doctype"); dt != "" {
+			targets = append(targets, dt)
+		}
+	}
+	return targets
+}
+
+// serverScriptModule is the module a Server Script is exported under: a
+// DocType Event script takes its reference doctype's module, any other
+// (Scheduler Event, API, Permission Query) its own, or the catch-all.
+func (f *Fetcher) serverScriptModule(ctx context.Context, doc map[string]any) string {
+	if getString(doc, "script_type") == "DocType Event" {
+		return f.getDocTypeModule(ctx, getString(doc, "reference_doctype"))
+	}
+	if module := getString(doc, "module"); module != "" {
+		return module
+	}
+	return "_"
 }
 
 // fetchReports fetches custom Reports (is_standard="No")

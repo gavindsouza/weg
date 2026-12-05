@@ -3,6 +3,9 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 History fetching for tracking entity version history from Frappe sites.
 */
+
+// Package history fetches a site's exported records and their Version
+// history, and plans and replays that history as commits of the export.
 package history
 
 import "github.com/gavindsouza/weg/internal/remote/site"

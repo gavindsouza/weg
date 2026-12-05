@@ -33,94 +33,7 @@ func TestNewFetcher(t *testing.T) {
 func TestFetcherFetchAll(t *testing.T) {
 	// Create a mock server that handles all entity type requests
 	// Note: httptest server receives decoded paths (spaces, not %20)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-
-		switch r.URL.Path {
-		case "/api/method/frappe.utils.change_log.get_versions":
-			json.NewEncoder(w).Encode(map[string]any{
-				"message": map[string]any{
-					"frappe": map[string]any{"version": "15.0.0"},
-				},
-			})
-		case "/api/resource/Module Def":
-			json.NewEncoder(w).Encode(map[string]any{
-				"data": []map[string]any{
-					{"name": "Core", "app_name": "frappe"},
-					{"name": "Custom", "app_name": "frappe"},
-				},
-			})
-		case "/api/resource/DocType":
-			json.NewEncoder(w).Encode(map[string]any{
-				"data": []map[string]any{},
-			})
-		case "/api/resource/Custom Field":
-			json.NewEncoder(w).Encode(map[string]any{
-				"data": []map[string]any{
-					{
-						"name":                "User-test_field",
-						"dt":                  "User",
-						"fieldname":           "test_field",
-						"fieldtype":           "Data",
-						"label":               "Test Field",
-						"is_system_generated": 0,
-					},
-				},
-			})
-		case "/api/resource/Property Setter":
-			json.NewEncoder(w).Encode(map[string]any{
-				"data": []map[string]any{},
-			})
-		case "/api/resource/Client Script":
-			// List endpoint
-			json.NewEncoder(w).Encode(map[string]any{
-				"data": []map[string]any{
-					{
-						"name":   "Test Script",
-						"dt":     "User",
-						"script": "console.log('test');",
-						"module": "Custom",
-					},
-				},
-			})
-		case "/api/resource/Client Script/Test Script":
-			// GetDoc endpoint for full document
-			json.NewEncoder(w).Encode(map[string]any{
-				"data": map[string]any{
-					"name":   "Test Script",
-					"dt":     "User",
-					"script": "console.log('test');",
-					"module": "Custom",
-				},
-			})
-		case "/api/resource/Server Script":
-			json.NewEncoder(w).Encode(map[string]any{
-				"data": []map[string]any{},
-			})
-		case "/api/resource/Report":
-			json.NewEncoder(w).Encode(map[string]any{
-				"data": []map[string]any{},
-			})
-		case "/api/resource/Print Format":
-			json.NewEncoder(w).Encode(map[string]any{
-				"data": []map[string]any{},
-			})
-		case "/api/resource/Workflow":
-			json.NewEncoder(w).Encode(map[string]any{
-				"data": []map[string]any{},
-			})
-		case "/api/resource/Notification":
-			json.NewEncoder(w).Encode(map[string]any{
-				"data": []map[string]any{},
-			})
-		case "/api/resource/Letter Head":
-			json.NewEncoder(w).Encode(map[string]any{
-				"data": []map[string]any{},
-			})
-		default:
-			json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{}})
-		}
-	}))
+	server := httptest.NewServer(fetchAllSite(t))
 	defer server.Close()
 
 	client := site.NewClient(server.URL, "key", "secret")
@@ -143,9 +56,16 @@ func TestFetcherFetchAll(t *testing.T) {
 	}
 
 	// Verify entity types
+	assertFetchAllEntityTypes(t, result.Entities)
+}
+
+// assertFetchAllEntityTypes checks that TestFetcherFetchAll fetched a custom
+// field under the catch-all module and a client script.
+func assertFetchAllEntityTypes(t *testing.T, entities []site.Entity) {
+	t.Helper()
 	hasCustomField := false
 	hasClientScript := false
-	for _, e := range result.Entities {
+	for _, e := range entities {
 		if e.Type == site.EntityCustomField {
 			hasCustomField = true
 			if e.Module != "_" {
@@ -162,6 +82,99 @@ func TestFetcherFetchAll(t *testing.T) {
 	}
 	if !hasClientScript {
 		t.Error("expected to find client script entity")
+	}
+}
+
+// fetchAllSite answers every request TestFetcherFetchAll's fetch makes.
+func fetchAllSite(t *testing.T) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+
+		switch r.URL.Path {
+		case "/api/method/frappe.utils.change_log.get_versions":
+			writeJSON(t, w, map[string]any{
+				"message": map[string]any{
+					"frappe": map[string]any{"version": "15.0.0"},
+				},
+			})
+		case "/api/resource/Module Def":
+			writeJSON(t, w, map[string]any{
+				"data": []map[string]any{
+					{"name": "Core", "app_name": "frappe"},
+					{"name": "Custom", "app_name": "frappe"},
+				},
+			})
+		case "/api/resource/DocType":
+			writeJSON(t, w, map[string]any{
+				"data": []map[string]any{},
+			})
+		case "/api/resource/Custom Field":
+			writeJSON(t, w, map[string]any{
+				"data": []map[string]any{
+					{
+						"name":                "User-test_field",
+						"dt":                  "User",
+						"fieldname":           "test_field",
+						"fieldtype":           "Data",
+						"label":               "Test Field",
+						"is_system_generated": 0,
+					},
+				},
+			})
+		case "/api/resource/Property Setter":
+			writeJSON(t, w, map[string]any{
+				"data": []map[string]any{},
+			})
+		case "/api/resource/Client Script":
+			// List endpoint
+			writeJSON(t, w, map[string]any{
+				"data": []map[string]any{
+					{
+						"name":   "Test Script",
+						"dt":     "User",
+						"script": "console.log('test');",
+						"module": "Custom",
+					},
+				},
+			})
+		case "/api/resource/Client Script/Test Script":
+			// GetDoc endpoint for full document
+			writeJSON(t, w, map[string]any{
+				"data": map[string]any{
+					"name":   "Test Script",
+					"dt":     "User",
+					"script": "console.log('test');",
+					"module": "Custom",
+				},
+			})
+		case "/api/resource/Server Script":
+			writeJSON(t, w, map[string]any{
+				"data": []map[string]any{},
+			})
+		case "/api/resource/Report":
+			writeJSON(t, w, map[string]any{
+				"data": []map[string]any{},
+			})
+		case "/api/resource/Print Format":
+			writeJSON(t, w, map[string]any{
+				"data": []map[string]any{},
+			})
+		case "/api/resource/Workflow":
+			writeJSON(t, w, map[string]any{
+				"data": []map[string]any{},
+			})
+		case "/api/resource/Notification":
+			writeJSON(t, w, map[string]any{
+				"data": []map[string]any{},
+			})
+		case "/api/resource/Letter Head":
+			writeJSON(t, w, map[string]any{
+				"data": []map[string]any{},
+			})
+		default:
+			writeJSON(t, w, map[string]any{"data": []map[string]any{}})
+		}
 	}
 }
 
@@ -331,7 +344,7 @@ func TestFetchCustomFieldsGroupsByDocType(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		// httptest server receives decoded path
 		if r.URL.Path == "/api/resource/Custom Field" {
-			json.NewEncoder(w).Encode(map[string]any{
+			writeJSON(t, w, map[string]any{
 				"data": []map[string]any{
 					{"name": "User-field1", "dt": "User", "fieldname": "field1"},
 					{"name": "User-field2", "dt": "User", "fieldname": "field2"},
@@ -339,7 +352,7 @@ func TestFetchCustomFieldsGroupsByDocType(t *testing.T) {
 				},
 			})
 		} else {
-			json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{}})
+			writeJSON(t, w, map[string]any{"data": []map[string]any{}})
 		}
 	}))
 	defer server.Close()
@@ -377,14 +390,14 @@ func TestFetchPropertySettersGroupsByDocType(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		// httptest server receives decoded path
 		if r.URL.Path == "/api/resource/Property Setter" {
-			json.NewEncoder(w).Encode(map[string]any{
+			writeJSON(t, w, map[string]any{
 				"data": []map[string]any{
 					{"name": "User-email-label", "doc_type": "User", "property": "label"},
 					{"name": "User-email-hidden", "doc_type": "User", "property": "hidden"},
 				},
 			})
 		} else {
-			json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{}})
+			writeJSON(t, w, map[string]any{"data": []map[string]any{}})
 		}
 	}))
 	defer server.Close()
@@ -415,7 +428,7 @@ func TestFetchClientScripts(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/resource/Client Script":
 			// List endpoint
-			json.NewEncoder(w).Encode(map[string]any{
+			writeJSON(t, w, map[string]any{
 				"data": []map[string]any{
 					{
 						"name":    "Test Script",
@@ -428,7 +441,7 @@ func TestFetchClientScripts(t *testing.T) {
 			})
 		case "/api/resource/Client Script/Test Script":
 			// GetDoc endpoint
-			json.NewEncoder(w).Encode(map[string]any{
+			writeJSON(t, w, map[string]any{
 				"data": map[string]any{
 					"name":    "Test Script",
 					"dt":      "User",
@@ -439,7 +452,7 @@ func TestFetchClientScripts(t *testing.T) {
 			})
 		case "/api/resource/DocType":
 			// DocType module lookup for prefetchDocTypeModules
-			json.NewEncoder(w).Encode(map[string]any{
+			writeJSON(t, w, map[string]any{
 				"data": []map[string]any{
 					{
 						"name":   "User",
@@ -448,7 +461,7 @@ func TestFetchClientScripts(t *testing.T) {
 				},
 			})
 		default:
-			json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{}})
+			writeJSON(t, w, map[string]any{"data": []map[string]any{}})
 		}
 	}))
 	defer server.Close()
@@ -484,7 +497,7 @@ func TestFetchServerScripts(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/resource/Server Script":
 			// List endpoint
-			json.NewEncoder(w).Encode(map[string]any{
+			writeJSON(t, w, map[string]any{
 				"data": []map[string]any{
 					{
 						"name":        "API Test",
@@ -497,7 +510,7 @@ func TestFetchServerScripts(t *testing.T) {
 			})
 		case "/api/resource/Server Script/API Test":
 			// GetDoc endpoint
-			json.NewEncoder(w).Encode(map[string]any{
+			writeJSON(t, w, map[string]any{
 				"data": map[string]any{
 					"name":        "API Test",
 					"script_type": "API",
@@ -507,7 +520,7 @@ func TestFetchServerScripts(t *testing.T) {
 				},
 			})
 		default:
-			json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{}})
+			writeJSON(t, w, map[string]any{"data": []map[string]any{}})
 		}
 	}))
 	defer server.Close()
@@ -541,8 +554,9 @@ func TestFetchReportsWithChildTable(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		// httptest server receives decoded paths
-		if r.URL.Path == "/api/resource/Report" {
-			json.NewEncoder(w).Encode(map[string]any{
+		switch r.URL.Path {
+		case "/api/resource/Report":
+			writeJSON(t, w, map[string]any{
 				"data": []map[string]any{
 					{
 						"name":        "Test Report",
@@ -552,8 +566,8 @@ func TestFetchReportsWithChildTable(t *testing.T) {
 					},
 				},
 			})
-		} else if r.URL.Path == "/api/resource/Report/Test Report" {
-			json.NewEncoder(w).Encode(map[string]any{
+		case "/api/resource/Report/Test Report":
+			writeJSON(t, w, map[string]any{
 				"data": map[string]any{
 					"name":        "Test Report",
 					"report_type": "Script Report",
@@ -564,8 +578,8 @@ func TestFetchReportsWithChildTable(t *testing.T) {
 					},
 				},
 			})
-		} else {
-			json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{}})
+		default:
+			writeJSON(t, w, map[string]any{"data": []map[string]any{}})
 		}
 	}))
 	defer server.Close()
@@ -585,18 +599,24 @@ func TestFetchReportsWithChildTable(t *testing.T) {
 
 	if len(entities) > 0 {
 		// Verify full doc was fetched (with roles child table)
-		roles, ok := entities[0].Data["roles"].([]any)
+		assertOneRole(t, entities[0].Data["roles"])
+	}
+}
+
+// assertOneRole checks that a fetched Report carries its one role row.
+func assertOneRole(t *testing.T, rolesValue any) {
+	t.Helper()
+	roles, ok := rolesValue.([]any)
+	if !ok {
+		// Might be []map[string]any depending on JSON unmarshaling
+		rolesMap, ok := rolesValue.([]map[string]any)
 		if !ok {
-			// Might be []map[string]any depending on JSON unmarshaling
-			rolesMap, ok := entities[0].Data["roles"].([]map[string]any)
-			if !ok {
-				t.Log("roles not found or wrong type - this is expected if GetDoc wasn't called")
-			} else if len(rolesMap) != 1 {
-				t.Errorf("expected 1 role, got %d", len(rolesMap))
-			}
-		} else if len(roles) != 1 {
-			t.Errorf("expected 1 role, got %d", len(roles))
+			t.Log("roles not found or wrong type - this is expected if GetDoc wasn't called")
+		} else if len(rolesMap) != 1 {
+			t.Errorf("expected 1 role, got %d", len(rolesMap))
 		}
+	} else if len(roles) != 1 {
+		t.Errorf("expected 1 role, got %d", len(roles))
 	}
 }
 

@@ -8,6 +8,7 @@ Each versioned doctype is paginated on its own goroutine and streamed to
 have been durably written. Memory stays flat (one page per doctype); a crash
 resumes from the cursor instead of refetching.
 */
+
 package history
 
 import (

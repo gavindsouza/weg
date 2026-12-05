@@ -5,6 +5,7 @@ Removals: the site's Deleted Document rows, replayed as deletion commits, and
 the committed export files (or Custom Field / Property Setter rows) the
 current fetch no longer produces, removed only when the site confirms it.
 */
+
 package history
 
 import (
@@ -30,7 +31,8 @@ func buildDeletionFilters(doctypes []string, window HistoryWindow) []any {
 		filters = append(filters, []any{"Deleted Document", "creation", ">", window.Since.In(loc).Format(frappeFilterLayout)})
 	}
 	if !window.Until.IsZero() {
-		filters = append(filters, []any{"Deleted Document", "creation", "<=", window.Until.In(loc).Format(frappeFilterLayout)})
+		filters = append(filters,
+			[]any{"Deleted Document", "creation", "<=", window.Until.In(loc).Format(frappeFilterLayout)})
 	}
 	return filters
 }
