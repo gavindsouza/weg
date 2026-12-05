@@ -162,4 +162,3 @@ func TestCodeFieldMapping(t *testing.T) {
 		})
 	}
 }
-
