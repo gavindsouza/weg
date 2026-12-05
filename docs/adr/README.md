@@ -15,3 +15,10 @@ Decisions are recorded as MADR 4.0.0 files in this directory. To add one, copy `
 | [REST only for remote access](0009-rest-only-remote-access.md) | accepted |
 | [Replay history onto git fast-import](0010-replay-onto-git-fast-import.md) | accepted |
 | [Credentials in the keyring with a file fallback](0011-credentials-in-keyring-with-file-fallback.md) | accepted |
+| [Version shapes, the agent header and the push timestamp guard](0012-version-shapes-agent-header-and-push-guard.md) | accepted |
+| [Flow doctypes: four types, replayed history, sibling files and a presence gate](0013-export-flow-doctypes-with-replayed-history.md) | accepted |
+| [Changing a bench's Frappe version from v15 to v16](0014-change-frappe-version-through-sync.md) | proposed |
+| [The local helper's reply channel: fd 3, with a reply file chosen at startup](0015-helper-replies-on-fd-3-or-a-reply-file.md) | accepted |
+| [Starting and stopping process-compose: unix socket, own process group, guarded fallbacks](0016-process-compose-on-a-unix-socket.md) | proposed |
+| [Detecting a usable keyring, and falling back to the 0600 file](0017-detect-a-usable-keyring.md) | accepted |
+| [Release provenance: GoReleaser, one attestation over the checksums, and what `self update` checks](0018-attest-release-checksums.md) | accepted |
