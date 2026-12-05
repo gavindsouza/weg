@@ -16,7 +16,9 @@ cd "$root"
 out="$(mktemp)"
 trap 'rm -f "$out"' EXIT
 
-if [[ -n "${IN_NIX_SHELL:-}" ]]; then
+# IN_NIX_SHELL alone is not enough: it is also set inside an unrelated
+# nix shell that lacks this repository's tools.
+if [[ -n "${IN_NIX_SHELL:-}" ]] && make -s tools >/dev/null 2>&1; then
 	cmd=(make check-fast)
 else
 	cmd=(nix develop -c make check-fast)
