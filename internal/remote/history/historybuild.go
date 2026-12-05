@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // ReconstructedCommit is one git commit's worth of reconstructed state, yielded
@@ -59,7 +59,7 @@ type HistoryOptions struct {
 	// its file, or its row from a Custom Field / Property Setter file, in a
 	// commit by the user who deleted it; any other deletion is counted in
 	// HistoryResult.DeletionsUnexported.
-	Deletions []VersionRecord
+	Deletions []site.VersionRecord
 }
 
 // HistoryResult summarises a StreamHistory run.
@@ -75,9 +75,9 @@ type HistoryResult struct {
 
 // aggregatedRows names the row list of the entity types that are exported as
 // one file per target DocType rather than one file per document.
-var aggregatedRows = map[EntityType]string{
-	EntityCustomField:    "custom_fields",
-	EntityPropertySetter: "property_setters",
+var aggregatedRows = map[site.EntityType]string{
+	site.EntityCustomField:    "custom_fields",
+	site.EntityPropertySetter: "property_setters",
 }
 
 // StreamHistory merges the staged per-doctype JSONL and calls emit once per
@@ -97,8 +97,8 @@ var aggregatedRows = map[EntityType]string{
 func (f *Fetcher) StreamHistory(
 	tmpDir string,
 	customDoctypes map[string]bool,
-	entities []Entity,
-	users func(emails []string) map[string]UserInfo,
+	entities []site.Entity,
+	users func(emails []string) map[string]site.UserInfo,
 	opts HistoryOptions,
 	emit func(ReconstructedCommit) error,
 ) (*HistoryResult, error) {
@@ -142,7 +142,7 @@ func (f *Fetcher) StreamHistory(
 		return nil, err
 	}
 
-	userInfo := map[string]UserInfo{}
+	userInfo := map[string]site.UserInfo{}
 	if users != nil && len(owners) > 0 {
 		emails := make([]string, 0, len(owners))
 		for o := range owners {
@@ -270,7 +270,7 @@ type deletionReplay struct {
 	present  map[string]bool           // export paths the replay holds
 	removed  map[string]bool           // file keys removed by a deletion
 	result   *HistoryResult
-	userInfo map[string]UserInfo
+	userInfo map[string]site.UserInfo
 	emit     func(ReconstructedCommit) error
 }
 
@@ -367,8 +367,8 @@ func (r *deletionReplay) apply(ev historyEvent) error {
 }
 
 // lastDeletions maps each deleted unit to its latest deletion record.
-func lastDeletions(deletions []VersionRecord) map[string]VersionRecord {
-	last := make(map[string]VersionRecord)
+func lastDeletions(deletions []site.VersionRecord) map[string]site.VersionRecord {
+	last := make(map[string]site.VersionRecord)
 	for _, d := range deletions {
 		et, ok := DoctypeToEntityType[d.RefDoctype]
 		if !ok {
@@ -385,7 +385,7 @@ func lastDeletions(deletions []VersionRecord) map[string]VersionRecord {
 // historyEvent is one Version (or a synthesized creation) resolved to the
 // document and file it changes.
 type historyEvent struct {
-	rec     VersionRecord
+	rec     site.VersionRecord
 	data    map[string]any
 	ref     unitRef
 	when    time.Time
@@ -410,11 +410,11 @@ func (ev historyEvent) id() string {
 type unitRef struct {
 	unit    string // "<type>:<docname>"
 	file    string // "<type>:<entity name>" of the exported file
-	et      EntityType
+	et      site.EntityType
 	docname string
 }
 
-func entityKey(et EntityType, name string) string { return string(et) + ":" + name }
+func entityKey(et site.EntityType, name string) string { return string(et) + ":" + name }
 
 type walkStats struct {
 	outsideWindow       int
@@ -431,8 +431,8 @@ type historyWalker struct {
 	customDoctypes map[string]bool
 	index          *historyIndex
 	window         HistoryWindow
-	synthetic      []VersionRecord
-	deletions      []VersionRecord // Deleted Document rows, oldest first
+	synthetic      []site.VersionRecord
+	deletions      []site.VersionRecord // Deleted Document rows, oldest first
 
 	// skipUntil maps a document the pull cannot start from (neither
 	// committed nor held before its deletion) to its last deletion: its
@@ -461,7 +461,7 @@ func (w *historyWalker) walk(fn func(historyEvent) error) (walkStats, error) {
 		readers = append(readers, file)
 		closers = append(closers, file)
 	}
-	for _, recs := range [][]VersionRecord{w.synthetic, w.deletions} {
+	for _, recs := range [][]site.VersionRecord{w.synthetic, w.deletions} {
 		if len(recs) == 0 {
 			continue
 		}
@@ -481,7 +481,7 @@ func (w *historyWalker) walk(fn func(historyEvent) error) (walkStats, error) {
 		skipUntil[k] = v
 	}
 
-	err := mergeVersions(readers, func(v VersionRecord) error {
+	err := mergeVersions(readers, func(v site.VersionRecord) error {
 		et, ok := DoctypeToEntityType[v.RefDoctype]
 		if !ok {
 			return nil
@@ -490,7 +490,7 @@ func (w *historyWalker) walk(fn func(historyEvent) error) (walkStats, error) {
 		// docnames confirmed custom (current custom set + confirmed-deleted).
 		// A deletion needs no such vouching: it only removes what the
 		// replay holds.
-		if et == EntityDocType && !v.Deleted && !w.customDoctypes[v.Docname] {
+		if et == site.EntityDocType && !v.Deleted && !w.customDoctypes[v.Docname] {
 			return nil
 		}
 
@@ -540,7 +540,7 @@ func (w *historyWalker) walk(fn func(historyEvent) error) (walkStats, error) {
 // committed export (baseline), and where each one's file lives.
 type historyIndex struct {
 	clone       bool                      // no baseline: replay from nothing
-	current     map[string]Entity         // file key -> current entity
+	current     map[string]site.Entity    // file key -> current entity
 	currentRows map[string]map[string]any // row unit -> current row
 	rowFile     map[string]string         // row unit -> file key (current, else committed)
 	rowOrder    map[string]map[string]int // file key -> row name -> position now
@@ -549,10 +549,10 @@ type historyIndex struct {
 	baseRows    map[string]bool           // row units present in committed files
 }
 
-func newHistoryIndex(entities []Entity, baseline map[string][]byte) *historyIndex {
+func newHistoryIndex(entities []site.Entity, baseline map[string][]byte) *historyIndex {
 	h := &historyIndex{
 		clone:       baseline == nil,
-		current:     make(map[string]Entity),
+		current:     make(map[string]site.Entity),
 		currentRows: make(map[string]map[string]any),
 		rowFile:     make(map[string]string),
 		rowOrder:    make(map[string]map[string]int),
@@ -641,7 +641,7 @@ func (h *historyIndex) currentPath(key string) string {
 // Custom Field / Property Setter row that is in no exported file (system
 // generated, or created and deleted unseen) and, on a pull, for any document
 // that is neither committed nor exported now.
-func (h *historyIndex) resolve(et EntityType, docname string) (unitRef, bool) {
+func (h *historyIndex) resolve(et site.EntityType, docname string) (unitRef, bool) {
 	unit := entityKey(et, docname)
 	if _, agg := aggregatedRows[et]; agg {
 		file, ok := h.rowFile[unit]
@@ -730,10 +730,10 @@ func (h *historyIndex) restartFile(ref unitRef, undo map[string][]map[string]any
 // window that the committed export does not hold, mapped to their last
 // deletion: the pull has no state to replay their earlier changes or that
 // deletion against. Whatever they are now starts after it.
-func (h *historyIndex) unknownBeforeDeletion(lastDeletion map[string]VersionRecord) map[string]string {
+func (h *historyIndex) unknownBeforeDeletion(lastDeletion map[string]site.VersionRecord) map[string]string {
 	skip := make(map[string]string)
 	for unit, d := range lastDeletion {
-		et := EntityType(strings.SplitN(unit, ":", 2)[0])
+		et := site.EntityType(strings.SplitN(unit, ":", 2)[0])
 		held := h.baseRows[unit]
 		if _, agg := aggregatedRows[et]; !agg {
 			_, held = h.basePath[unit]
@@ -759,9 +759,11 @@ func (h *historyIndex) initialRow(ref unitRef, undo map[string][]map[string]any)
 // baseline or created again after a deletion in the window (lastDeletion).
 // Frappe writes no Version on insert, so without these a new document would
 // first appear in whichever later change touched it, credited to that editor.
-func (h *historyIndex) creations(window HistoryWindow, lastDeletion map[string]VersionRecord) []VersionRecord {
-	var recs []VersionRecord
-	add := func(et EntityType, docname string, doc map[string]any) {
+func (h *historyIndex) creations(
+	window HistoryWindow, lastDeletion map[string]site.VersionRecord,
+) []site.VersionRecord {
+	var recs []site.VersionRecord
+	add := func(et site.EntityType, docname string, doc map[string]any) {
 		creation := getString(doc, "creation")
 		t, ok := window.ParseSiteTime(creation)
 		if !ok || (!window.Since.IsZero() && !t.After(window.Since)) {
@@ -772,7 +774,7 @@ func (h *historyIndex) creations(window HistoryWindow, lastDeletion map[string]V
 				return // this document predates its deletion: it is not a new one
 			}
 		}
-		recs = append(recs, VersionRecord{
+		recs = append(recs, site.VersionRecord{
 			RefDoctype: entityTypeDoctype(et),
 			Docname:    docname,
 			Owner:      getString(doc, "owner"),
@@ -802,7 +804,7 @@ func (h *historyIndex) creations(window HistoryWindow, lastDeletion map[string]V
 	return recs
 }
 
-func hasDeletion(lastDeletion map[string]VersionRecord, unit string) bool {
+func hasDeletion(lastDeletion map[string]site.VersionRecord, unit string) bool {
 	_, ok := lastDeletion[unit]
 	return ok
 }
@@ -810,7 +812,7 @@ func hasDeletion(lastDeletion map[string]VersionRecord, unit string) bool {
 // stampCreation sets a document rebuilt for its creation commit to how it
 // was saved on insert: Frappe sets modified to the creation time and
 // modified_by to the owner. Fields the export does not carry stay absent.
-func stampCreation(doc map[string]any, rec VersionRecord) {
+func stampCreation(doc map[string]any, rec site.VersionRecord) {
 	if _, ok := doc["modified"]; ok {
 		doc["modified"] = rec.Creation
 	}
@@ -831,22 +833,22 @@ func undoChanges(doc map[string]any, diffs []map[string]any) map[string]any {
 
 // EntityTypeOfPath returns the entity type of an exported entity file, by
 // its layout (see entityTypeOfPath).
-func EntityTypeOfPath(p string) (EntityType, bool) { return entityTypeOfPath(p) }
+func EntityTypeOfPath(p string) (site.EntityType, bool) { return entityTypeOfPath(p) }
 
 // entityTypeOfPath recognises an exported entity file by its layout:
 // <module>/<type>/<name>.json, or <module>/<type>/<name>/<name>.json for
 // DocTypes and Reports.
-func entityTypeOfPath(p string) (EntityType, bool) {
+func entityTypeOfPath(p string) (site.EntityType, bool) {
 	parts := strings.Split(p, "/")
 	if len(parts) < 3 || !strings.HasSuffix(p, ".json") || strings.HasPrefix(parts[0], ".") {
 		return "", false
 	}
-	et := EntityType(parts[1])
+	et := site.EntityType(parts[1])
 	if entityTypeDoctype(et) == "" {
 		return "", false
 	}
 	switch et {
-	case EntityDocType, EntityReport:
+	case site.EntityDocType, site.EntityReport:
 		if len(parts) != 4 || parts[2]+".json" != parts[3] {
 			return "", false
 		}
@@ -859,7 +861,7 @@ func entityTypeOfPath(p string) (EntityType, bool) {
 }
 
 // entityTypeDoctype is the Frappe doctype an entity type's Versions carry.
-func entityTypeDoctype(et EntityType) string {
+func entityTypeDoctype(et site.EntityType) string {
 	for dt, t := range DoctypeToEntityType {
 		if t == et {
 			return dt
@@ -958,7 +960,7 @@ func (f *Fetcher) ResolveCustomDoctypes(tmpDir string, currentCustom map[string]
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 0, 1024*1024), 16*1024*1024)
 	for scanner.Scan() {
-		var v VersionRecord
+		var v site.VersionRecord
 		if json.Unmarshal(scanner.Bytes(), &v) == nil && v.Docname != "" && !result[v.Docname] {
 			unknown[v.Docname] = true
 		}

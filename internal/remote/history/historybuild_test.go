@@ -6,19 +6,19 @@ import (
 	"strings"
 	"testing"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // newTestFetcher builds a Fetcher with a default site config and no client.
 // StreamHistory and enabledVersionedDoctypes only touch f.Config.
 func newTestFetcher(t *testing.T) *Fetcher {
 	t.Helper()
-	return &Fetcher{Config: NewSiteConfig("https://test.example", "test")}
+	return &Fetcher{Config: site.NewSiteConfig("https://test.example", "test")}
 }
 
 // writeVersionJSONL stages version records for a doctype the way
 // FetchVersionsToDisk would: one JSON object per line, oldest first.
-func writeVersionJSONL(t *testing.T, tmpDir, doctype string, recs ...VersionRecord) {
+func writeVersionJSONL(t *testing.T, tmpDir, doctype string, recs ...site.VersionRecord) {
 	t.Helper()
 	var b strings.Builder
 	for _, r := range recs {
@@ -78,26 +78,26 @@ func TestStreamHistory_ChronologicalForwardStates(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	writeVersionJSONL(t, tmpDir, "Client Script",
-		VersionRecord{
+		site.VersionRecord{
 			Name: "v1", RefDoctype: "Client Script", Docname: "My Script",
 			Owner: "alice@example.com", Creation: "2024-01-01 00:00:00",
 			Data: `{"changed":[["script","","console.log(1)"],["dt","","ToDo"]]}`,
 		},
-		VersionRecord{
+		site.VersionRecord{
 			Name: "v3", RefDoctype: "Client Script", Docname: "My Script",
 			Owner: "alice@example.com", Creation: "2024-01-03 00:00:00",
 			Data: `{"changed":[["script","console.log(1)","console.log(2)"]]}`,
 		},
 	)
 	writeVersionJSONL(t, tmpDir, "Server Script",
-		VersionRecord{
+		site.VersionRecord{
 			Name: "v2", RefDoctype: "Server Script", Docname: "Calc",
 			Owner: "bob@example.com", Creation: "2024-01-02 00:00:00",
 			Data: `{"changed":[["script","","x = 1"]]}`,
 		},
 	)
 
-	users := map[string]UserInfo{
+	users := map[string]site.UserInfo{
 		"alice@example.com": {Email: "alice@example.com", FullName: "Alice Doe"},
 	}
 
@@ -169,12 +169,12 @@ func TestStreamHistory_MalformedVersionData(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	writeVersionJSONL(t, tmpDir, "Server Script",
-		VersionRecord{
+		site.VersionRecord{
 			Name: "v-bad", RefDoctype: "Server Script", Docname: "Broken",
 			Owner: "a@example.com", Creation: "2024-01-01 00:00:00",
 			Data: `{"changed":[["script"`, // truncated JSON
 		},
-		VersionRecord{
+		site.VersionRecord{
 			Name: "v-good", RefDoctype: "Server Script", Docname: "Broken",
 			Owner: "a@example.com", Creation: "2024-01-02 00:00:00",
 			Data: `{"changed":[["script","","x = 1"]]}`,
@@ -198,6 +198,6 @@ func TestStreamHistory_MalformedVersionData(t *testing.T) {
 }
 
 // staticUsers adapts a fixed user map to StreamHistory's resolver.
-func staticUsers(users map[string]UserInfo) func([]string) map[string]UserInfo {
-	return func([]string) map[string]UserInfo { return users }
+func staticUsers(users map[string]site.UserInfo) func([]string) map[string]site.UserInfo {
+	return func([]string) map[string]site.UserInfo { return users }
 }

@@ -12,12 +12,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // WriteEntity writes an entity to disk. It refuses a FilePath that
 // CheckExportPath rejects.
-func WriteEntity(baseDir string, entity Entity) error {
+func WriteEntity(baseDir string, entity site.Entity) error {
 	fullPath, err := ExportFilePath(baseDir, entity.FilePath)
 	if err != nil {
 		return err

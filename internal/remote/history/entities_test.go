@@ -11,12 +11,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 func TestNewFetcher(t *testing.T) {
-	client := NewClient("https://test.frappe.cloud", "key", "secret")
-	config := NewSiteConfig("https://test.frappe.cloud", "test")
+	client := site.NewClient("https://test.frappe.cloud", "key", "secret")
+	config := site.NewSiteConfig("https://test.frappe.cloud", "test")
 
 	fetcher := NewFetcher(client, config)
 
@@ -122,8 +122,8 @@ func TestFetcherFetchAll(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "key", "secret")
-	config := NewSiteConfig(server.URL, "test")
+	client := site.NewClient(server.URL, "key", "secret")
+	config := site.NewSiteConfig(server.URL, "test")
 
 	fetcher := NewFetcher(client, config)
 	result, err := fetcher.FetchAll()
@@ -145,13 +145,13 @@ func TestFetcherFetchAll(t *testing.T) {
 	hasCustomField := false
 	hasClientScript := false
 	for _, e := range result.Entities {
-		if e.Type == EntityCustomField {
+		if e.Type == site.EntityCustomField {
 			hasCustomField = true
 			if e.Module != "_" {
 				t.Errorf("expected custom field to use _ module, got %s", e.Module)
 			}
 		}
-		if e.Type == EntityClientScript {
+		if e.Type == site.EntityClientScript {
 			hasClientScript = true
 		}
 	}
@@ -167,8 +167,8 @@ func TestFetcherFetchAll(t *testing.T) {
 func TestWriteEntity(t *testing.T) {
 	tmpDir := t.TempDir()
 
-	entity := Entity{
-		Type:   EntityClientScript,
+	entity := site.Entity{
+		Type:   site.EntityClientScript,
 		Name:   "Test Script",
 		Module: "Custom",
 		Data: map[string]any{
@@ -212,8 +212,8 @@ func TestWriteEntity(t *testing.T) {
 func TestWriteEntityCreatesDirectories(t *testing.T) {
 	tmpDir := t.TempDir()
 
-	entity := Entity{
-		Type:     EntityReport,
+	entity := site.Entity{
+		Type:     site.EntityReport,
 		Name:     "My Report",
 		Module:   "Custom",
 		Data:     map[string]any{"name": "My Report"},
@@ -278,11 +278,11 @@ func TestGetString(t *testing.T) {
 }
 
 func TestShouldSyncModule(t *testing.T) {
-	config := NewSiteConfig("https://test.frappe.cloud", "test")
-	config.Modules["Custom"] = ModuleInfo{App: "frappe", Sync: true}
-	config.Modules["Core"] = ModuleInfo{App: "frappe", Sync: false}
+	config := site.NewSiteConfig("https://test.frappe.cloud", "test")
+	config.Modules["Custom"] = site.ModuleInfo{App: "frappe", Sync: true}
+	config.Modules["Core"] = site.ModuleInfo{App: "frappe", Sync: false}
 
-	client := NewClient("https://test.frappe.cloud", "key", "secret")
+	client := site.NewClient("https://test.frappe.cloud", "key", "secret")
 	fetcher := NewFetcher(client, config)
 
 	tests := []struct {
@@ -305,17 +305,17 @@ func TestShouldSyncModule(t *testing.T) {
 
 func TestEntityTypes(t *testing.T) {
 	// Verify all entity type constants are defined
-	types := []EntityType{
-		EntityDocType,
-		EntityCustomField,
-		EntityPropertySetter,
-		EntityClientScript,
-		EntityServerScript,
-		EntityReport,
-		EntityPrintFormat,
-		EntityWorkflow,
-		EntityNotification,
-		EntityLetterHead,
+	types := []site.EntityType{
+		site.EntityDocType,
+		site.EntityCustomField,
+		site.EntityPropertySetter,
+		site.EntityClientScript,
+		site.EntityServerScript,
+		site.EntityReport,
+		site.EntityPrintFormat,
+		site.EntityWorkflow,
+		site.EntityNotification,
+		site.EntityLetterHead,
 	}
 
 	for _, et := range types {
@@ -343,8 +343,8 @@ func TestFetchCustomFieldsGroupsByDocType(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "key", "secret")
-	config := NewSiteConfig(server.URL, "test")
+	client := site.NewClient(server.URL, "key", "secret")
+	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
 	entities, err := fetcher.fetchCustomFields()
@@ -388,8 +388,8 @@ func TestFetchPropertySettersGroupsByDocType(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "key", "secret")
-	config := NewSiteConfig(server.URL, "test")
+	client := site.NewClient(server.URL, "key", "secret")
+	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
 	entities, err := fetcher.fetchPropertySetters()
@@ -452,8 +452,8 @@ func TestFetchClientScripts(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "key", "secret")
-	config := NewSiteConfig(server.URL, "test")
+	client := site.NewClient(server.URL, "key", "secret")
+	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
 	entities, err := fetcher.fetchClientScripts()
@@ -466,7 +466,7 @@ func TestFetchClientScripts(t *testing.T) {
 	}
 
 	if len(entities) > 0 {
-		if entities[0].Type != EntityClientScript {
+		if entities[0].Type != site.EntityClientScript {
 			t.Errorf("expected EntityClientScript, got %v", entities[0].Type)
 		}
 
@@ -511,8 +511,8 @@ func TestFetchServerScripts(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "key", "secret")
-	config := NewSiteConfig(server.URL, "test")
+	client := site.NewClient(server.URL, "key", "secret")
+	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
 	entities, err := fetcher.fetchServerScripts()
@@ -525,7 +525,7 @@ func TestFetchServerScripts(t *testing.T) {
 	}
 
 	if len(entities) > 0 {
-		if entities[0].Type != EntityServerScript {
+		if entities[0].Type != site.EntityServerScript {
 			t.Errorf("expected EntityServerScript, got %v", entities[0].Type)
 		}
 
@@ -569,8 +569,8 @@ func TestFetchReportsWithChildTable(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, "key", "secret")
-	config := NewSiteConfig(server.URL, "test")
+	client := site.NewClient(server.URL, "key", "secret")
+	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
 	entities, err := fetcher.fetchReports()
@@ -601,15 +601,15 @@ func TestFetchReportsWithChildTable(t *testing.T) {
 
 func TestEntityFilePaths(t *testing.T) {
 	tests := []struct {
-		entityType EntityType
+		entityType site.EntityType
 		name       string
 		module     string
 		expected   string
 	}{
-		{EntityClientScript, "Test Script", "Custom", "custom/client_script/test_script.json"},
-		{EntityServerScript, "API Method", "_", "_/server_script/api_method.json"},
-		{EntityCustomField, "User", "_", "_/custom_field/user.json"},
-		{EntityPropertySetter, "Customer", "_", "_/property_setter/customer.json"},
+		{site.EntityClientScript, "Test Script", "Custom", "custom/client_script/test_script.json"},
+		{site.EntityServerScript, "API Method", "_", "_/server_script/api_method.json"},
+		{site.EntityCustomField, "User", "_", "_/custom_field/user.json"},
+		{site.EntityPropertySetter, "Customer", "_", "_/property_setter/customer.json"},
 	}
 
 	for _, tt := range tests {

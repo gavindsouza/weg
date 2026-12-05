@@ -5,7 +5,7 @@ History fetching for tracking entity version history from Frappe sites.
 */
 package history
 
-import . "github.com/gavindsouza/weg/internal/remote/site"
+import "github.com/gavindsouza/weg/internal/remote/site"
 
 // HistoryEntry represents a single change in the version history
 type HistoryEntry struct {
@@ -16,24 +16,24 @@ type HistoryEntry struct {
 	Action      string // "create", "update", "delete"
 	VersionData string // Raw version data JSON for generating commit messages
 	VersionName string // Name of the Version document (for traceability)
-	EntityType  EntityType
+	EntityType  site.EntityType
 	Module      string
 	FilePath    string
 	EntityData  map[string]any // Current entity data for metadata extraction
 }
 
 // DoctypeToEntityType maps Frappe doctype names to our entity types
-var DoctypeToEntityType = map[string]EntityType{
-	"DocType":         EntityDocType,
-	"Custom Field":    EntityCustomField,
-	"Property Setter": EntityPropertySetter,
-	"Client Script":   EntityClientScript,
-	"Server Script":   EntityServerScript,
-	"Report":          EntityReport,
-	"Print Format":    EntityPrintFormat,
-	"Workflow":        EntityWorkflow,
-	"Notification":    EntityNotification,
-	"Letter Head":     EntityLetterHead,
+var DoctypeToEntityType = map[string]site.EntityType{
+	"DocType":         site.EntityDocType,
+	"Custom Field":    site.EntityCustomField,
+	"Property Setter": site.EntityPropertySetter,
+	"Client Script":   site.EntityClientScript,
+	"Server Script":   site.EntityServerScript,
+	"Report":          site.EntityReport,
+	"Print Format":    site.EntityPrintFormat,
+	"Workflow":        site.EntityWorkflow,
+	"Notification":    site.EntityNotification,
+	"Letter Head":     site.EntityLetterHead,
 }
 
 // VersionedDoctypes returns the list of doctypes we track versions for

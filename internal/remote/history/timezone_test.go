@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 func TestResolveLocation(t *testing.T) {
@@ -60,7 +60,7 @@ func TestSiteLocation(t *testing.T) {
 				w.Write([]byte(rep.body))
 			}))
 			defer srv.Close()
-			f := &Fetcher{Client: NewClient(srv.URL, "k", "s")}
+			f := &Fetcher{Client: site.NewClient(srv.URL, "k", "s")}
 			loc, err := f.SiteLocation()
 			if loc.String() != tt.want || (err != nil) != tt.wantErr {
 				t.Fatalf("SiteLocation() = %s, %v; want %s, err=%v", loc, err, tt.want, tt.wantErr)

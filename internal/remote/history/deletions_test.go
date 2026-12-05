@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // Deleted Document rows are filtered like Versions: by the enabled entity
@@ -73,8 +73,8 @@ func TestFetchDeletionsPages(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cfg := NewSiteConfig(srv.URL, "test")
-	f := NewFetcher(NewClient(srv.URL, "k", "s"), cfg)
+	cfg := site.NewSiteConfig(srv.URL, "test")
+	f := NewFetcher(site.NewClient(srv.URL, "k", "s"), cfg)
 	recs, err := f.FetchDeletions(HistoryWindow{})
 	if err != nil {
 		t.Fatal(err)
@@ -111,9 +111,9 @@ func planSite(t *testing.T, answers map[string]struct {
 		fmt.Fprint(w, a.body)
 	}))
 	t.Cleanup(srv.Close)
-	cfg := NewSiteConfig(srv.URL, "test")
-	cfg.Modules["Selling"] = ModuleInfo{App: "erpnext", Sync: false}
-	return NewFetcher(NewClient(srv.URL, "k", "s"), cfg)
+	cfg := site.NewSiteConfig(srv.URL, "test")
+	cfg.Modules["Selling"] = site.ModuleInfo{App: "erpnext", Sync: false}
+	return NewFetcher(site.NewClient(srv.URL, "k", "s"), cfg)
 }
 
 func docJSON(kv ...any) string {
@@ -174,12 +174,12 @@ func TestPlanStale(t *testing.T) {
 			map[string]any{"name": "Lead-gone"}, map[string]any{"name": "Lead-slow"},
 		}),
 	}
-	result := &FetchResult{Entities: []Entity{
-		{Type: EntityPrintFormat, Name: "Slip", Module: "Workplace", FilePath: "workplace/print_format/slip.json"},
-		{Type: EntityWorkflow, Name: "Flow", Module: "Projects", FilePath: "projects/workflow/flow.json"},
-		{Type: EntityClientScript, Name: "Lost", Module: "_", FilePath: "_/client_script/lost.json"},
-		{Type: EntityClientScript, Name: "Kept", Module: "Selling", FilePath: "custom/client_script/kept.json"},
-		{Type: EntityCustomField, Name: "Lead", Module: "Custom", FilePath: "custom/custom_field/lead.json",
+	result := &site.FetchResult{Entities: []site.Entity{
+		{Type: site.EntityPrintFormat, Name: "Slip", Module: "Workplace", FilePath: "workplace/print_format/slip.json"},
+		{Type: site.EntityWorkflow, Name: "Flow", Module: "Projects", FilePath: "projects/workflow/flow.json"},
+		{Type: site.EntityClientScript, Name: "Lost", Module: "_", FilePath: "_/client_script/lost.json"},
+		{Type: site.EntityClientScript, Name: "Kept", Module: "Selling", FilePath: "custom/client_script/kept.json"},
+		{Type: site.EntityCustomField, Name: "Lead", Module: "Custom", FilePath: "custom/custom_field/lead.json",
 			Data: map[string]any{"doctype": "Lead", "custom_fields": []map[string]any{{"name": "Lead-a"}}}},
 	}}
 	ev := StaleEvidence{Committed: committed, HasBaseline: true, Local: map[string]bool{"custom/server_script/local.json": true}}
@@ -223,23 +223,27 @@ func TestPlanStale(t *testing.T) {
 	ev = StaleEvidence{Committed: map[string][]byte{
 		"custom/server_script/gone.json":    doc("name", "Gone"),
 		"custom/server_script/dropped.json": doc("name", "Dropped"),
-	}, Deletions: []VersionRecord{{Name: "d1", RefDoctype: "Server Script", Docname: "Dropped", Owner: "a@example.com", Creation: "2026-10-20 10:00:00.000000", Deleted: true}}}
-	plan = f.PlanStale(&FetchResult{}, ev)
+	}, Deletions: []site.VersionRecord{{Name: "d1", RefDoctype: "Server Script", Docname: "Dropped",
+		Owner: "a@example.com", Creation: "2026-10-20 10:00:00.000000", Deleted: true}}}
+	plan = f.PlanStale(&site.FetchResult{}, ev)
 	if len(plan.Removals) != 1 || plan.Removals[0].Path != "custom/server_script/dropped.json" || !strings.Contains(plan.Removals[0].Reason, "a@example.com") {
 		t.Errorf("removals without a baseline = %+v, want only dropped.json, deleted by a@example.com", plan.Removals)
 	}
 
 	// A failed module lookup, an incomplete fetch or an unknown baseline
 	// hold everything.
-	for _, r := range []*FetchResult{
+	for _, r := range []*site.FetchResult{
 		{ModuleLookupFailed: []string{"Lead (502)"}},
-		{Incomplete: map[EntityType][]string{EntityServerScript: {"X (502)"}}},
+		{Incomplete: map[site.EntityType][]string{site.EntityServerScript: {"X (502)"}}},
 	} {
 		if plan := f.PlanStale(r, StaleEvidence{Committed: map[string][]byte{"custom/server_script/gone.json": doc("name", "Gone")}, HasBaseline: true}); len(plan.Removals) != 0 {
 			t.Errorf("removals = %+v with %+v", plan.Removals, r)
 		}
 	}
-	if plan := f.PlanStale(&FetchResult{}, StaleEvidence{Committed: map[string][]byte{"custom/server_script/gone.json": doc("name", "Gone")}, HasBaseline: true, Hold: "unknown baseline"}); len(plan.Removals) != 0 {
+	if plan := f.PlanStale(&site.FetchResult{}, StaleEvidence{
+		Committed:   map[string][]byte{"custom/server_script/gone.json": doc("name", "Gone")},
+		HasBaseline: true, Hold: "unknown baseline",
+	}); len(plan.Removals) != 0 {
 		t.Errorf("removals = %+v with a hold", plan.Removals)
 	}
 }
@@ -266,15 +270,18 @@ func TestPlanStaleGatesDeletions(t *testing.T) {
 			map[string]any{"name": "Lead-back"}, map[string]any{"name": "Lead-gone"},
 		}),
 	}
-	del := func(doctype, name string) VersionRecord {
-		return VersionRecord{Name: "d-" + name, RefDoctype: doctype, Docname: name, Owner: "a@example.com", Creation: "2026-10-20 10:00:00.000000", Deleted: true}
+	del := func(doctype, name string) site.VersionRecord {
+		return site.VersionRecord{Name: "d-" + name, RefDoctype: doctype, Docname: name,
+			Owner: "a@example.com", Creation: "2026-10-20 10:00:00.000000", Deleted: true}
 	}
-	deletions := []VersionRecord{
+	deletions := []site.VersionRecord{
 		del("Server Script", "Gone"), del("Server Script", "Restored"), del("Server Script", "Flaky"),
 		del("Server Script", "Again"), del("Server Script", "Never"),
 		del("Custom Field", "Lead-back"), del("Custom Field", "Lead-gone"),
 	}
-	result := &FetchResult{Entities: []Entity{{Type: EntityServerScript, Name: "Again", FilePath: "custom/server_script/again.json"}}}
+	result := &site.FetchResult{Entities: []site.Entity{
+		{Type: site.EntityServerScript, Name: "Again", FilePath: "custom/server_script/again.json"},
+	}}
 	plan := f.PlanStale(result, StaleEvidence{Committed: committed, Deletions: deletions})
 	var replayed []string
 	for _, d := range plan.Deletions {
@@ -314,7 +321,7 @@ func TestFetchAllReportsUnreadableDocuments(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	f := NewFetcher(NewClient(srv.URL, "k", "s"), NewSiteConfig(srv.URL, "test"))
+	f := NewFetcher(site.NewClient(srv.URL, "k", "s"), site.NewSiteConfig(srv.URL, "test"))
 	result, err := f.FetchAll()
 	if err != nil {
 		t.Fatal(err)
@@ -322,7 +329,7 @@ func TestFetchAllReportsUnreadableDocuments(t *testing.T) {
 	if len(result.Entities) != 1 || result.Entities[0].Name != "Good" {
 		t.Fatalf("entities = %+v", result.Entities)
 	}
-	if got := result.Incomplete[EntityServerScript]; len(got) != 1 || !strings.HasPrefix(got[0], "Flaky") {
+	if got := result.Incomplete[site.EntityServerScript]; len(got) != 1 || !strings.HasPrefix(got[0], "Flaky") {
 		t.Errorf("incomplete = %v, want Flaky", result.Incomplete)
 	}
 	if len(result.Incomplete) != 1 {

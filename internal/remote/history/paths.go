@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // pathSegment turns a module or document name into a single path segment:
@@ -32,10 +32,10 @@ func pathSegment(name string) string {
 
 // buildFilePath constructs the file path for an entity: <module>/<type>/<name>.json,
 // or <module>/<type>/<name>/<name>.json for DocTypes and Reports.
-func buildFilePath(entityType EntityType, name, module string) string {
+func buildFilePath(entityType site.EntityType, name, module string) string {
 	mod, file := pathSegment(module), pathSegment(name)
 	switch entityType {
-	case EntityDocType, EntityReport:
+	case site.EntityDocType, site.EntityReport:
 		return filepath.Join(mod, string(entityType), file, file+".json")
 	default:
 		return filepath.Join(mod, string(entityType), file+".json")
@@ -66,7 +66,7 @@ func ExportFilePath(baseDir, rel string) (string, error) {
 // CheckEntityPaths returns an error naming every entity whose file path
 // CheckExportPath refuses, so a fetch with an unsafe path fails before
 // anything is written.
-func CheckEntityPaths(entities []Entity) error {
+func CheckEntityPaths(entities []site.Entity) error {
 	var bad []string
 	for _, e := range entities {
 		if err := CheckExportPath(e.FilePath); err != nil {

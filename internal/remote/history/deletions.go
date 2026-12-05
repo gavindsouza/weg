@@ -13,7 +13,7 @@ import (
 	"net/url"
 	"sort"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // deletedDocumentFields are the Deleted Document columns a replay needs:
@@ -40,7 +40,7 @@ func buildDeletionFilters(doctypes []string, window HistoryWindow) []any {
 // Deleted set: Docname is the deleted document, Owner the user who deleted
 // it and Creation when. Frappe writes no Version on delete, so these rows
 // are the only record of who removed a document.
-func (f *Fetcher) FetchDeletions(window HistoryWindow) ([]VersionRecord, error) {
+func (f *Fetcher) FetchDeletions(window HistoryWindow) ([]site.VersionRecord, error) {
 	doctypes := f.enabledVersionedDoctypes()
 	if len(doctypes) == 0 {
 		return nil, nil
@@ -48,7 +48,7 @@ func (f *Fetcher) FetchDeletions(window HistoryWindow) ([]VersionRecord, error) 
 	filters, _ := json.Marshal(buildDeletionFilters(doctypes, window))
 	fields, _ := json.Marshal(deletedDocumentFields)
 
-	var recs []VersionRecord
+	var recs []site.VersionRecord
 	for offset := 0; ; offset += versionPageSize {
 		params := url.Values{}
 		params.Set("filters", string(filters))
@@ -73,7 +73,7 @@ func (f *Fetcher) FetchDeletions(window HistoryWindow) ([]VersionRecord, error) 
 			return nil, fmt.Errorf("parse deleted documents: %w", err)
 		}
 		for _, d := range page.Data {
-			recs = append(recs, VersionRecord{
+			recs = append(recs, site.VersionRecord{
 				Name:       d.Name,
 				RefDoctype: d.DeletedDoctype,
 				Docname:    d.DeletedName,

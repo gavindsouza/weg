@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 func TestPathSegment(t *testing.T) {
@@ -36,17 +36,17 @@ func TestPathSegment(t *testing.T) {
 // <module>/<type>/ directory.
 func TestBuildFilePathContainsNames(t *testing.T) {
 	tests := []struct {
-		et           EntityType
+		et           site.EntityType
 		name, module string
 		want         string
 	}{
-		{EntityServerScript, "Calc", "Projects", "projects/server_script/calc.json"},
-		{EntityDocType, "Gift Card", "Custom", "custom/doctype/gift_card/gift_card.json"},
-		{EntityServerScript, "../../../victim", "Projects", "projects/server_script/___.._.._victim.json"},
-		{EntityReport, "..", "Projects", "projects/report/__/__.json"},
-		{EntityPrintFormat, "Invoice", "../..", "___../print_format/invoice.json"},
-		{EntityClientScript, "x", ".git", "_git/client_script/x.json"},
-		{EntityPrintFormat, "Sales/Purchase", "Accounts", "accounts/print_format/sales_purchase.json"},
+		{site.EntityServerScript, "Calc", "Projects", "projects/server_script/calc.json"},
+		{site.EntityDocType, "Gift Card", "Custom", "custom/doctype/gift_card/gift_card.json"},
+		{site.EntityServerScript, "../../../victim", "Projects", "projects/server_script/___.._.._victim.json"},
+		{site.EntityReport, "..", "Projects", "projects/report/__/__.json"},
+		{site.EntityPrintFormat, "Invoice", "../..", "___../print_format/invoice.json"},
+		{site.EntityClientScript, "x", ".git", "_git/client_script/x.json"},
+		{site.EntityPrintFormat, "Sales/Purchase", "Accounts", "accounts/print_format/sales_purchase.json"},
 	}
 	for _, tt := range tests {
 		got := buildFilePath(tt.et, tt.name, tt.module)
@@ -81,7 +81,7 @@ func TestCheckExportPath(t *testing.T) {
 func TestWriteEntityRefusesEscapingPath(t *testing.T) {
 	root := t.TempDir()
 	base := filepath.Join(root, "catalog")
-	err := WriteEntity(base, Entity{Name: "../victim", FilePath: "../victim.json", Data: map[string]any{"a": 1}})
+	err := WriteEntity(base, site.Entity{Name: "../victim", FilePath: "../victim.json", Data: map[string]any{"a": 1}})
 	if err == nil || !strings.Contains(err.Error(), "refusing export path") {
 		t.Fatalf("WriteEntity error = %v, want a refusal", err)
 	}
@@ -91,9 +91,9 @@ func TestWriteEntityRefusesEscapingPath(t *testing.T) {
 }
 
 func TestCheckEntityPaths(t *testing.T) {
-	entities := []Entity{
-		{Type: EntityServerScript, Name: "Calc", FilePath: "projects/server_script/calc.json"},
-		{Type: EntityServerScript, Name: "../victim", FilePath: "../victim.json"},
+	entities := []site.Entity{
+		{Type: site.EntityServerScript, Name: "Calc", FilePath: "projects/server_script/calc.json"},
+		{Type: site.EntityServerScript, Name: "../victim", FilePath: "../victim.json"},
 	}
 	err := CheckEntityPaths(entities)
 	if err == nil || !strings.Contains(err.Error(), `"../victim"`) || strings.Contains(err.Error(), "Calc") {

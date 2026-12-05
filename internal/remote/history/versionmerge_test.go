@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 func TestMergeVersions_GlobalOrder(t *testing.T) {
@@ -18,7 +18,7 @@ func TestMergeVersions_GlobalOrder(t *testing.T) {
 			`{"name":"b2","creation":"2024-01-03 00:00:00"}` + "\n")
 
 	var got []string
-	err := mergeVersions([]io.Reader{a, b}, func(v VersionRecord) error {
+	err := mergeVersions([]io.Reader{a, b}, func(v site.VersionRecord) error {
 		got = append(got, v.Name)
 		return nil
 	})
@@ -36,7 +36,7 @@ func TestMergeVersions_EmptyAndSingle(t *testing.T) {
 	var got []string
 	err := mergeVersions(
 		[]io.Reader{strings.NewReader(""), strings.NewReader(`{"name":"x","creation":"2024-01-01 00:00:00"}` + "\n")},
-		func(v VersionRecord) error { got = append(got, v.Name); return nil },
+		func(v site.VersionRecord) error { got = append(got, v.Name); return nil },
 	)
 	if err != nil {
 		t.Fatalf("merge error: %v", err)
@@ -52,7 +52,7 @@ func TestMergeVersions_TruncatedStream(t *testing.T) {
 	bad := strings.NewReader(`{"name":"b1","creation":"2024-01-02 00:00:00"}` + "\n" + `{"name":"b2","creat`)
 
 	var got []string
-	err := mergeVersions([]io.Reader{good, bad}, func(v VersionRecord) error {
+	err := mergeVersions([]io.Reader{good, bad}, func(v site.VersionRecord) error {
 		got = append(got, v.Name)
 		return nil
 	})

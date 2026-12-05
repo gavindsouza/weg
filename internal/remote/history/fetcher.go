@@ -8,15 +8,15 @@ package history
 import (
 	"fmt"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // Fetcher handles fetching entities from a remote site
 type Fetcher struct {
-	Client         *Client
-	Config         *SiteConfig
+	Client         *site.Client
+	Config         *site.SiteConfig
 	docTypeModules map[string]string // Cache of doctype -> module mappings
-	incomplete     map[EntityType][]string
+	incomplete     map[site.EntityType][]string
 	// moduleLookupFailed names the DocTypes whose module could not be read;
 	// what belongs to them was placed under the catch-all module.
 	moduleLookupFailed []string
@@ -24,15 +24,15 @@ type Fetcher struct {
 
 // skip records a document the fetch listed but could not read: the fetch of
 // its entity type is incomplete, so its absence proves nothing.
-func (f *Fetcher) skip(et EntityType, name string, err error) {
+func (f *Fetcher) skip(et site.EntityType, name string, err error) {
 	if f.incomplete == nil {
-		f.incomplete = make(map[EntityType][]string)
+		f.incomplete = make(map[site.EntityType][]string)
 	}
 	f.incomplete[et] = append(f.incomplete[et], fmt.Sprintf("%s (%v)", name, err))
 }
 
 // NewFetcher creates a new entity fetcher
-func NewFetcher(client *Client, config *SiteConfig) *Fetcher {
+func NewFetcher(client *site.Client, config *site.SiteConfig) *Fetcher {
 	return &Fetcher{
 		Client:         client,
 		Config:         config,
@@ -85,11 +85,11 @@ func (f *Fetcher) prefetchDocTypeModules(doctypes []string) {
 }
 
 // FetchAll fetches all enabled entity types
-func (f *Fetcher) FetchAll() (*FetchResult, error) {
-	result := &FetchResult{
-		Entities: []Entity{},
-		Modules:  make(map[string]ModuleInfo),
-		Apps:     make(map[string]AppInfo),
+func (f *Fetcher) FetchAll() (*site.FetchResult, error) {
+	result := &site.FetchResult{
+		Entities: []site.Entity{},
+		Modules:  make(map[string]site.ModuleInfo),
+		Apps:     make(map[string]site.AppInfo),
 	}
 
 	f.incomplete, f.moduleLookupFailed = nil, nil
@@ -109,7 +109,7 @@ func (f *Fetcher) FetchAll() (*FetchResult, error) {
 			name := getString(mod, "name")
 			appName := getString(mod, "app_name")
 			if name != "" {
-				result.Modules[name] = ModuleInfo{
+				result.Modules[name] = site.ModuleInfo{
 					App:  appName,
 					Sync: f.shouldSyncModule(name),
 				}
@@ -124,7 +124,7 @@ func (f *Fetcher) FetchAll() (*FetchResult, error) {
 			name := getString(app, "app_name")
 			version := getString(app, "app_version")
 			if name != "" {
-				result.Apps[name] = AppInfo{Version: version}
+				result.Apps[name] = site.AppInfo{Version: version}
 			}
 		}
 	}
@@ -222,7 +222,7 @@ func (f *Fetcher) FetchAll() (*FetchResult, error) {
 }
 
 // fetchCustomDocTypes fetches custom DocTypes (custom=1)
-func (f *Fetcher) fetchCustomDocTypes() ([]Entity, error) {
+func (f *Fetcher) fetchCustomDocTypes() ([]site.Entity, error) {
 	docs, err := f.Client.GetAll("DocType", map[string]any{
 		"custom": 1,
 	}, []string{"name", "module"})
@@ -230,7 +230,7 @@ func (f *Fetcher) fetchCustomDocTypes() ([]Entity, error) {
 		return nil, err
 	}
 
-	var entities []Entity
+	var entities []site.Entity
 	for _, doc := range docs {
 		name := getString(doc, "name")
 		if name == "" {
@@ -240,7 +240,7 @@ func (f *Fetcher) fetchCustomDocTypes() ([]Entity, error) {
 		// Get full document
 		fullDoc, err := f.Client.GetDoc("DocType", name)
 		if err != nil {
-			f.skip(EntityDocType, name, err)
+			f.skip(site.EntityDocType, name, err)
 			continue // Skip on error
 		}
 
@@ -249,12 +249,12 @@ func (f *Fetcher) fetchCustomDocTypes() ([]Entity, error) {
 			module = "_" // Catch-all
 		}
 
-		entities = append(entities, Entity{
-			Type:     EntityDocType,
+		entities = append(entities, site.Entity{
+			Type:     site.EntityDocType,
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(EntityDocType, name, module),
+			FilePath: buildFilePath(site.EntityDocType, name, module),
 		})
 	}
 
@@ -262,7 +262,7 @@ func (f *Fetcher) fetchCustomDocTypes() ([]Entity, error) {
 }
 
 // fetchCustomFields fetches Custom Fields (is_system_generated=0)
-func (f *Fetcher) fetchCustomFields() ([]Entity, error) {
+func (f *Fetcher) fetchCustomFields() ([]site.Entity, error) {
 	docs, err := f.Client.GetAll("Custom Field", map[string]any{
 		"is_system_generated": 0,
 	}, []string{"*"})
@@ -290,7 +290,7 @@ func (f *Fetcher) fetchCustomFields() ([]Entity, error) {
 		byDocType[dt] = append(byDocType[dt], doc)
 	}
 
-	var entities []Entity
+	var entities []site.Entity
 	for dt, fields := range byDocType {
 		// Use the target DocType's module
 		module := f.getDocTypeModule(dt)
@@ -301,12 +301,12 @@ func (f *Fetcher) fetchCustomFields() ([]Entity, error) {
 			"custom_fields": fields,
 		}
 
-		entities = append(entities, Entity{
-			Type:     EntityCustomField,
+		entities = append(entities, site.Entity{
+			Type:     site.EntityCustomField,
 			Name:     dt,
 			Module:   module,
 			Data:     combined,
-			FilePath: buildFilePath(EntityCustomField, dt, module),
+			FilePath: buildFilePath(site.EntityCustomField, dt, module),
 		})
 	}
 
@@ -314,7 +314,7 @@ func (f *Fetcher) fetchCustomFields() ([]Entity, error) {
 }
 
 // fetchPropertySetters fetches Property Setters
-func (f *Fetcher) fetchPropertySetters() ([]Entity, error) {
+func (f *Fetcher) fetchPropertySetters() ([]site.Entity, error) {
 	docs, err := f.Client.GetAll("Property Setter", nil, []string{"*"})
 	if err != nil {
 		return nil, err
@@ -340,7 +340,7 @@ func (f *Fetcher) fetchPropertySetters() ([]Entity, error) {
 		byDocType[dt] = append(byDocType[dt], doc)
 	}
 
-	var entities []Entity
+	var entities []site.Entity
 	for dt, setters := range byDocType {
 		// Use the target DocType's module
 		module := f.getDocTypeModule(dt)
@@ -350,12 +350,12 @@ func (f *Fetcher) fetchPropertySetters() ([]Entity, error) {
 			"property_setters": setters,
 		}
 
-		entities = append(entities, Entity{
-			Type:     EntityPropertySetter,
+		entities = append(entities, site.Entity{
+			Type:     site.EntityPropertySetter,
 			Name:     dt,
 			Module:   module,
 			Data:     combined,
-			FilePath: buildFilePath(EntityPropertySetter, dt, module),
+			FilePath: buildFilePath(site.EntityPropertySetter, dt, module),
 		})
 	}
 
@@ -363,7 +363,7 @@ func (f *Fetcher) fetchPropertySetters() ([]Entity, error) {
 }
 
 // fetchClientScripts fetches Client Scripts
-func (f *Fetcher) fetchClientScripts() ([]Entity, error) {
+func (f *Fetcher) fetchClientScripts() ([]site.Entity, error) {
 	docs, err := f.Client.GetAll("Client Script", nil, []string{"*"})
 	if err != nil {
 		return nil, err
@@ -378,7 +378,7 @@ func (f *Fetcher) fetchClientScripts() ([]Entity, error) {
 	}
 	f.prefetchDocTypeModules(targetDocTypes)
 
-	var entities []Entity
+	var entities []site.Entity
 	for _, doc := range docs {
 		name := getString(doc, "name")
 		if name == "" {
@@ -388,7 +388,7 @@ func (f *Fetcher) fetchClientScripts() ([]Entity, error) {
 		// Get full document
 		fullDoc, err := f.Client.GetDoc("Client Script", name)
 		if err != nil {
-			f.skip(EntityClientScript, name, err)
+			f.skip(site.EntityClientScript, name, err)
 			continue
 		}
 
@@ -396,12 +396,12 @@ func (f *Fetcher) fetchClientScripts() ([]Entity, error) {
 		targetDocType := getString(fullDoc, "dt")
 		module := f.getDocTypeModule(targetDocType)
 
-		entities = append(entities, Entity{
-			Type:     EntityClientScript,
+		entities = append(entities, site.Entity{
+			Type:     site.EntityClientScript,
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(EntityClientScript, name, module),
+			FilePath: buildFilePath(site.EntityClientScript, name, module),
 		})
 	}
 
@@ -409,7 +409,7 @@ func (f *Fetcher) fetchClientScripts() ([]Entity, error) {
 }
 
 // fetchServerScripts fetches Server Scripts
-func (f *Fetcher) fetchServerScripts() ([]Entity, error) {
+func (f *Fetcher) fetchServerScripts() ([]site.Entity, error) {
 	docs, err := f.Client.GetAll("Server Script", nil, []string{"*"})
 	if err != nil {
 		return nil, err
@@ -427,7 +427,7 @@ func (f *Fetcher) fetchServerScripts() ([]Entity, error) {
 	}
 	f.prefetchDocTypeModules(targetDocTypes)
 
-	var entities []Entity
+	var entities []site.Entity
 	for _, doc := range docs {
 		name := getString(doc, "name")
 		if name == "" {
@@ -436,7 +436,7 @@ func (f *Fetcher) fetchServerScripts() ([]Entity, error) {
 
 		fullDoc, err := f.Client.GetDoc("Server Script", name)
 		if err != nil {
-			f.skip(EntityServerScript, name, err)
+			f.skip(site.EntityServerScript, name, err)
 			continue
 		}
 
@@ -456,12 +456,12 @@ func (f *Fetcher) fetchServerScripts() ([]Entity, error) {
 			}
 		}
 
-		entities = append(entities, Entity{
-			Type:     EntityServerScript,
+		entities = append(entities, site.Entity{
+			Type:     site.EntityServerScript,
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(EntityServerScript, name, module),
+			FilePath: buildFilePath(site.EntityServerScript, name, module),
 		})
 	}
 
@@ -469,7 +469,7 @@ func (f *Fetcher) fetchServerScripts() ([]Entity, error) {
 }
 
 // fetchReports fetches custom Reports (is_standard="No")
-func (f *Fetcher) fetchReports() ([]Entity, error) {
+func (f *Fetcher) fetchReports() ([]site.Entity, error) {
 	docs, err := f.Client.GetAll("Report", map[string]any{
 		"is_standard": "No",
 	}, []string{"name", "module", "ref_doctype"})
@@ -486,7 +486,7 @@ func (f *Fetcher) fetchReports() ([]Entity, error) {
 	}
 	f.prefetchDocTypeModules(targetDocTypes)
 
-	var entities []Entity
+	var entities []site.Entity
 	for _, doc := range docs {
 		name := getString(doc, "name")
 		if name == "" {
@@ -495,7 +495,7 @@ func (f *Fetcher) fetchReports() ([]Entity, error) {
 
 		fullDoc, err := f.Client.GetDoc("Report", name)
 		if err != nil {
-			f.skip(EntityReport, name, err)
+			f.skip(site.EntityReport, name, err)
 			continue
 		}
 
@@ -503,12 +503,12 @@ func (f *Fetcher) fetchReports() ([]Entity, error) {
 		targetDocType := getString(fullDoc, "ref_doctype")
 		module := f.getDocTypeModule(targetDocType)
 
-		entities = append(entities, Entity{
-			Type:     EntityReport,
+		entities = append(entities, site.Entity{
+			Type:     site.EntityReport,
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(EntityReport, name, module),
+			FilePath: buildFilePath(site.EntityReport, name, module),
 		})
 	}
 
@@ -516,7 +516,7 @@ func (f *Fetcher) fetchReports() ([]Entity, error) {
 }
 
 // fetchPrintFormats fetches custom Print Formats (standard="No")
-func (f *Fetcher) fetchPrintFormats() ([]Entity, error) {
+func (f *Fetcher) fetchPrintFormats() ([]site.Entity, error) {
 	docs, err := f.Client.GetAll("Print Format", map[string]any{
 		"standard": "No",
 	}, []string{"name", "module", "doc_type"})
@@ -533,7 +533,7 @@ func (f *Fetcher) fetchPrintFormats() ([]Entity, error) {
 	}
 	f.prefetchDocTypeModules(targetDocTypes)
 
-	var entities []Entity
+	var entities []site.Entity
 	for _, doc := range docs {
 		name := getString(doc, "name")
 		if name == "" {
@@ -542,7 +542,7 @@ func (f *Fetcher) fetchPrintFormats() ([]Entity, error) {
 
 		fullDoc, err := f.Client.GetDoc("Print Format", name)
 		if err != nil {
-			f.skip(EntityPrintFormat, name, err)
+			f.skip(site.EntityPrintFormat, name, err)
 			continue
 		}
 
@@ -550,12 +550,12 @@ func (f *Fetcher) fetchPrintFormats() ([]Entity, error) {
 		targetDocType := getString(fullDoc, "doc_type")
 		module := f.getDocTypeModule(targetDocType)
 
-		entities = append(entities, Entity{
-			Type:     EntityPrintFormat,
+		entities = append(entities, site.Entity{
+			Type:     site.EntityPrintFormat,
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(EntityPrintFormat, name, module),
+			FilePath: buildFilePath(site.EntityPrintFormat, name, module),
 		})
 	}
 
@@ -563,7 +563,7 @@ func (f *Fetcher) fetchPrintFormats() ([]Entity, error) {
 }
 
 // fetchWorkflows fetches Workflows
-func (f *Fetcher) fetchWorkflows() ([]Entity, error) {
+func (f *Fetcher) fetchWorkflows() ([]site.Entity, error) {
 	docs, err := f.Client.GetAll("Workflow", nil, []string{"name", "document_type"})
 	if err != nil {
 		return nil, err
@@ -578,7 +578,7 @@ func (f *Fetcher) fetchWorkflows() ([]Entity, error) {
 	}
 	f.prefetchDocTypeModules(targetDocTypes)
 
-	var entities []Entity
+	var entities []site.Entity
 	for _, doc := range docs {
 		name := getString(doc, "name")
 		if name == "" {
@@ -587,7 +587,7 @@ func (f *Fetcher) fetchWorkflows() ([]Entity, error) {
 
 		fullDoc, err := f.Client.GetDoc("Workflow", name)
 		if err != nil {
-			f.skip(EntityWorkflow, name, err)
+			f.skip(site.EntityWorkflow, name, err)
 			continue
 		}
 
@@ -595,12 +595,12 @@ func (f *Fetcher) fetchWorkflows() ([]Entity, error) {
 		targetDocType := getString(fullDoc, "document_type")
 		module := f.getDocTypeModule(targetDocType)
 
-		entities = append(entities, Entity{
-			Type:     EntityWorkflow,
+		entities = append(entities, site.Entity{
+			Type:     site.EntityWorkflow,
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(EntityWorkflow, name, module),
+			FilePath: buildFilePath(site.EntityWorkflow, name, module),
 		})
 	}
 
@@ -608,7 +608,7 @@ func (f *Fetcher) fetchWorkflows() ([]Entity, error) {
 }
 
 // fetchNotifications fetches Notifications
-func (f *Fetcher) fetchNotifications() ([]Entity, error) {
+func (f *Fetcher) fetchNotifications() ([]site.Entity, error) {
 	docs, err := f.Client.GetAll("Notification", nil, []string{"name", "document_type"})
 	if err != nil {
 		return nil, err
@@ -623,7 +623,7 @@ func (f *Fetcher) fetchNotifications() ([]Entity, error) {
 	}
 	f.prefetchDocTypeModules(targetDocTypes)
 
-	var entities []Entity
+	var entities []site.Entity
 	for _, doc := range docs {
 		name := getString(doc, "name")
 		if name == "" {
@@ -632,7 +632,7 @@ func (f *Fetcher) fetchNotifications() ([]Entity, error) {
 
 		fullDoc, err := f.Client.GetDoc("Notification", name)
 		if err != nil {
-			f.skip(EntityNotification, name, err)
+			f.skip(site.EntityNotification, name, err)
 			continue
 		}
 
@@ -640,12 +640,12 @@ func (f *Fetcher) fetchNotifications() ([]Entity, error) {
 		targetDocType := getString(fullDoc, "document_type")
 		module := f.getDocTypeModule(targetDocType)
 
-		entities = append(entities, Entity{
-			Type:     EntityNotification,
+		entities = append(entities, site.Entity{
+			Type:     site.EntityNotification,
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(EntityNotification, name, module),
+			FilePath: buildFilePath(site.EntityNotification, name, module),
 		})
 	}
 
@@ -653,13 +653,13 @@ func (f *Fetcher) fetchNotifications() ([]Entity, error) {
 }
 
 // fetchLetterHeads fetches Letter Heads
-func (f *Fetcher) fetchLetterHeads() ([]Entity, error) {
+func (f *Fetcher) fetchLetterHeads() ([]site.Entity, error) {
 	docs, err := f.Client.GetAll("Letter Head", nil, []string{"name"})
 	if err != nil {
 		return nil, err
 	}
 
-	var entities []Entity
+	var entities []site.Entity
 	for _, doc := range docs {
 		name := getString(doc, "name")
 		if name == "" {
@@ -668,19 +668,19 @@ func (f *Fetcher) fetchLetterHeads() ([]Entity, error) {
 
 		fullDoc, err := f.Client.GetDoc("Letter Head", name)
 		if err != nil {
-			f.skip(EntityLetterHead, name, err)
+			f.skip(site.EntityLetterHead, name, err)
 			continue
 		}
 
 		// Letter Heads don't have module, use Custom
 		module := "Custom"
 
-		entities = append(entities, Entity{
-			Type:     EntityLetterHead,
+		entities = append(entities, site.Entity{
+			Type:     site.EntityLetterHead,
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(EntityLetterHead, name, module),
+			FilePath: buildFilePath(site.EntityLetterHead, name, module),
 		})
 	}
 

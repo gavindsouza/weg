@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"strings"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // versionChange represents a single field change with old and new values
@@ -55,7 +55,9 @@ func deepCopyMap(m map[string]any) map[string]any {
 }
 
 // parseVersionData extracts meaningful change info from version data JSON
-func parseVersionData(data string, entityType EntityType) (action string, changes []versionChange, addedRows, removedRows int) {
+func parseVersionData(
+	data string, entityType site.EntityType,
+) (action string, changes []versionChange, addedRows, removedRows int) {
 	action = "update"
 
 	if data == "" {
@@ -104,7 +106,7 @@ func parseVersionData(data string, entityType EntityType) (action string, change
 }
 
 // describeChanges generates a human-readable description of changes
-func describeChanges(changes []versionChange, addedRows, removedRows int, entityType EntityType) string {
+func describeChanges(changes []versionChange, addedRows, removedRows int, entityType site.EntityType) string {
 	var descriptions []string
 
 	// Process field changes with smart descriptions
@@ -142,7 +144,7 @@ func describeChanges(changes []versionChange, addedRows, removedRows int, entity
 }
 
 // describeFieldChange generates a description for a single field change
-func describeFieldChange(c versionChange, entityType EntityType) string {
+func describeFieldChange(c versionChange, entityType site.EntityType) string {
 	field := c.field
 
 	// Handle enabled/disabled toggles
@@ -160,7 +162,7 @@ func describeFieldChange(c versionChange, entityType EntityType) string {
 	case "report_script":
 		return "update query"
 	case "javascript":
-		if entityType == EntityReport {
+		if entityType == site.EntityReport {
 			return "update client script"
 		}
 		return "update javascript"
@@ -188,21 +190,21 @@ func describeFieldChange(c versionChange, entityType EntityType) string {
 }
 
 // describeRowType returns a human-readable name for child table rows
-func describeRowType(entityType EntityType, count int) string {
+func describeRowType(entityType site.EntityType, count int) string {
 	plural := count != 1
 
 	switch entityType {
-	case EntityDocType:
+	case site.EntityDocType:
 		if plural {
 			return "fields"
 		}
 		return "field"
-	case EntityReport:
+	case site.EntityReport:
 		if plural {
 			return "columns"
 		}
 		return "column"
-	case EntityWorkflow:
+	case site.EntityWorkflow:
 		if plural {
 			return "states"
 		}
@@ -265,19 +267,19 @@ func buildSmartCommitParts(entry HistoryEntry, action string, changes []versionC
 	data := entry.EntityData
 
 	switch entry.EntityType {
-	case EntityServerScript:
+	case site.EntityServerScript:
 		return buildServerScriptCommit(entry, data, changes, addedRows, removedRows)
 
-	case EntityClientScript:
+	case site.EntityClientScript:
 		return buildClientScriptCommit(entry, data, changes)
 
-	case EntityReport:
+	case site.EntityReport:
 		return buildReportCommit(entry, changes, addedRows, removedRows)
 
-	case EntityDocType:
+	case site.EntityDocType:
 		return buildDocTypeCommit(entry, changes, addedRows, removedRows)
 
-	case EntityWorkflow:
+	case site.EntityWorkflow:
 		// Workflow scope is the target doctype
 		if data != nil {
 			if docType := getString(data, "document_type"); docType != "" {
@@ -294,7 +296,7 @@ func buildSmartCommitParts(entry HistoryEntry, action string, changes []versionC
 		}
 		return scope, description, "chore"
 
-	case EntityCustomField:
+	case site.EntityCustomField:
 		// Custom field scope is the target doctype
 		if data != nil {
 			if dt := getString(data, "dt"); dt != "" {
@@ -310,7 +312,7 @@ func buildSmartCommitParts(entry HistoryEntry, action string, changes []versionC
 		}
 		return scope, description, "chore"
 
-	case EntityPropertySetter:
+	case site.EntityPropertySetter:
 		// Property setter scope is the target doctype
 		if data != nil {
 			if docType := getString(data, "doc_type"); docType != "" {
@@ -328,7 +330,7 @@ func buildSmartCommitParts(entry HistoryEntry, action string, changes []versionC
 		scope = "property-setter"
 		return scope, fmt.Sprintf("update %s", entry.DocName), "chore"
 
-	case EntityNotification:
+	case site.EntityNotification:
 		// Notification scope is the target doctype
 		if data != nil {
 			if docType := getString(data, "document_type"); docType != "" {
@@ -618,7 +620,7 @@ func pluralize(word string, count int) string {
 }
 
 // formatAuthor formats an author email with full name for git commits
-func formatAuthor(email string, users map[string]UserInfo) string {
+func formatAuthor(email string, users map[string]site.UserInfo) string {
 	if email == "" {
 		return "Weg <noreply@weg.io>"
 	}
@@ -629,6 +631,6 @@ func formatAuthor(email string, users map[string]UserInfo) string {
 	}
 
 	// Fallback: derive name from email
-	name := DeriveNameFromEmail(email)
+	name := site.DeriveNameFromEmail(email)
 	return fmt.Sprintf("%s <%s>", name, email)
 }

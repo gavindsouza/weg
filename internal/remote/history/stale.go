@@ -16,7 +16,7 @@ import (
 	"strings"
 	"sync"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // probeWorkers bounds the GetDoc requests a plan has in flight.
@@ -35,7 +35,7 @@ type recordKey struct{ doctype, name string }
 
 // siteCheck asks the site for records by name, once each.
 type siteCheck struct {
-	client *Client
+	client *site.Client
 	mu     sync.Mutex
 	probes map[recordKey]RecordProbe
 }
@@ -47,7 +47,7 @@ func (c *siteCheck) ask(k recordKey) RecordProbe {
 		return RecordProbe{Doc: doc}
 	case err == nil:
 		return RecordProbe{Err: errors.New("the site answered without the record")}
-	case IsNotFound(err):
+	case site.IsNotFound(err):
 		return RecordProbe{Gone: true}
 	}
 	return RecordProbe{Err: err}
@@ -103,28 +103,28 @@ func (c *siteCheck) get(doctype, name string) RecordProbe {
 // belongs to, read with GetDoc. A record whose module cannot be read is an
 // error, never the fetch's catch-all module "_", which says nothing about
 // where the record belongs.
-func (c *siteCheck) placement(et EntityType, name string, doc map[string]any) (string, error) {
+func (c *siteCheck) placement(et site.EntityType, name string, doc map[string]any) (string, error) {
 	module, ref := "", ""
 	switch et {
-	case EntityDocType:
+	case site.EntityDocType:
 		module = getString(doc, "module")
-	case EntityServerScript:
+	case site.EntityServerScript:
 		if getString(doc, "script_type") == "DocType Event" {
 			ref = getString(doc, "reference_doctype")
 		} else {
 			module = getString(doc, "module")
 		}
-	case EntityClientScript:
+	case site.EntityClientScript:
 		ref = getString(doc, "dt")
-	case EntityReport:
+	case site.EntityReport:
 		ref = getString(doc, "ref_doctype")
-	case EntityPrintFormat:
+	case site.EntityPrintFormat:
 		ref = getString(doc, "doc_type")
-	case EntityWorkflow, EntityNotification:
+	case site.EntityWorkflow, site.EntityNotification:
 		ref = getString(doc, "document_type")
-	case EntityLetterHead:
+	case site.EntityLetterHead:
 		module = "Custom"
-	case EntityCustomField, EntityPropertySetter:
+	case site.EntityCustomField, site.EntityPropertySetter:
 		ref = name
 	default:
 		return "", fmt.Errorf("no export layout for %s", et)
@@ -166,7 +166,7 @@ type StaleEvidence struct {
 	Hold string
 	// Deletions are the site's Deleted Document rows inside the pull's
 	// window (FetchDeletions).
-	Deletions []VersionRecord
+	Deletions []site.VersionRecord
 }
 
 // StalePlan is what a pull does with the committed records the fetch does
@@ -175,7 +175,7 @@ type StalePlan struct {
 	// Removals are the files to remove, sorted by path.
 	Removals []Removal
 	// Deletions are the window's deletions the replay may apply.
-	Deletions []VersionRecord
+	Deletions []site.VersionRecord
 	// Kept says, per file or row, why something the fetch did not produce
 	// stays.
 	Kept []string
@@ -214,16 +214,16 @@ type StalePlan struct {
 // fetch does not export now is replayed only when GetDoc confirms the
 // record is gone, so a record restored or created again since, which the
 // fetch missed, is never removed.
-func (f *Fetcher) PlanStale(result *FetchResult, ev StaleEvidence) *StalePlan {
+func (f *Fetcher) PlanStale(result *site.FetchResult, ev StaleEvidence) *StalePlan {
 	plan := &StalePlan{}
 	check := &siteCheck{client: f.Client, probes: make(map[recordKey]RecordProbe)}
 	cfg := f.Config
 
 	// What the fetch exports now.
-	exportedAt := make(map[string]string)  // document unit -> path
-	byPath := make(map[string]bool)        // fetched paths
-	rowsNow := make(map[string]bool)       // fetched row units
-	aggregated := make(map[string]*Entity) // Custom Field / Property Setter file unit -> entity
+	exportedAt := make(map[string]string)       // document unit -> path
+	byPath := make(map[string]bool)             // fetched paths
+	rowsNow := make(map[string]bool)            // fetched row units
+	aggregated := make(map[string]*site.Entity) // Custom Field / Property Setter file unit -> entity
 	for i := range result.Entities {
 		e := &result.Entities[i]
 		byPath[e.FilePath] = true
@@ -246,12 +246,12 @@ func (f *Fetcher) PlanStale(result *FetchResult, ev StaleEvidence) *StalePlan {
 	// The committed records the fetch does not reproduce.
 	type docFile struct {
 		path string
-		et   EntityType
+		et   site.EntityType
 		name string
 	}
 	type rowsFile struct {
 		path    string
-		et      EntityType
+		et      site.EntityType
 		target  string
 		missing []map[string]any
 	}
@@ -321,7 +321,7 @@ func (f *Fetcher) PlanStale(result *FetchResult, ev StaleEvidence) *StalePlan {
 
 	// The window's deletions: the newest per record, and which the replay
 	// may apply.
-	inWindow := make(map[string]VersionRecord)
+	inWindow := make(map[string]site.VersionRecord)
 	for _, d := range ev.Deletions {
 		et, ok := DoctypeToEntityType[d.RefDoctype]
 		if !ok {
@@ -358,7 +358,7 @@ func (f *Fetcher) PlanStale(result *FetchResult, ev StaleEvidence) *StalePlan {
 		return fmt.Sprintf("deleted by %s at %s", d.Owner, d.Creation)
 	}
 
-	hold := func(et EntityType, p string) string {
+	hold := func(et site.EntityType, p string) string {
 		switch {
 		case ev.Hold != "":
 			return ev.Hold
@@ -504,7 +504,7 @@ func (p *StalePlan) remove(path, why string) {
 }
 
 // mergeRows adds rows to a fetched Custom Field / Property Setter file.
-func mergeRows(e *Entity, rowsKey string, rows []any) {
+func mergeRows(e *site.Entity, rowsKey string, rows []any) {
 	if len(rows) == 0 {
 		return
 	}
@@ -514,13 +514,13 @@ func mergeRows(e *Entity, rowsKey string, rows []any) {
 // exportable reports whether the fetch would export doc, a document of
 // type et the site has: false for a DocType that is no longer custom and a
 // Report or Print Format that is now standard.
-func exportable(et EntityType, doc map[string]any) bool {
+func exportable(et site.EntityType, doc map[string]any) bool {
 	switch et {
-	case EntityDocType:
+	case site.EntityDocType:
 		return truthy(doc["custom"])
-	case EntityReport:
+	case site.EntityReport:
 		return getString(doc, "is_standard") == "No"
-	case EntityPrintFormat:
+	case site.EntityPrintFormat:
 		return getString(doc, "standard") == "No"
 	}
 	return true
@@ -528,13 +528,13 @@ func exportable(et EntityType, doc map[string]any) bool {
 
 // exportableRow reports whether the fetch would export a Custom Field or
 // Property Setter row the site has: false for a system-generated field.
-func exportableRow(et EntityType, row map[string]any) bool {
-	return et != EntityCustomField || !truthy(row["is_system_generated"])
+func exportableRow(et site.EntityType, row map[string]any) bool {
+	return et != site.EntityCustomField || !truthy(row["is_system_generated"])
 }
 
 // rowTarget is the DocType a Custom Field or Property Setter row belongs to.
-func rowTarget(et EntityType, row map[string]any) string {
-	if et == EntityPropertySetter {
+func rowTarget(et site.EntityType, row map[string]any) string {
+	if et == site.EntityPropertySetter {
 		return getString(row, "doc_type")
 	}
 	return getString(row, "dt")

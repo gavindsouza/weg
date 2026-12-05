@@ -24,7 +24,7 @@ import (
 
 	"github.com/gavindsouza/weg/internal/fsutil"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // frappeFilterLayout keeps microseconds in Version filters: Version.creation
@@ -237,7 +237,7 @@ func buildVersionFilters(doctype string, window HistoryWindow) []any {
 
 // getVersionPage fetches one page of Version rows for a doctype, ordered oldest
 // first so the on-disk stream is sorted for the k-way merge.
-func (f *Fetcher) getVersionPage(doctype string, offset int, window HistoryWindow) ([]VersionRecord, error) {
+func (f *Fetcher) getVersionPage(doctype string, offset int, window HistoryWindow) ([]site.VersionRecord, error) {
 	filters, _ := json.Marshal(buildVersionFilters(doctype, window))
 	fields, _ := json.Marshal(versionFetchFields)
 
@@ -255,7 +255,7 @@ func (f *Fetcher) getVersionPage(doctype string, offset int, window HistoryWindo
 	}
 
 	var result struct {
-		Data []VersionRecord `json:"data"`
+		Data []site.VersionRecord `json:"data"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, fmt.Errorf("parse versions: %w", err)
