@@ -205,6 +205,12 @@ linters:
         linters:
           - forbidigo
         text: standard streams|only main and iostreams exit
+      # testscript commands are process entry points: the test binary runs
+      # as weg and each fake tool, and each must set its exit status.
+      - path: ^acceptance/.*_test\.go$
+        linters:
+          - forbidigo
+        text: only main and iostreams exit
       # These packages own writes to the file system.
       - path: ^internal/(fsutil|files/.+|remote/export|remote/gitx)/
         linters:

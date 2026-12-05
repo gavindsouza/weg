@@ -1,0 +1,10 @@
+# Scripts that state the intended contract where legacy code does not meet
+# it yet. Each must fail until the phase named beside it lands; a listed
+# script that passes fails the suite, and so does an entry with no script.
+#
+# Format: <script> <phase> <reason...>
+
+remote_streams      4   clone and pull print progress and summaries on stdout through output.*; progress events move them to stderr
+remote_status_json  8   remote status has no --json flag; the status shape is defined with push and sync
+usage               13  cobra's unknown-command error maps to exit 1; the new root maps usage errors to exit 2
+version_json        13  version has no --json flag, and the legacy auto format turns plain version into JSON off a terminal

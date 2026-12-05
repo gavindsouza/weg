@@ -1,0 +1,4 @@
+# version names the build on stdout and says nothing on stderr.
+exec weg version
+stdout 'dev'
+! stderr .

@@ -1,0 +1,8 @@
+# Contract: off a terminal the format never changes, so plain version stays
+# text; --json gives one JSON object with a version key.
+exec weg version
+stdout '^weg version dev$'
+
+exec weg version --json
+stdout-json version
+! stderr .
