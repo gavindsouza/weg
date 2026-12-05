@@ -68,9 +68,9 @@ func displayChanges(diff *state.Diff) {
 	}
 
 	if len(diff.SitesToRemove) > 0 {
-		output.Print("Sites to remove:")
+		output.Print("Sites no longer in the configuration (kept; sync never drops a site's database):")
 		for _, site := range diff.SitesToRemove {
-			output.Printf("  - %s", site)
+			output.Printf("  ! %s: add it back to [[sites]] to keep managing it, or delete it with 'weg site drop %s'", site, site)
 		}
 	}
 
