@@ -13,7 +13,9 @@ coverage.out
 coverage.html
 
 # IDE/Editor
-.claude/
+/.claude/*
+!/.claude/settings.json
+!/.claude/hooks/
 .specify/
 .idea/
 .vscode/

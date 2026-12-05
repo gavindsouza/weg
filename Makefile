@@ -34,7 +34,7 @@ vet:
 lint:
 	golangci-lint run ./...
 	bash scripts/check-output-usage.sh
-	shellcheck scripts/*.sh
+	shellcheck scripts/*.sh .claude/hooks/*.sh
 
 # --min-severity low skips informational advisories such as release.yml's
 # superfluous-actions note.
