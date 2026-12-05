@@ -31,6 +31,9 @@ components:
   main:
     in: .
 
+  errs:
+    in: internal/errs
+
   # go-arch-lint maps whole packages. A legacy.txt directory entry becomes
   # the directory and its subtree. A legacy file inside a package that also
   # holds strict code is not listed: golangci-lint and deadcode exempt it,

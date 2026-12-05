@@ -1,0 +1,115 @@
+// Package errs defines the error type, stable error codes and exit codes
+// that every command shares.
+//
+// An *Error carries a machine-readable code, a message for people, an
+// optional hint and the process exit code. ExitCode and ToPayload turn any
+// error into the documented exit status and JSON error shape.
+package errs
+
+import (
+	"context"
+	"errors"
+)
+
+// Exit codes.
+const (
+	ExitOK          = 0
+	ExitFailure     = 1
+	ExitUsage       = 2
+	ExitRefused     = 3
+	ExitInterrupted = 130
+)
+
+// Stable error codes, safe for scripts to match on.
+const (
+	CodeUsage              = "usage"
+	CodeFailure            = "failure"
+	CodeInterrupted        = "interrupted"
+	CodeNoProject          = "no_project"
+	CodeNeedsPull          = "needs_pull"
+	CodeNeedsConfirmation  = "needs_confirmation"
+	CodeUnsupportedVersion = "unsupported_version"
+)
+
+// Error is a failure with a stable code and an exit status.
+type Error struct {
+	Code      string
+	Message   string
+	Hint      string
+	Exit      int
+	Retryable bool
+	Err       error
+}
+
+// Error returns the message, followed by the cause when there is one.
+func (e *Error) Error() string {
+	if e.Err == nil {
+		return e.Message
+	}
+	return e.Message + ": " + e.Err.Error()
+}
+
+// Unwrap returns the cause.
+func (e *Error) Unwrap() error { return e.Err }
+
+// WithHint returns a copy of e that carries a hint for the user.
+func (e *Error) WithHint(hint string) *Error {
+	c := *e
+	c.Hint = hint
+	return &c
+}
+
+// Usage reports a misuse of the command line. It exits with ExitUsage.
+func Usage(code, msg string) *Error {
+	return &Error{Code: code, Message: msg, Exit: ExitUsage}
+}
+
+// Refused reports an action that was declined until the user opts in. It
+// exits with ExitRefused.
+func Refused(code, msg string) *Error {
+	return &Error{Code: code, Message: msg, Exit: ExitRefused}
+}
+
+// Failure reports an operation that failed, with its cause. It exits with
+// ExitFailure.
+func Failure(code, msg string, err error) *Error {
+	return &Error{Code: code, Message: msg, Exit: ExitFailure, Err: err}
+}
+
+// ExitCode maps an error to the process exit status.
+func ExitCode(err error) int {
+	if err == nil {
+		return ExitOK
+	}
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Exit
+	}
+	if errors.Is(err, context.Canceled) {
+		return ExitInterrupted
+	}
+	return ExitFailure
+}
+
+// Payload is the JSON shape of an error on standard output.
+type Payload struct {
+	Error     string `json:"error"`
+	Code      string `json:"code"`
+	Retryable bool   `json:"retryable"`
+}
+
+// ToPayload builds the JSON error payload for err. An error that is not an
+// *Error gets the code failure, or interrupted when the context was canceled.
+func ToPayload(err error) Payload {
+	if err == nil {
+		return Payload{}
+	}
+	var e *Error
+	if errors.As(err, &e) {
+		return Payload{Error: err.Error(), Code: e.Code, Retryable: e.Retryable}
+	}
+	if errors.Is(err, context.Canceled) {
+		return Payload{Error: err.Error(), Code: CodeInterrupted}
+	}
+	return Payload{Error: err.Error(), Code: CodeFailure}
+}
