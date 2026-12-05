@@ -1,0 +1,29 @@
+# start hands the services to process-compose in the background and exits 0
+# once it has them.
+cd bench
+exits 0 weg start
+exists process-compose.yaml
+grep '^process-compose up -f .*/bench/process-compose\.yaml -D' $CALLS/process-compose.log
+! exists $CALLS/devbox.log
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

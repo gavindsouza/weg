@@ -1,0 +1,21 @@
+# new lays out an app without reaching a network, and refuses a Frappe
+# version it does not support with a usage error before writing anything.
+exits 0 weg new myapp --version 16 --skip-init
+exists myapp/myapp/__init__.py
+exists myapp/myapp/hooks.py
+exists myapp/myapp/myapp/__init__.py
+exists myapp/pyproject.toml
+grep 'app_name = "myapp"' myapp/myapp/hooks.py
+grep 'frappe = \["16"\]' myapp/pyproject.toml
+! exists myapp/.weg
+! grep 'clone' $CALLS/git.log
+site-requests
+! stdout .
+
+exits 2 weg new other --version 14
+stderr '14'
+! exists other
+
+# The git shim appends to this log; it starts empty so the grep above can
+# tell "never cloned" from "never ran git".
+-- calls/git.log --

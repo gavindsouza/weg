@@ -1,0 +1,18 @@
+# init adopts a traditional bench: it writes weg.toml naming the bench's
+# apps and sites, and records them as the starting state.
+cd bench
+exits 0 weg init
+exists weg.toml
+grep '^\[apps\.frappe\]$' weg.toml
+grep '^name = "site1\.localhost"$' weg.toml
+grep '^default = true$' weg.toml
+exists .weg/state.json
+grep 'site1\.localhost' .weg/state.json
+! exists $CALLS/devbox.log
+! exists $CALLS/uv.log
+
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

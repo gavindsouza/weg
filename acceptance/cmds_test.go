@@ -197,8 +197,12 @@ func cmdSiteGet(ts *testscript.TestScript, neg bool, args []string) {
 //	site-requests
 func cmdSiteRequests(ts *testscript.TestScript, neg bool, args []string) {
 	usage(ts, neg, args, 0, "site-requests")
+	// Taken before the loop: testscript replaces stdout only when a
+	// command asks for the writer, so a site with no requests must still
+	// leave stdout empty rather than the previous command's output.
+	w := ts.Stdout()
 	for _, r := range site(ts).requests() {
-		_, _ = fmt.Fprintln(ts.Stdout(), r)
+		_, _ = fmt.Fprintln(w, r)
 	}
 }
 

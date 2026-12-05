@@ -417,10 +417,15 @@ func (r *recorder) String() string {
 }
 
 // ownerCommands are the commands the owner uses; each needs a script whose
-// name starts with its slug. The local environment and shell access slugs
-// (new, init, sync, start, stop, doc, api, db_query, py, exec, bench) join
-// this list with their scripts.
-var ownerCommands = []string{"remote_clone", "remote_pull", "remote_push"}
+// name starts with its slug.
+var ownerCommands = []string{
+	// Local environment.
+	"new", "init", "sync", "start", "stop",
+	// Remote sites.
+	"remote_clone", "remote_pull", "remote_push",
+	// Shell access.
+	"doc", "api", "db_query", "py", "exec", "bench",
+}
 
 func TestOwnerCommandsCovered(t *testing.T) {
 	t.Parallel()

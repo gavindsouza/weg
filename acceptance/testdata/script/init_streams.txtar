@@ -1,0 +1,13 @@
+# Contract: init produces no data, so its progress and next steps go to
+# stderr and stdout stays empty.
+cd bench
+exits 0 weg init
+exists weg.toml
+! stdout .
+stderr 'weg\.toml'
+
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

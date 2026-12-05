@@ -1,0 +1,37 @@
+# db query runs the SQL in the bench's Python and prints the rows as JSON
+# on stdout, with nothing on stderr.
+chmod 755 bench/env/bin/python
+cd bench
+exits 0 weg db query 'SELECT name FROM tabUser' --site site1.localhost
+stdout '^\[$'
+stdout '"name": "Administrator"'
+stdout '"name": "Guest"'
+! stderr .
+grep 'frappe\.connect\(site="site1\.localhost"\)' $CALLS/python.log
+grep 'SELECT name FROM tabUser' $CALLS/python.log
+
+-- bench/env/bin/python --
+#!/bin/sh
+printf '%s\n' "$*" >>"$CALLS/python.log"
+printf '%s\n' '[{"name": "Administrator"}, {"name": "Guest"}]'
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

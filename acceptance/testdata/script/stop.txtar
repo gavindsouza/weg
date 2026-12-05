@@ -1,0 +1,28 @@
+# stop asks process-compose to bring the services down. The bench has no
+# record of a run, so nothing is signalled.
+cd bench
+exits 0 weg stop
+grep '^process-compose down -f .*/bench/process-compose\.yaml' $CALLS/process-compose.log
+! exists $CALLS/devbox.log
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

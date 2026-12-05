@@ -1,0 +1,33 @@
+# Contract: call is the top-level command for a whitelisted method, taking
+# key=value arguments; --json gives the result as JSON on stdout.
+env FAKE_DEVBOX_STDOUT=$WORK/todo.json
+cd bench
+exits 0 weg call frappe.client.get doctype=ToDo name=x --json --site site1.localhost
+stdout-json name status
+! stderr .
+
+-- todo.json --
+{"success": true, "data": {"doctype": "ToDo", "name": "x", "status": "Open"}}
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --
+-- bench/devbox.json --
+{"packages": []}
