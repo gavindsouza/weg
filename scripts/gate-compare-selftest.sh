@@ -87,6 +87,47 @@ bridge_component() {
 }
 case_bridge_strict() { bridge_component internal/zz; }
 case_bridge_legacy_pkg() { bridge_component internal/apps/zz; }
+# The dep_gained cases add components that exist only in head and make an
+# existing component depend on them.
+case_dep_gained_existing() { yq -i '.deps.site.mayDependOn += ["gitx"]' .go-arch-lint.yml; }
+case_dep_gained_new_subset() {
+	cat >>.go-arch-lint.yml <<-'EOF'
+		  zz:
+		    mayDependOn:
+		      - errs
+		      - fsutil
+	EOF
+	yq -i '.components.zz.in = "internal/zz" | .deps.site.mayDependOn += ["zz"]' .go-arch-lint.yml
+}
+case_dep_gained_new_wider() {
+	cat >>.go-arch-lint.yml <<-'EOF'
+		  zz:
+		    mayDependOn:
+		      - errs
+		      - run
+	EOF
+	yq -i '.components.zz.in = "internal/zz" | .deps.fsutil.mayDependOn += ["zz"]' .go-arch-lint.yml
+}
+case_dep_gained_new_chain() {
+	cat >>.go-arch-lint.yml <<-'EOF'
+		  yy:
+		    mayDependOn:
+		      - errs
+		  zz:
+		    mayDependOn:
+		      - errs
+		      - yy
+	EOF
+	yq -i '.components.yy.in = "internal/yy" | .components.zz.in = "internal/zz" |
+		.deps.site.mayDependOn += ["zz"]' .go-arch-lint.yml
+}
+case_dep_gained_new_anyproject() {
+	cat >>.go-arch-lint.yml <<-'EOF'
+		  zz:
+		    anyProjectDeps: true
+	EOF
+	yq -i '.components.zz.in = "internal/zz" | .deps.site.mayDependOn += ["zz"]' .go-arch-lint.yml
+}
 
 cases=(
 	"funlen_unlisted|1|linters\.enable no longer lists funlen"
@@ -109,9 +150,14 @@ cases=(
 	"component_added|0|no gate loosened"
 	"bridge_strict|1|component zz may not depend on legacy: internal/zz is not on the legacy list"
 	"bridge_legacy_pkg|0|no gate loosened"
+	"dep_gained_existing|1|component site mayDependOn gained gitx$"
+	"dep_gained_new_subset|0|no gate loosened"
+	"dep_gained_new_wider|1|component fsutil mayDependOn gained zz \\(zz reaches run, which fsutil may not\\)"
+	"dep_gained_new_chain|0|no gate loosened"
+	"dep_gained_new_anyproject|1|component site mayDependOn gained zz \\(zz reaches anyProjectDeps, which site may not\\)"
 )
 
-printf '%-18s %-6s %-6s %s\n' case want got result
+printf '%-26s %-6s %-6s %s\n' case want got result
 failed=0
 for entry in "${cases[@]}"; do
 	IFS='|' read -r name want pattern <<<"$entry"
@@ -125,7 +171,7 @@ for entry in "${cases[@]}"; do
 		result=WRONG
 		failed=1
 	fi
-	printf '%-18s %-6s %-6s %s\n' "$name" "$want" "$got" "$result"
+	printf '%-26s %-6s %-6s %s\n' "$name" "$want" "$got" "$result"
 	if [[ "$result" != ok || -n "${GATE_SELFTEST_VERBOSE:-}" ]]; then
 		printf '  expected output matching: %s\n' "$pattern"
 		while IFS= read -r line; do
