@@ -31,33 +31,40 @@ func TestReconstructHistoryPullInSubdirectory(t *testing.T) {
 	cfPath := "accounts/custom_field/subscription.json"
 	gonePath := "projects/server_script/gone.json"
 	base := []remote.Entity{
-		{Type: remote.EntityCustomField, Name: "Subscription", Module: "Accounts", FilePath: cfPath,
-			Data: map[string]any{"doctype": "Subscription", "custom_fields": []any{rowX, rowY}}},
+		{
+			Type: remote.EntityCustomField, Name: "Subscription", Module: "Accounts", FilePath: cfPath,
+			Data: map[string]any{"doctype": "Subscription", "custom_fields": []any{rowX, rowY}},
+		},
 		{Type: remote.EntityServerScript, Name: "Gone", Module: "Projects", FilePath: gonePath, Data: gone},
 	}
 	repo := newHistoryRepoIn(t, site, lastSync, base, "catalog")
 
 	// The rest of the repository: one committed file with an unstaged edit,
 	// one staged new file.
-	os.WriteFile(filepath.Join(repo.root, "README.md"), []byte("app\n"), 0o644)
+	writeFile(t, filepath.Join(repo.root, "README.md"), []byte("app\n"))
 	gitRun(t, repo.root, "add", "README.md")
 	gitRun(t, repo.root, "commit", "-q", "-m", "docs: readme")
 	baseSHA := gitRun(t, repo.root, "rev-parse", "HEAD")
-	os.WriteFile(filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(baseSHA), 0o644)
-	os.WriteFile(filepath.Join(repo.root, "README.md"), []byte("app, edited\n"), 0o644)
-	os.WriteFile(filepath.Join(repo.root, "notes.txt"), []byte("mine\n"), 0o644)
+	writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(baseSHA))
+	writeFile(t, filepath.Join(repo.root, "README.md"), []byte("app, edited\n"))
+	writeFile(t, filepath.Join(repo.root, "notes.txt"), []byte("mine\n"))
 	gitRun(t, repo.root, "add", "notes.txt")
 
 	cfNow := map[string]any{"doctype": "Subscription", "custom_fields": []map[string]any{
-		copyDoc(rowX, "hidden", 1), rowY}}
+		copyDoc(rowX, "hidden", 1), rowY,
+	}}
 	current := []remote.Entity{
 		{Type: remote.EntityCustomField, Name: "Subscription", Module: "Accounts", FilePath: cfPath, Data: cfNow},
 	}
 	site.versions = []remote.VersionRecord{
-		{Name: "v1", RefDoctype: "Custom Field", Docname: "Subscription-x", Owner: "carol@example.com",
-			Creation: "2026-10-20 10:00:00.000000", Data: `{"changed":[["hidden",0,1]]}`},
-		{Name: "v2", RefDoctype: "Server Script", Docname: "Gone", Owner: "alice@example.com",
-			Creation: "2026-10-20 11:00:00.000000", Data: `{"changed":[["script","a = 1","a = 2"]]}`},
+		{
+			Name: "v1", RefDoctype: "Custom Field", Docname: "Subscription-x", Owner: "carol@example.com",
+			Creation: "2026-10-20 10:00:00.000000", Data: `{"changed":[["hidden",0,1]]}`,
+		},
+		{
+			Name: "v2", RefDoctype: "Server Script", Docname: "Gone", Owner: "alice@example.com",
+			Creation: "2026-10-20 11:00:00.000000", Data: `{"changed":[["script","a = 1","a = 2"]]}`,
+		},
 	}
 
 	if err := repo.pull(until, current); err != nil {
@@ -121,21 +128,28 @@ func TestReconstructHistoryPullRefusesEscapingPath(t *testing.T) {
 		[]remote.Entity{{Type: remote.EntityServerScript, Name: "Calc", Module: "Projects", Data: calc, FilePath: calcPath}},
 		"catalog")
 	victim := filepath.Join(repo.root, "victim.json")
-	os.WriteFile(victim, []byte("keep\n"), 0o644)
+	writeFile(t, victim, []byte("keep\n"))
 	gitRun(t, repo.root, "add", "victim.json")
 	gitRun(t, repo.root, "commit", "-q", "-m", "victim")
 	baseSHA := gitRun(t, repo.root, "rev-parse", "HEAD")
 
 	evil := map[string]any{"doctype": "Server Script", "name": "../victim", "script": "pwned"}
 	now := []remote.Entity{
-		{Type: remote.EntityServerScript, Name: "Calc", Module: "Projects", Data: copyDoc(calc, "script", "x = 2"), FilePath: calcPath},
+		{
+			Type: remote.EntityServerScript, Name: "Calc", Module: "Projects", Data: copyDoc(calc, "script", "x = 2"),
+			FilePath: calcPath,
+		},
 		{Type: remote.EntityServerScript, Name: "../victim", Module: "Projects", Data: evil, FilePath: "../victim.json"},
 	}
 	site.versions = []remote.VersionRecord{
-		{Name: "v1", RefDoctype: "Server Script", Docname: "Calc", Owner: "a@example.com",
-			Creation: "2026-10-20 09:00:00.000000", Data: `{"changed":[["script","x = 1","x = 2"]]}`},
-		{Name: "v2", RefDoctype: "Server Script", Docname: "../victim", Owner: "a@example.com",
-			Creation: "2026-10-20 10:00:00.000000", Data: `{"changed":[["script","x","pwned"]]}`},
+		{
+			Name: "v1", RefDoctype: "Server Script", Docname: "Calc", Owner: "a@example.com",
+			Creation: "2026-10-20 09:00:00.000000", Data: `{"changed":[["script","x = 1","x = 2"]]}`,
+		},
+		{
+			Name: "v2", RefDoctype: "Server Script", Docname: "../victim", Owner: "a@example.com",
+			Creation: "2026-10-20 10:00:00.000000", Data: `{"changed":[["script","x","pwned"]]}`,
+		},
 	}
 
 	err := repo.pull(time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC), now)
@@ -159,8 +173,8 @@ func TestReadCommittedFilesInSubdirectory(t *testing.T) {
 	root := t.TempDir()
 	gitRun(t, root, "init", "-q")
 	write := func(p, s string) {
-		os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o755)
-		os.WriteFile(filepath.Join(root, p), []byte(s), 0o644)
+		mkdirAll(t, filepath.Dir(filepath.Join(root, p)))
+		writeFile(t, filepath.Join(root, p), []byte(s))
 	}
 	write("catalog/projects/server_script/a.json", "{}")
 	write("catalog/.weg/cache.json", "{}")
@@ -200,8 +214,8 @@ func TestRestoreExportRemovesReplayedFiles(t *testing.T) {
 			root := t.TempDir()
 			dir := filepath.Join(root, sub)
 			write := func(p, s string) {
-				os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755)
-				os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644)
+				mkdirAll(t, filepath.Dir(filepath.Join(dir, p)))
+				writeFile(t, filepath.Join(dir, p), []byte(s))
 			}
 			gitRun(t, root, "init", "-q")
 			write("m/server_script/old.json", "{}\n")

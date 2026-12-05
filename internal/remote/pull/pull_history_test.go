@@ -6,6 +6,7 @@ package pull
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -65,86 +66,103 @@ func newFakeHistorySite(t *testing.T) *fakeHistorySite {
 
 func (s *fakeHistorySite) handle(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	reply := func(v any) { json.NewEncoder(w).Encode(v) }
 	q := r.URL.Query()
 
 	switch r.URL.Path {
 	case "/api/method/frappe.client.get_single_value":
-		if s.timeZoneStatus != 0 {
-			w.WriteHeader(s.timeZoneStatus)
-			reply(map[string]any{"exc_type": "PermissionError"})
+		if s.failWith(w, s.timeZoneStatus) {
 			return
 		}
-		reply(map[string]any{"message": s.timeZone})
+		s.reply(w, map[string]any{"message": s.timeZone})
 
 	case "/api/method/frappe.client.get_time_zone":
-		reply(map[string]any{"message": map[string]any{"time_zone": s.userTimeZone}})
+		s.reply(w, map[string]any{"message": map[string]any{"time_zone": s.userTimeZone}})
 
 	case "/api/resource/Version":
-		s.versionCalls.Add(1)
-		if s.failVersion {
-			w.WriteHeader(http.StatusInternalServerError)
-			reply(map[string]any{"exc": "boom"})
-			return
-		}
-		var filters [][]any
-		if err := json.Unmarshal([]byte(q.Get("filters")), &filters); err != nil {
-			s.t.Errorf("Version filters are not a filter list: %v", err)
-		}
-		var rows []remote.VersionRecord
-		for _, v := range s.versions {
-			if matchesFilters(v, filters) {
-				rows = append(rows, v)
-			}
-		}
-		sort.SliceStable(rows, func(i, j int) bool {
-			if rows[i].Creation != rows[j].Creation {
-				return rows[i].Creation < rows[j].Creation
-			}
-			return rows[i].Name < rows[j].Name
-		})
-		start, _ := strconv.Atoi(q.Get("limit_start"))
-		size, _ := strconv.Atoi(q.Get("limit_page_length"))
-		if start > len(rows) {
-			start = len(rows)
-		}
-		end := min(start+size, len(rows))
-		reply(map[string]any{"data": rows[start:end]})
+		s.serveVersions(w, q)
 
 	case "/api/resource/User":
 		var data []map[string]any
 		for email, name := range s.users {
 			data = append(data, map[string]any{"name": email, "email": email, "full_name": name})
 		}
-		reply(map[string]any{"data": data})
+		s.reply(w, map[string]any{"data": data})
 
 	case "/api/resource/Deleted Document":
-		if s.deletedStatus != 0 {
-			w.WriteHeader(s.deletedStatus)
-			reply(map[string]any{"exc_type": "PermissionError"})
+		if s.failWith(w, s.deletedStatus) {
 			return
 		}
-		reply(map[string]any{"data": s.deletedRows(q)})
+		s.reply(w, map[string]any{"data": s.deletedRows(q)})
 
 	default:
-		rest, ok := strings.CutPrefix(r.URL.Path, "/api/resource/")
-		if doctype, name, isDoc := strings.Cut(rest, "/"); ok && isDoc && r.Method == http.MethodGet {
-			if status := s.docStatus[doctype+"/"+name]; status != 0 {
-				w.WriteHeader(status)
-				reply(map[string]any{"exc_type": "PermissionError"})
-				return
-			}
-			if doc, found := s.docs[doctype+"/"+name]; found {
-				reply(map[string]any{"data": doc})
-				return
-			}
-			w.WriteHeader(http.StatusNotFound)
-			reply(map[string]any{"exc_type": "DoesNotExistError"})
+		s.serveDocument(w, r)
+	}
+}
+
+func (s *fakeHistorySite) reply(w http.ResponseWriter, v any) {
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		s.t.Errorf("fake site reply: %v", err)
+	}
+}
+
+// failWith answers a permission error with status when one is set.
+func (s *fakeHistorySite) failWith(w http.ResponseWriter, status int) bool {
+	if status == 0 {
+		return false
+	}
+	w.WriteHeader(status)
+	s.reply(w, map[string]any{"exc_type": "PermissionError"})
+	return true
+}
+
+func (s *fakeHistorySite) serveVersions(w http.ResponseWriter, q url.Values) {
+	s.versionCalls.Add(1)
+	if s.failVersion {
+		w.WriteHeader(http.StatusInternalServerError)
+		s.reply(w, map[string]any{"exc": "boom"})
+		return
+	}
+	var filters [][]any
+	if err := json.Unmarshal([]byte(q.Get("filters")), &filters); err != nil {
+		s.t.Errorf("Version filters are not a filter list: %v", err)
+	}
+	var rows []remote.VersionRecord
+	for _, v := range s.versions {
+		if matchesFilters(v, filters) {
+			rows = append(rows, v)
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].Creation != rows[j].Creation {
+			return rows[i].Creation < rows[j].Creation
+		}
+		return rows[i].Name < rows[j].Name
+	})
+	start, _ := strconv.Atoi(q.Get("limit_start"))
+	size, _ := strconv.Atoi(q.Get("limit_page_length"))
+	if start > len(rows) {
+		start = len(rows)
+	}
+	end := min(start+size, len(rows))
+	s.reply(w, map[string]any{"data": rows[start:end]})
+}
+
+func (s *fakeHistorySite) serveDocument(w http.ResponseWriter, r *http.Request) {
+	rest, ok := strings.CutPrefix(r.URL.Path, "/api/resource/")
+	if doctype, name, isDoc := strings.Cut(rest, "/"); ok && isDoc && r.Method == http.MethodGet {
+		if s.failWith(w, s.docStatus[doctype+"/"+name]) {
 			return
 		}
-		s.t.Errorf("unexpected request %s %s", r.Method, r.URL)
+		if doc, found := s.docs[doctype+"/"+name]; found {
+			s.reply(w, map[string]any{"data": doc})
+			return
+		}
 		w.WriteHeader(http.StatusNotFound)
+		s.reply(w, map[string]any{"exc_type": "DoesNotExistError"})
+		return
 	}
+	s.t.Errorf("unexpected request %s %s", r.Method, r.URL)
+	w.WriteHeader(http.StatusNotFound)
 }
 
 // deletedRows answers a Deleted Document list request: a filter list (the
@@ -167,26 +185,7 @@ func (s *fakeHistorySite) deletedRows(q url.Values) []map[string]string {
 	}
 	var rows []map[string]string
 	for _, d := range s.deleted {
-		ok := true
-		for _, f := range list {
-			field, op := f[1].(string), f[2].(string)
-			got := d[field]
-			switch op {
-			case "in":
-				in := false
-				for _, v := range f[3].([]any) {
-					in = in || v == got
-				}
-				ok = ok && in
-			case ">":
-				ok = ok && got > f[3].(string)
-			case "<=":
-				ok = ok && got <= f[3].(string)
-			default:
-				s.t.Errorf("unexpected Deleted Document filter %v", f)
-			}
-		}
-		if ok {
+		if s.matchesDeletedFilters(d, list) {
 			rows = append(rows, d)
 		}
 	}
@@ -204,11 +203,54 @@ func (s *fakeHistorySite) deletedRows(q url.Values) []map[string]string {
 	return rows[start:min(start+size, len(rows))]
 }
 
+// mustString and mustList read a filter value; a fixture with the wrong shape
+// is a bug in the test, so they panic.
+func mustString(v any) string {
+	s, ok := v.(string)
+	if !ok {
+		panic(fmt.Sprintf("filter value %v is not a string", v))
+	}
+	return s
+}
+
+func mustList(v any) []any {
+	l, ok := v.([]any)
+	if !ok {
+		panic(fmt.Sprintf("filter value %v is not a list", v))
+	}
+	return l
+}
+
+// matchesDeletedFilters applies the replay's Deleted Document filter list to
+// one row.
+func (s *fakeHistorySite) matchesDeletedFilters(d map[string]string, list [][]any) bool {
+	ok := true
+	for _, f := range list {
+		field, op := mustString(f[1]), mustString(f[2])
+		got := d[field]
+		switch op {
+		case "in":
+			in := false
+			for _, v := range mustList(f[3]) {
+				in = in || v == got
+			}
+			ok = ok && in
+		case ">":
+			ok = ok && got > mustString(f[3])
+		case "<=":
+			ok = ok && got <= mustString(f[3])
+		default:
+			s.t.Errorf("unexpected Deleted Document filter %v", f)
+		}
+	}
+	return ok
+}
+
 // matchesFilters applies [doctype, field, op, value] filters the way the
 // site would; creation values compare as fixed-width datetime strings.
 func matchesFilters(v remote.VersionRecord, filters [][]any) bool {
 	for _, f := range filters {
-		field, op, value := f[1].(string), f[2].(string), f[3].(string)
+		field, op, value := mustString(f[1]), mustString(f[2]), mustString(f[3])
 		got := map[string]string{"ref_doctype": v.RefDoctype, "creation": v.Creation}[field]
 		ok := map[string]bool{"=": got == value, ">": got > value, "<=": got <= value}[op]
 		if !ok {
@@ -235,13 +277,13 @@ func newHistoryRepo(t *testing.T, site *fakeHistorySite, lastSync time.Time, bas
 
 // newHistoryRepoIn is newHistoryRepo with the export in the subdirectory sub
 // of the repository, the layout `weg -C sub` works on.
-func newHistoryRepoIn(t *testing.T, site *fakeHistorySite, lastSync time.Time, base []remote.Entity, sub string) *historyRepo {
+func newHistoryRepoIn(t *testing.T, site *fakeHistorySite, lastSync time.Time, base []remote.Entity,
+	sub string,
+) *historyRepo {
 	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, sub)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mkdirAll(t, dir)
 	gitRun(t, root, "init", "-q", "-b", "main")
 	gitRun(t, root, "config", "user.name", "weg-sync[bot]")
 	gitRun(t, root, "config", "user.email", "bot@example.com")
@@ -292,7 +334,13 @@ func (r *historyRepo) pullContext(ctx context.Context, until time.Time, result *
 		recordSync: func() (func(), error) {
 			prev := cfg.Sync.LastSync
 			cfg.Sync.LastSync = until
-			return func() { cfg.Sync.LastSync = prev; cfg.Save(r.dir) }, cfg.Save(r.dir)
+			restore := func() {
+				cfg.Sync.LastSync = prev
+				if err := cfg.Save(r.dir); err != nil {
+					r.t.Errorf("restore last_sync: %v", err)
+				}
+			}
+			return restore, cfg.Save(r.dir)
 		},
 	})
 }
@@ -307,7 +355,8 @@ func (r *historyRepo) log(since string) []loggedCommit {
 	var out []loggedCommit
 	for _, sha := range strings.Fields(gitRun(r.t, r.dir, "rev-list", "--reverse", since+"..HEAD")) {
 		meta := strings.Split(gitRun(r.t, r.dir, "log", "-1", "--format=%an%x00%aI%x00%cI%x00%s", sha), "\x00")
-		files := strings.Fields(gitRun(r.t, r.dir, "diff-tree", "-r", "--relative", "--no-commit-id", "--name-only", sha+"^", sha))
+		files := strings.Fields(gitRun(r.t, r.dir, "diff-tree", "-r", "--relative", "--no-commit-id", "--name-only", sha+"^",
+			sha))
 		out = append(out, loggedCommit{sha, meta[0], meta[1], meta[2], meta[3], files})
 	}
 	return out
@@ -328,11 +377,16 @@ func marshalExport(t *testing.T, data map[string]any) string {
 }
 
 func copyDoc(m map[string]any, kv ...any) map[string]any {
-	b, _ := json.Marshal(m)
+	b, err := json.Marshal(m)
+	if err != nil {
+		panic(err)
+	}
 	var out map[string]any
-	json.Unmarshal(b, &out)
-	for i := 0; i < len(kv); i += 2 {
-		out[kv[i].(string)] = kv[i+1]
+	if err := json.Unmarshal(b, &out); err != nil {
+		panic(err)
+	}
+	for i := 0; i+1 < len(kv); i += 2 {
+		out[mustString(kv[i])] = kv[i+1]
 	}
 	return out
 }
@@ -343,76 +397,148 @@ func copyDoc(m map[string]any, kv ...any) map[string]any {
 // to its creator, skips what the previous pull covered, leaves the reconcile
 // commit with nothing but last_sync, and a second pull replays nothing again.
 func TestReconstructHistoryPull(t *testing.T) {
-	site := newFakeHistorySite(t)
-	site.users = map[string]string{"alice@example.com": "Alice", "bob@example.com": "Bob", "carol@example.com": "Carol"}
-	lastSync := time.Date(2026, 10, 20, 5, 30, 35, 288949976, time.UTC) // 07:30:35 Berlin
-	until := time.Date(2026, 10, 21, 5, 17, 30, 0, time.UTC)
+	fx := newReconstructFixture(t)
+	repo, until := fx.repo, fx.until
 
-	script := map[string]any{"doctype": "Server Script", "name": "Calc", "module": "Projects",
-		"script_type": "API", "api_method": "calc", "disabled": 0, "script": "x = 1\ny = 2\n",
-		"modified": "2026-10-01 10:00:00.000000", "owner": "admin@example.com", "creation": "2026-01-01 09:00:00.000000"}
-	rowX := map[string]any{"name": "Subscription-x", "dt": "Subscription", "fieldname": "x", "hidden": 0}
-	rowY := map[string]any{"name": "Subscription-y", "dt": "Subscription", "fieldname": "y", "hidden": 0}
-	ps := map[string]any{"name": "Project-status-hidden", "doc_type": "Project", "field_name": "status", "property": "hidden", "value": "0"}
-	cs := map[string]any{"doctype": "Client Script", "name": "Greeter", "dt": "Project", "enabled": 1, "script": "hello()",
-		"owner": "carol@example.com", "creation": "2026-10-20 13:00:00.000000"}
-
-	scriptPath := "projects/server_script/calc.json"
-	cfPath := "accounts/custom_field/subscription.json"
-	psPath := "projects/property_setter/project.json"
-	csPath := "projects/client_script/greeter.json"
-	ent := func(et remote.EntityType, name, module, path string, data map[string]any) remote.Entity {
-		return remote.Entity{Type: et, Name: name, Module: module, Data: data, FilePath: path}
-	}
-	base := []remote.Entity{
-		ent(remote.EntityServerScript, "Calc", "Projects", scriptPath, script),
-		ent(remote.EntityCustomField, "Subscription", "Accounts", cfPath, map[string]any{"doctype": "Subscription", "custom_fields": []any{rowX, rowY}}),
-		ent(remote.EntityPropertySetter, "Project", "Projects", psPath, map[string]any{"doctype": "Project", "property_setters": []any{ps}}),
-	}
-	repo := newHistoryRepo(t, site, lastSync, base)
-	baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
-
-	scriptNow := copyDoc(script, "script", "x = 3\ny = 2\n", "modified", "2026-10-20 12:00:00.500000")
-	// Rows in the shape the fetcher builds them, with the site's bumped modified.
-	cfNow := map[string]any{"doctype": "Subscription", "custom_fields": []map[string]any{
-		copyDoc(rowX, "hidden", 1, "modified", "2026-10-20 10:00:00.100000"), rowY}}
-	psNow := map[string]any{"doctype": "Project", "property_setters": []map[string]any{
-		copyDoc(ps, "value", "1", "modified", "2026-10-20 11:00:00.100000")}}
-	current := []remote.Entity{
-		ent(remote.EntityServerScript, "Calc", "Projects", scriptPath, scriptNow),
-		ent(remote.EntityCustomField, "Subscription", "Accounts", cfPath, cfNow),
-		ent(remote.EntityPropertySetter, "Project", "Projects", psPath, psNow),
-		ent(remote.EntityClientScript, "Greeter", "Projects", csPath, cs),
-	}
-	v := func(name, doctype, docname, owner, creation, data string) remote.VersionRecord {
-		return remote.VersionRecord{Name: name, RefDoctype: doctype, Docname: docname, Owner: owner, Creation: creation, Data: data}
-	}
-	site.versions = []remote.VersionRecord{
-		// Covered by the previous pull (07:30:35.288 Berlin): never replayed.
-		v("v00", "Server Script", "Calc", "bob@example.com", "2026-10-20 07:30:35.100000", `{"changed":[["script","x = 0\ny = 2\n","x = 1\ny = 2\n"]]}`),
-		v("v01", "Server Script", "Calc", "alice@example.com", "2026-10-20 09:00:00.000000", `{"changed":[["script","x = 1\ny = 2\n","x = 2\ny = 2\n"]]}`),
-		v("v02", "Custom Field", "Subscription-x", "carol@example.com", "2026-10-20 10:00:00.000000", `{"changed":[["hidden",0,1]]}`),
-		v("v03", "Custom Field", "Sales Invoice-system_field", "admin@example.com", "2026-10-20 10:30:00.000000", `{"changed":[["insert_after","a","b"]]}`),
-		v("v04", "Property Setter", "Project-status-hidden", "alice@example.com", "2026-10-20 11:00:00.000000", `{"changed":[["value","0","1"]]}`),
-		v("v05", "Server Script", "Calc", "bob@example.com", "2026-10-20 12:00:00.000000", `{"changed":[["script","x = 2\ny = 2\n","x = 3\ny = 2\n"]]}`),
-		// After this pull's sync time: left for the next pull.
-		v("v06", "Server Script", "Calc", "bob@example.com", "2026-10-21 07:17:30.000001", `{"changed":[["disabled",0,1]]}`),
-	}
-
-	if err := repo.pull(until, current); err != nil {
+	if err := repo.pull(until, fx.current); err != nil {
 		t.Fatalf("pull: %v", err)
 	}
 
-	got := repo.log(baseSHA)
+	got := repo.log(fx.baseSHA)
+	checkReconstructLog(t, got, fx)
+	checkReconstructDocuments(t, got, fx)
+	if out := gitRun(t, repo.dir, "status", "--porcelain"); out != "" {
+		t.Errorf("working tree not clean after pull:\n%s", out)
+	}
+
+	// Second pull, nothing new on the site except v06 (now inside the window).
+	afterFirst := gitRun(t, repo.dir, "rev-parse", "HEAD")
+	scriptLater := copyDoc(fx.scriptNow, "disabled", 1)
+	fx.current[0].Data = scriptLater
+	if err := repo.pull(until.Add(24*time.Hour), fx.current); err != nil {
+		t.Fatalf("second pull: %v", err)
+	}
+	second := repo.log(afterFirst)
+	if len(second) != 2 || second[0].author != "Bob" || second[0].authorDate != "2026-10-21T07:17:30+02:00" ||
+		second[1].author != "Weg" || strings.Join(second[1].files, ",") != ".weg/site.toml" {
+		for _, c := range second {
+			t.Logf("%s %s %s %v", c.author, c.authorDate, c.subject, c.files)
+		}
+		t.Fatalf("second pull should replay only v06, then record last_sync")
+	}
+}
+
+// reconstructFixture is the committed export, the site's current documents
+// and the version rows TestReconstructHistoryPull replays.
+type reconstructFixture struct {
+	repo                                *historyRepo
+	until                               time.Time
+	baseSHA                             string
+	current                             []remote.Entity
+	script, scriptNow, cfNow, psNow, cs map[string]any
+	scriptPath, cfPath, psPath, csPath  string
+}
+
+func newReconstructFixture(t *testing.T) *reconstructFixture {
+	t.Helper()
+	site := newFakeHistorySite(t)
+	site.users = map[string]string{"alice@example.com": "Alice", "bob@example.com": "Bob", "carol@example.com": "Carol"}
+	lastSync := time.Date(2026, 10, 20, 5, 30, 35, 288949976, time.UTC) // 07:30:35 Berlin
+	fx := &reconstructFixture{
+		until:      time.Date(2026, 10, 21, 5, 17, 30, 0, time.UTC),
+		scriptPath: "projects/server_script/calc.json",
+		cfPath:     "accounts/custom_field/subscription.json",
+		psPath:     "projects/property_setter/project.json",
+		csPath:     "projects/client_script/greeter.json",
+	}
+
+	fx.script = map[string]any{
+		"doctype": "Server Script", "name": "Calc", "module": "Projects",
+		"script_type": "API", "api_method": "calc", "disabled": 0, "script": "x = 1\ny = 2\n",
+		"modified": "2026-10-01 10:00:00.000000", "owner": "admin@example.com", "creation": "2026-01-01 09:00:00.000000",
+	}
+	rowX := map[string]any{"name": "Subscription-x", "dt": "Subscription", "fieldname": "x", "hidden": 0}
+	rowY := map[string]any{"name": "Subscription-y", "dt": "Subscription", "fieldname": "y", "hidden": 0}
+	ps := map[string]any{
+		"name": "Project-status-hidden", "doc_type": "Project", "field_name": "status",
+		"property": "hidden", "value": "0",
+	}
+	fx.cs = map[string]any{
+		"doctype": "Client Script", "name": "Greeter", "dt": "Project", "enabled": 1,
+		"script": "hello()", "owner": "carol@example.com", "creation": "2026-10-20 13:00:00.000000",
+	}
+
+	ent := func(et remote.EntityType, name, module, path string, data map[string]any) remote.Entity {
+		return remote.Entity{Type: et, Name: name, Module: module, Data: data, FilePath: path}
+	}
+	cfDoc := map[string]any{"doctype": "Subscription", "custom_fields": []any{rowX, rowY}}
+	psDoc := map[string]any{"doctype": "Project", "property_setters": []any{ps}}
+	base := []remote.Entity{
+		ent(remote.EntityServerScript, "Calc", "Projects", fx.scriptPath, fx.script),
+		ent(remote.EntityCustomField, "Subscription", "Accounts", fx.cfPath, cfDoc),
+		ent(remote.EntityPropertySetter, "Project", "Projects", fx.psPath, psDoc),
+	}
+	fx.repo = newHistoryRepo(t, site, lastSync, base)
+	fx.baseSHA = gitRun(t, fx.repo.dir, "rev-parse", "HEAD")
+
+	fx.scriptNow = copyDoc(fx.script, "script", "x = 3\ny = 2\n", "modified", "2026-10-20 12:00:00.500000")
+	// Rows in the shape the fetcher builds them, with the site's bumped modified.
+	fx.cfNow = map[string]any{"doctype": "Subscription", "custom_fields": []map[string]any{
+		copyDoc(rowX, "hidden", 1, "modified", "2026-10-20 10:00:00.100000"), rowY,
+	}}
+	fx.psNow = map[string]any{"doctype": "Project", "property_setters": []map[string]any{
+		copyDoc(ps, "value", "1", "modified", "2026-10-20 11:00:00.100000"),
+	}}
+	fx.current = []remote.Entity{
+		ent(remote.EntityServerScript, "Calc", "Projects", fx.scriptPath, fx.scriptNow),
+		ent(remote.EntityCustomField, "Subscription", "Accounts", fx.cfPath, fx.cfNow),
+		ent(remote.EntityPropertySetter, "Project", "Projects", fx.psPath, fx.psNow),
+		ent(remote.EntityClientScript, "Greeter", "Projects", fx.csPath, fx.cs),
+	}
+	site.versions = reconstructVersions()
+	return fx
+}
+
+func reconstructVersions() []remote.VersionRecord {
+	v := func(name, doctype, docname, owner, creation, data string) remote.VersionRecord {
+		return remote.VersionRecord{
+			Name: name, RefDoctype: doctype, Docname: docname, Owner: owner,
+			Creation: creation, Data: data,
+		}
+	}
+	return []remote.VersionRecord{
+		// Covered by the previous pull (07:30:35.288 Berlin): never replayed.
+		v("v00", "Server Script", "Calc", "bob@example.com", "2026-10-20 07:30:35.100000",
+			`{"changed":[["script","x = 0\ny = 2\n","x = 1\ny = 2\n"]]}`),
+		v("v01", "Server Script", "Calc", "alice@example.com", "2026-10-20 09:00:00.000000",
+			`{"changed":[["script","x = 1\ny = 2\n","x = 2\ny = 2\n"]]}`),
+		v("v02", "Custom Field", "Subscription-x", "carol@example.com", "2026-10-20 10:00:00.000000",
+			`{"changed":[["hidden",0,1]]}`),
+		v("v03", "Custom Field", "Sales Invoice-system_field", "admin@example.com", "2026-10-20 10:30:00.000000",
+			`{"changed":[["insert_after","a","b"]]}`),
+		v("v04", "Property Setter", "Project-status-hidden", "alice@example.com", "2026-10-20 11:00:00.000000",
+			`{"changed":[["value","0","1"]]}`),
+		v("v05", "Server Script", "Calc", "bob@example.com", "2026-10-20 12:00:00.000000",
+			`{"changed":[["script","x = 2\ny = 2\n","x = 3\ny = 2\n"]]}`),
+		// After this pull's sync time: left for the next pull.
+		v("v06", "Server Script", "Calc", "bob@example.com", "2026-10-21 07:17:30.000001",
+			`{"changed":[["disabled",0,1]]}`),
+	}
+}
+
+// checkReconstructLog asserts authors, dates, subjects and files of the
+// replayed commits and the closing reconcile commit.
+func checkReconstructLog(t *testing.T, got []loggedCommit, fx *reconstructFixture) {
+	t.Helper()
 	want := []struct {
 		author, date, subjectPrefix string
 		files                       []string
 	}{
-		{"Alice", "2026-10-20T09:00:00+02:00", "", []string{scriptPath}},
-		{"Carol", "2026-10-20T10:00:00+02:00", "chore(Subscription)", []string{cfPath}},
-		{"Alice", "2026-10-20T11:00:00+02:00", "chore(Project)", []string{psPath}},
-		{"Bob", "2026-10-20T12:00:00+02:00", "", []string{scriptPath}},
-		{"Carol", "2026-10-20T13:00:00+02:00", "feat(", []string{csPath}},
+		{"Alice", "2026-10-20T09:00:00+02:00", "", []string{fx.scriptPath}},
+		{"Carol", "2026-10-20T10:00:00+02:00", "chore(Subscription)", []string{fx.cfPath}},
+		{"Alice", "2026-10-20T11:00:00+02:00", "chore(Project)", []string{fx.psPath}},
+		{"Bob", "2026-10-20T12:00:00+02:00", "", []string{fx.scriptPath}},
+		{"Carol", "2026-10-20T13:00:00+02:00", "feat(", []string{fx.csPath}},
 		{"Weg", "", "chore(sync): reconcile", []string{".weg/site.toml"}},
 	}
 	if len(got) != len(want) {
@@ -433,41 +559,26 @@ func TestReconstructHistoryPull(t *testing.T) {
 			}
 		}
 	}
+}
 
-	// Each replayed commit holds whole documents.
-	if s := repo.show(got[0].sha, scriptPath); s != marshalExport(t, copyDoc(script, "script", "x = 2\ny = 2\n")) {
+// checkReconstructDocuments asserts each replayed commit holds whole documents.
+func checkReconstructDocuments(t *testing.T, got []loggedCommit, fx *reconstructFixture) {
+	t.Helper()
+	repo := fx.repo
+	if s := repo.show(got[0].sha, fx.scriptPath); s != marshalExport(t, copyDoc(fx.script, "script", "x = 2\ny = 2\n")) {
 		t.Errorf("first script commit is not the whole document:\n%s", s)
 	}
-	if s := repo.show(got[3].sha, scriptPath); s != marshalExport(t, scriptNow) {
+	if s := repo.show(got[3].sha, fx.scriptPath); s != marshalExport(t, fx.scriptNow) {
 		t.Errorf("last script commit is not the current document:\n%s", s)
 	}
-	if s := repo.show(got[1].sha, cfPath); s != marshalExport(t, cfNow) {
+	if s := repo.show(got[1].sha, fx.cfPath); s != marshalExport(t, fx.cfNow) {
 		t.Errorf("custom field commit:\n%s", s)
 	}
-	if s := repo.show(got[2].sha, psPath); s != marshalExport(t, psNow) {
+	if s := repo.show(got[2].sha, fx.psPath); s != marshalExport(t, fx.psNow) {
 		t.Errorf("property setter commit:\n%s", s)
 	}
-	if s := repo.show(got[4].sha, csPath); s != marshalExport(t, cs) {
+	if s := repo.show(got[4].sha, fx.csPath); s != marshalExport(t, fx.cs) {
 		t.Errorf("creation commit:\n%s", s)
-	}
-	if out := gitRun(t, repo.dir, "status", "--porcelain"); out != "" {
-		t.Errorf("working tree not clean after pull:\n%s", out)
-	}
-
-	// Second pull, nothing new on the site except v06 (now inside the window).
-	afterFirst := gitRun(t, repo.dir, "rev-parse", "HEAD")
-	scriptLater := copyDoc(scriptNow, "disabled", 1)
-	current[0].Data = scriptLater
-	if err := repo.pull(until.Add(24*time.Hour), current); err != nil {
-		t.Fatalf("second pull: %v", err)
-	}
-	second := repo.log(afterFirst)
-	if len(second) != 2 || second[0].author != "Bob" || second[0].authorDate != "2026-10-21T07:17:30+02:00" ||
-		second[1].author != "Weg" || strings.Join(second[1].files, ",") != ".weg/site.toml" {
-		for _, c := range second {
-			t.Logf("%s %s %s %v", c.author, c.authorDate, c.subject, c.files)
-		}
-		t.Fatalf("second pull should replay only v06, then record last_sync")
 	}
 }
 
@@ -482,8 +593,10 @@ func TestReconstructHistoryPullFetchFailure(t *testing.T) {
 		[]remote.Entity{{Type: remote.EntityServerScript, Name: "Calc", Module: "Projects", Data: script, FilePath: path}})
 	baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
 
-	now := []remote.Entity{{Type: remote.EntityServerScript, Name: "Calc", Module: "Projects",
-		Data: copyDoc(script, "script", "x = 2"), FilePath: path}}
+	now := []remote.Entity{{
+		Type: remote.EntityServerScript, Name: "Calc", Module: "Projects",
+		Data: copyDoc(script, "script", "x = 2"), FilePath: path,
+	}}
 	err := repo.pull(time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC), now)
 	if err == nil || errs.ExitCode(err) == 0 {
 		t.Fatalf("pull error = %v, want a non-zero exit", err)
@@ -514,11 +627,15 @@ func TestReconstructHistoryPullUnknownTimeZone(t *testing.T) {
 		[]remote.Entity{{Type: remote.EntityServerScript, Name: "Calc", Module: "Projects", Data: script, FilePath: path}})
 	baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
 	siteToml, _ := os.ReadFile(filepath.Join(repo.dir, ".weg", "site.toml"))
-	site.versions = []remote.VersionRecord{{Name: "v1", RefDoctype: "Server Script", Docname: "Calc",
-		Owner: "a@example.com", Creation: "2026-10-20 06:30:00.000000", Data: `{"changed":[["script","x = 1","x = 2"]]}`}}
+	site.versions = []remote.VersionRecord{{
+		Name: "v1", RefDoctype: "Server Script", Docname: "Calc",
+		Owner: "a@example.com", Creation: "2026-10-20 06:30:00.000000", Data: `{"changed":[["script","x = 1","x = 2"]]}`,
+	}}
 
-	now := []remote.Entity{{Type: remote.EntityServerScript, Name: "Calc", Module: "Projects",
-		Data: copyDoc(script, "script", "x = 2"), FilePath: path}}
+	now := []remote.Entity{{
+		Type: remote.EntityServerScript, Name: "Calc", Module: "Projects",
+		Data: copyDoc(script, "script", "x = 2"), FilePath: path,
+	}}
 	err := repo.pull(time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC), now)
 	if err == nil || errs.ExitCode(err) == 0 || !strings.Contains(err.Error(), "time zone") {
 		t.Fatalf("pull error = %v, want a non-zero exit naming the time zone", err)
@@ -548,20 +665,22 @@ func TestReconstructHistoryPullGitFailure(t *testing.T) {
 		[]remote.Entity{{Type: remote.EntityServerScript, Name: "Calc", Module: "Projects", Data: script, FilePath: path}})
 	baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
 	siteToml, _ := os.ReadFile(filepath.Join(repo.dir, ".weg", "site.toml"))
-	site.versions = []remote.VersionRecord{{Name: "v1", RefDoctype: "Server Script", Docname: "Calc",
-		Owner: "a@example.com", Creation: "2026-10-20 09:00:00.000000", Data: `{"changed":[["script","x = 1","x = 2"]]}`}}
+	site.versions = []remote.VersionRecord{{
+		Name: "v1", RefDoctype: "Server Script", Docname: "Calc",
+		Owner: "a@example.com", Creation: "2026-10-20 09:00:00.000000", Data: `{"changed":[["script","x = 1","x = 2"]]}`,
+	}}
 
 	// A stale index lock makes every git write fail.
-	if err := os.WriteFile(filepath.Join(repo.dir, ".git", "index.lock"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	now := []remote.Entity{{Type: remote.EntityServerScript, Name: "Calc", Module: "Projects",
-		Data: copyDoc(script, "script", "x = 2"), FilePath: path}}
+	writeFile(t, filepath.Join(repo.dir, ".git", "index.lock"), nil)
+	now := []remote.Entity{{
+		Type: remote.EntityServerScript, Name: "Calc", Module: "Projects",
+		Data: copyDoc(script, "script", "x = 2"), FilePath: path,
+	}}
 	err := repo.pull(time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC), now)
 	if err == nil || !strings.Contains(err.Error(), "index.lock") {
 		t.Fatalf("pull error = %v, want the git failure", err)
 	}
-	os.Remove(filepath.Join(repo.dir, ".git", "index.lock"))
+	removeAll(t, filepath.Join(repo.dir, ".git", "index.lock"))
 	if head := gitRun(t, repo.dir, "rev-parse", "HEAD"); head != baseSHA {
 		t.Errorf("HEAD moved to %s despite the failure", head)
 	}
@@ -581,8 +700,8 @@ func TestReadCommittedFiles(t *testing.T) {
 	}
 
 	write := func(p, s string) {
-		os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755)
-		os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644)
+		mkdirAll(t, filepath.Dir(filepath.Join(dir, p)))
+		writeFile(t, filepath.Join(dir, p), []byte(s))
 	}
 	write("projects/server_script/a.json", "{\n  \"name\": \"A\"\n}")
 	write("custom/doctype/g/g.json", "{}")
@@ -642,20 +761,25 @@ func TestReconstructHistoryPullRollsBackPartialReplay(t *testing.T) {
 	baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
 
 	newPath := "projects/server_script/fresh.json"
-	fresh := map[string]any{"doctype": "Server Script", "name": "Fresh", "script": "y = 1",
-		"owner": "b@example.com", "creation": "2026-10-20 10:00:00.000000"}
+	fresh := map[string]any{
+		"doctype": "Server Script", "name": "Fresh", "script": "y = 1",
+		"owner": "b@example.com", "creation": "2026-10-20 10:00:00.000000",
+	}
 	now := []remote.Entity{
-		{Type: remote.EntityServerScript, Name: "Calc", Module: "Projects", Data: copyDoc(calc, "script", "x = 2"), FilePath: calcPath},
+		{
+			Type: remote.EntityServerScript, Name: "Calc", Module: "Projects", Data: copyDoc(calc, "script", "x = 2"),
+			FilePath: calcPath,
+		},
 		{Type: remote.EntityServerScript, Name: "Fresh", Module: "Projects", Data: fresh, FilePath: newPath},
 	}
-	site.versions = []remote.VersionRecord{{Name: "v1", RefDoctype: "Server Script", Docname: "Calc",
-		Owner: "a@example.com", Creation: "2026-10-20 09:00:00.000000", Data: `{"changed":[["script","x = 1","x = 2"]]}`}}
+	site.versions = []remote.VersionRecord{{
+		Name: "v1", RefDoctype: "Server Script", Docname: "Calc",
+		Owner: "a@example.com", Creation: "2026-10-20 09:00:00.000000", Data: `{"changed":[["script","x = 1","x = 2"]]}`,
+	}}
 
 	// Something in the way of the second commit's file.
 	blocker := filepath.Join(repo.dir, newPath)
-	if err := os.MkdirAll(filepath.Join(blocker, "x"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mkdirAll(t, filepath.Join(blocker, "x"))
 	until := time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC)
 	if err := repo.pull(until, now); err == nil {
 		t.Fatal("pull succeeded despite the blocked path")
@@ -669,7 +793,7 @@ func TestReconstructHistoryPullRollsBackPartialReplay(t *testing.T) {
 		t.Fatalf("export not restored after the failed pull:\n%s", out)
 	}
 
-	os.RemoveAll(blocker)
+	removeAll(t, blocker)
 	repo.config.Sync.LastSync = lastSync
 	if err := repo.pull(until, now); err != nil {
 		t.Fatalf("rerun: %v", err)
@@ -693,13 +817,17 @@ func TestReconstructHistoryPullKeepsStagedWorkOutOfReplay(t *testing.T) {
 	repo := newHistoryRepo(t, site, time.Date(2026, 10, 20, 5, 0, 0, 0, time.UTC),
 		[]remote.Entity{{Type: remote.EntityServerScript, Name: "Calc", Module: "Projects", Data: calc, FilePath: path}})
 	baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
-	os.WriteFile(filepath.Join(repo.dir, "notes.txt"), []byte("mine"), 0o644)
+	writeFile(t, filepath.Join(repo.dir, "notes.txt"), []byte("mine"))
 	gitRun(t, repo.dir, "add", "notes.txt")
 
-	site.versions = []remote.VersionRecord{{Name: "v1", RefDoctype: "Server Script", Docname: "Calc",
-		Owner: "a@example.com", Creation: "2026-10-20 09:00:00.000000", Data: `{"changed":[["script","x = 1","x = 2"]]}`}}
-	now := []remote.Entity{{Type: remote.EntityServerScript, Name: "Calc", Module: "Projects",
-		Data: copyDoc(calc, "script", "x = 2"), FilePath: path}}
+	site.versions = []remote.VersionRecord{{
+		Name: "v1", RefDoctype: "Server Script", Docname: "Calc",
+		Owner: "a@example.com", Creation: "2026-10-20 09:00:00.000000", Data: `{"changed":[["script","x = 1","x = 2"]]}`,
+	}}
+	now := []remote.Entity{{
+		Type: remote.EntityServerScript, Name: "Calc", Module: "Projects",
+		Data: copyDoc(calc, "script", "x = 2"), FilePath: path,
+	}}
 	if err := repo.pull(time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC), now); err != nil {
 		t.Fatal(err)
 	}
@@ -714,8 +842,8 @@ func TestReconstructHistoryPullKeepsStagedWorkOutOfReplay(t *testing.T) {
 func TestCommitFinalRestoresSyncOnFailure(t *testing.T) {
 	dir := t.TempDir()
 	gitRun(t, dir, "init", "-q")
-	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644)
-	os.WriteFile(filepath.Join(dir, ".git", "index.lock"), nil, 0o644)
+	writeFile(t, filepath.Join(dir, "a.txt"), []byte("a"))
+	writeFile(t, filepath.Join(dir, ".git", "index.lock"), nil)
 
 	restored := false
 	run := historyRun{dir: dir, recordSync: func() (func(), error) {

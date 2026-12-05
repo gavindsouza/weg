@@ -5,6 +5,7 @@ package pull
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 
@@ -28,4 +29,28 @@ func gitRun(t *testing.T, dir string, args ...string) string {
 		t.Fatalf("git %v failed: %v\n%s", args, err, out.Bytes())
 	}
 	return strings.TrimSpace(out.String())
+}
+
+// writeFile writes a test fixture, failing the test when it cannot.
+func writeFile(t *testing.T, path string, data []byte) {
+	t.Helper()
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// mkdirAll creates a fixture directory, failing the test when it cannot.
+func mkdirAll(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", path, err)
+	}
+}
+
+// removeAll deletes a fixture path, failing the test when it cannot.
+func removeAll(t *testing.T, path string) {
+	t.Helper()
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatalf("remove %s: %v", path, err)
+	}
 }

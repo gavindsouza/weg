@@ -46,14 +46,24 @@ func TestReplayInterruptKeepsTheStartCommit(t *testing.T) {
 	startHead := gitRun(t, repo.dir, "rev-parse", "HEAD")
 	statusBefore := gitRun(t, repo.dir, "status", "--porcelain")
 
-	fresh := map[string]any{"doctype": "Server Script", "name": "Fresh", "script": "y = 1",
-		"owner": "b@example.com", "creation": "2026-10-20 10:00:00.000000"}
-	now := []remote.Entity{
-		{Type: remote.EntityServerScript, Name: "Calc", Module: "Projects", Data: copyDoc(calc, "script", "x = 2"), FilePath: calcPath},
-		{Type: remote.EntityServerScript, Name: "Fresh", Module: "Projects", Data: fresh, FilePath: "projects/server_script/fresh.json"},
+	fresh := map[string]any{
+		"doctype": "Server Script", "name": "Fresh", "script": "y = 1",
+		"owner": "b@example.com", "creation": "2026-10-20 10:00:00.000000",
 	}
-	site.versions = []remote.VersionRecord{{Name: "v1", RefDoctype: "Server Script", Docname: "Calc",
-		Owner: "a@example.com", Creation: "2026-10-20 09:00:00.000000", Data: `{"changed":[["script","x = 1","x = 2"]]}`}}
+	now := []remote.Entity{
+		{
+			Type: remote.EntityServerScript, Name: "Calc", Module: "Projects", Data: copyDoc(calc, "script", "x = 2"),
+			FilePath: calcPath,
+		},
+		{
+			Type: remote.EntityServerScript, Name: "Fresh", Module: "Projects", Data: fresh,
+			FilePath: "projects/server_script/fresh.json",
+		},
+	}
+	site.versions = []remote.VersionRecord{{
+		Name: "v1", RefDoctype: "Server Script", Docname: "Calc",
+		Owner: "a@example.com", Creation: "2026-10-20 09:00:00.000000", Data: `{"changed":[["script","x = 1","x = 2"]]}`,
+	}}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

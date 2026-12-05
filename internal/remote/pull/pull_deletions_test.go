@@ -21,8 +21,18 @@ var (
 )
 
 func trashRow(name, doctype, docname, owner, creation string) map[string]string {
-	return map[string]string{"name": name, "deleted_doctype": doctype, "deleted_name": docname,
-		"owner": owner, "creation": creation}
+	return map[string]string{
+		"name": name, "deleted_doctype": doctype, "deleted_name": docname,
+		"owner": owner, "creation": creation,
+	}
+}
+
+// incompleteScripts is a fetch result in which the listed Server Scripts
+// could not be read.
+func incompleteScripts(unread ...string) *remote.FetchResult {
+	incomplete := make(map[remote.EntityType][]string)
+	incomplete[remote.EntityServerScript] = unread
+	return &remote.FetchResult{Incomplete: incomplete}
 }
 
 func entityAt(et remote.EntityType, name, module, path string, data map[string]any) remote.Entity {
@@ -57,8 +67,14 @@ func TestPullReplaysDeletions(t *testing.T) {
 			site := newFakeHistorySite(t)
 			site.users = map[string]string{"alice@example.com": "Alice", "bob@example.com": "Bob", "carol@example.com": "Carol"}
 
-			gone := map[string]any{"doctype": "Server Script", "name": "Gone", "module": "Projects", "script_type": "API", "script": "a = 1"}
-			keep := map[string]any{"doctype": "Server Script", "name": "Keep", "module": "Projects", "script_type": "API", "script": "k = 1"}
+			gone := map[string]any{
+				"doctype": "Server Script", "name": "Gone", "module": "Projects", "script_type": "API",
+				"script": "a = 1",
+			}
+			keep := map[string]any{
+				"doctype": "Server Script", "name": "Keep", "module": "Projects", "script_type": "API",
+				"script": "k = 1",
+			}
 			rowX := map[string]any{"name": "Subscription-x", "dt": "Subscription", "fieldname": "x"}
 			rowY := map[string]any{"name": "Subscription-y", "dt": "Subscription", "fieldname": "y"}
 			rowZ := map[string]any{"name": "Sales Invoice-z", "dt": "Sales Invoice", "fieldname": "z"}
@@ -69,15 +85,18 @@ func TestPullReplaysDeletions(t *testing.T) {
 			base := []remote.Entity{
 				entityAt(remote.EntityServerScript, "Gone", "Projects", gonePath, gone),
 				entityAt(remote.EntityServerScript, "Keep", "Projects", keepPath, keep),
-				entityAt(remote.EntityCustomField, "Subscription", "Accounts", cfPath, map[string]any{"doctype": "Subscription", "custom_fields": []any{rowX, rowY}}),
-				entityAt(remote.EntityCustomField, "Sales Invoice", "Accounts", siPath, map[string]any{"doctype": "Sales Invoice", "custom_fields": []any{rowZ}}),
+				entityAt(remote.EntityCustomField, "Subscription", "Accounts", cfPath,
+					map[string]any{"doctype": "Subscription", "custom_fields": []any{rowX, rowY}}),
+				entityAt(remote.EntityCustomField, "Sales Invoice", "Accounts", siPath,
+					map[string]any{"doctype": "Sales Invoice", "custom_fields": []any{rowZ}}),
 			}
 			repo := newHistoryRepoIn(t, site, deletionsLastSync, base, sub)
 			repo.config.Modules["Projects"] = remote.ModuleInfo{App: "erpnext", Sync: false}
 			baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
 
 			site.deleted = []map[string]string{
-				trashRow("d0", "Server Script", "Keep", "bob@example.com", "2026-10-20 06:59:59.000000"), // covered by the last pull
+				trashRow("d0", "Server Script", "Keep", "bob@example.com", "2026-10-20 06:59:59.000000"),
+				// covered by the last pull
 				trashRow("d1", "Server Script", "Gone", "alice@example.com", "2026-10-20 10:00:00.000000"),
 				trashRow("d2", "Custom Field", "Subscription-x", "carol@example.com", "2026-10-20 11:00:00.000000"),
 				trashRow("d3", "Custom Field", "Sales Invoice-z", "bob@example.com", "2026-10-20 12:00:00.000000"),
@@ -116,7 +135,8 @@ func TestPullReplaysDeletions(t *testing.T) {
 			if repo.inHead(got[0].sha, gonePath) || repo.inHead(got[2].sha, siPath) {
 				t.Errorf("deletion commits kept the deleted files")
 			}
-			if s := repo.show(got[1].sha, cfPath); s != marshalExport(t, map[string]any{"doctype": "Subscription", "custom_fields": []any{rowY}}) {
+			if s := repo.show(got[1].sha, cfPath); s != marshalExport(t,
+				map[string]any{"doctype": "Subscription", "custom_fields": []any{rowY}}) {
 				t.Errorf("row deletion commit:\n%s", s)
 			}
 			if !repo.inHead("HEAD", keepPath) {
@@ -139,102 +159,130 @@ func TestPullRemovesWhatTheSiteNoLongerExports(t *testing.T) {
 	for _, mode := range []string{"history", "snapshot"} {
 		for _, sub := range []string{"", "catalog"} {
 			t.Run(mode+"/dir="+sub, func(t *testing.T) {
-				site := newFakeHistorySite(t)
-				flow := map[string]any{"doctype": "Workflow", "name": "Flow", "document_type": "Teamplan Request"}
-				thing := map[string]any{"doctype": "DocType", "name": "Thing", "module": "Custom", "custom": 1}
-				orphan := map[string]any{"doctype": "Server Script", "name": "Orphan", "script": "o = 1"}
-				alert := map[string]any{"doctype": "Notification", "name": "Alert"}
-				old := map[string]any{"doctype": "Client Script", "name": "Old", "dt": "Sales Order"}
-				keep := map[string]any{"doctype": "Server Script", "name": "Keep", "script": "k = 1"}
-				paths := map[string]string{
-					"flow":   "custom/workflow/flow.json",
-					"moved":  "workplace/workflow/flow.json",
-					"thing":  "custom/doctype/thing/thing.json",
-					"orphan": "_/server_script/orphan.json",
-					"alert":  "custom/notification/alert.json",
-					"old":    "selling/client_script/old.json",
-					"keep":   "custom/server_script/keep.json",
-				}
-				base := []remote.Entity{
-					entityAt(remote.EntityWorkflow, "Flow", "Custom", paths["flow"], flow),
-					entityAt(remote.EntityDocType, "Thing", "Custom", paths["thing"], thing),
-					entityAt(remote.EntityServerScript, "Orphan", "_", paths["orphan"], orphan),
-					entityAt(remote.EntityNotification, "Alert", "Custom", paths["alert"], alert),
-					entityAt(remote.EntityClientScript, "Old", "Selling", paths["old"], old),
-					entityAt(remote.EntityServerScript, "Keep", "Custom", paths["keep"], keep),
-				}
-				repo := newHistoryRepoIn(t, site, deletionsLastSync, base, sub)
-				repo.config.Modules["Selling"] = remote.ModuleInfo{App: "erpnext", Sync: false}
-				// Not laid out by weg, and (in a subdirectory) outside the export.
-				extra := []string{filepath.Join(repo.dir, "custom", "README.md")}
-				if sub != "" {
-					extra = append(extra, filepath.Join(repo.root, "custom", "workflow", "flow.json"))
-				}
-				for _, p := range extra {
-					os.MkdirAll(filepath.Dir(p), 0o755)
-					os.WriteFile(p, []byte("{}"), 0o644)
-				}
-				gitRun(t, repo.root, "add", "-A")
-				gitRun(t, repo.root, "commit", "-q", "-m", "docs: notes")
-				baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
-				// Pushed as it is: Orphan, which the site no longer has and
-				// whose deletion it did not record, was on the site.
-				os.WriteFile(filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(baseSHA), 0o644)
-				site.docs = map[string]map[string]any{
-					"DocType/Thing":            copyDoc(thing, "custom", 0), // a standard DocType now
-					"Workflow/Flow":            flow,
-					"DocType/Teamplan Request": {"name": "Teamplan Request", "module": "Workplace"},
-				}
-
-				current := []remote.Entity{
-					entityAt(remote.EntityWorkflow, "Flow", "Workplace", paths["moved"], flow),
-					entityAt(remote.EntityServerScript, "Keep", "Custom", paths["keep"], keep),
-				}
-				if mode == "history" {
-					if err := repo.pull(deletionsUntil, current); err != nil {
-						t.Fatalf("pull: %v", err)
-					}
-				} else {
-					t.Chdir(repo.dir)
-					fetcher := history.NewFetcher(remote.NewClient(site.server.URL, "key", "secret"), repo.config)
-					if err := newTestEngine(t).pullSnapshot(t.Context(), repo.config, fetcher, &remote.FetchResult{Entities: current}, deletionsUntil, ""); err != nil {
-						t.Fatalf("snapshot pull: %v", err)
-					}
-				}
-
-				got := repo.log(baseSHA)
-				if len(got) != 1 {
-					t.Fatalf("commits = %v, want one", summarize(got))
-				}
-				changed := strings.Join(got[0].files, ",")
-				for _, k := range []string{"flow", "moved", "thing", "orphan"} {
-					if !strings.Contains(changed, paths[k]) {
-						t.Errorf("%s commit does not touch %s: %s", mode, paths[k], changed)
-					}
-				}
-				for _, k := range []string{"flow", "thing", "orphan"} {
-					if repo.inHead("HEAD", paths[k]) {
-						t.Errorf("%s is still committed", paths[k])
-					}
-				}
-				for _, k := range []string{"moved", "alert", "old", "keep"} {
-					if !repo.inHead("HEAD", paths[k]) {
-						t.Errorf("%s is no longer committed", paths[k])
-					}
-				}
-				if !repo.inHead("HEAD", "custom/README.md") {
-					t.Errorf("custom/README.md was removed")
-				}
-				if sub != "" {
-					if gitRun(t, repo.root, "ls-tree", "--name-only", "HEAD", "--", "custom/workflow/flow.json") == "" {
-						t.Errorf("a file outside the export was removed")
-					}
-				}
-				if out := gitRun(t, repo.root, "status", "--porcelain"); out != "" {
-					t.Errorf("working tree not clean after pull:\n%s", out)
-				}
+				sc := newRemovalScenario(t, sub)
+				sc.pull(t, mode)
+				sc.check(t, mode, sub)
 			})
 		}
+	}
+}
+
+// removalScenario is an export whose site has dropped, moved or demoted some
+// of its documents, and what the site lists now.
+type removalScenario struct {
+	site    *fakeHistorySite
+	repo    *historyRepo
+	paths   map[string]string
+	current []remote.Entity
+	baseSHA string
+}
+
+func newRemovalScenario(t *testing.T, sub string) *removalScenario {
+	t.Helper()
+	site := newFakeHistorySite(t)
+	flow := map[string]any{"doctype": "Workflow", "name": "Flow", "document_type": "Teamplan Request"}
+	thing := map[string]any{"doctype": "DocType", "name": "Thing", "module": "Custom", "custom": 1}
+	orphan := map[string]any{"doctype": "Server Script", "name": "Orphan", "script": "o = 1"}
+	alert := map[string]any{"doctype": "Notification", "name": "Alert"}
+	old := map[string]any{"doctype": "Client Script", "name": "Old", "dt": "Sales Order"}
+	keep := map[string]any{"doctype": "Server Script", "name": "Keep", "script": "k = 1"}
+	paths := map[string]string{
+		"flow":   "custom/workflow/flow.json",
+		"moved":  "workplace/workflow/flow.json",
+		"thing":  "custom/doctype/thing/thing.json",
+		"orphan": "_/server_script/orphan.json",
+		"alert":  "custom/notification/alert.json",
+		"old":    "selling/client_script/old.json",
+		"keep":   "custom/server_script/keep.json",
+	}
+	base := []remote.Entity{
+		entityAt(remote.EntityWorkflow, "Flow", "Custom", paths["flow"], flow),
+		entityAt(remote.EntityDocType, "Thing", "Custom", paths["thing"], thing),
+		entityAt(remote.EntityServerScript, "Orphan", "_", paths["orphan"], orphan),
+		entityAt(remote.EntityNotification, "Alert", "Custom", paths["alert"], alert),
+		entityAt(remote.EntityClientScript, "Old", "Selling", paths["old"], old),
+		entityAt(remote.EntityServerScript, "Keep", "Custom", paths["keep"], keep),
+	}
+	repo := newHistoryRepoIn(t, site, deletionsLastSync, base, sub)
+	repo.config.Modules["Selling"] = remote.ModuleInfo{App: "erpnext", Sync: false}
+	// Not laid out by weg, and (in a subdirectory) outside the export.
+	extra := []string{filepath.Join(repo.dir, "custom", "README.md")}
+	if sub != "" {
+		extra = append(extra, filepath.Join(repo.root, "custom", "workflow", "flow.json"))
+	}
+	for _, p := range extra {
+		mkdirAll(t, filepath.Dir(p))
+		writeFile(t, p, []byte("{}"))
+	}
+	gitRun(t, repo.root, "add", "-A")
+	gitRun(t, repo.root, "commit", "-q", "-m", "docs: notes")
+	baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
+	// Pushed as it is: Orphan, which the site no longer has and
+	// whose deletion it did not record, was on the site.
+	writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(baseSHA))
+	site.docs = map[string]map[string]any{
+		"DocType/Thing":            copyDoc(thing, "custom", 0), // a standard DocType now
+		"Workflow/Flow":            flow,
+		"DocType/Teamplan Request": {"name": "Teamplan Request", "module": "Workplace"},
+	}
+
+	current := []remote.Entity{
+		entityAt(remote.EntityWorkflow, "Flow", "Workplace", paths["moved"], flow),
+		entityAt(remote.EntityServerScript, "Keep", "Custom", paths["keep"], keep),
+	}
+	return &removalScenario{site: site, repo: repo, paths: paths, current: current, baseSHA: baseSHA}
+}
+
+func (sc *removalScenario) pull(t *testing.T, mode string) {
+	t.Helper()
+	repo := sc.repo
+	if mode == "history" {
+		if err := repo.pull(deletionsUntil, sc.current); err != nil {
+			t.Fatalf("pull: %v", err)
+		}
+		return
+	}
+	t.Chdir(repo.dir)
+	fetcher := history.NewFetcher(remote.NewClient(sc.site.server.URL, "key", "secret"), repo.config)
+	result := &remote.FetchResult{Entities: sc.current}
+	if err := newTestEngine(t).pullSnapshot(t.Context(), repo.config, fetcher, result, deletionsUntil, ""); err != nil {
+		t.Fatalf("snapshot pull: %v", err)
+	}
+}
+
+func (sc *removalScenario) check(t *testing.T, mode, sub string) {
+	t.Helper()
+	repo, paths := sc.repo, sc.paths
+	got := repo.log(sc.baseSHA)
+	if len(got) != 1 {
+		t.Fatalf("commits = %v, want one", summarize(got))
+	}
+	changed := strings.Join(got[0].files, ",")
+	for _, k := range []string{"flow", "moved", "thing", "orphan"} {
+		if !strings.Contains(changed, paths[k]) {
+			t.Errorf("%s commit does not touch %s: %s", mode, paths[k], changed)
+		}
+	}
+	for _, k := range []string{"flow", "thing", "orphan"} {
+		if repo.inHead("HEAD", paths[k]) {
+			t.Errorf("%s is still committed", paths[k])
+		}
+	}
+	for _, k := range []string{"moved", "alert", "old", "keep"} {
+		if !repo.inHead("HEAD", paths[k]) {
+			t.Errorf("%s is no longer committed", paths[k])
+		}
+	}
+	if !repo.inHead("HEAD", "custom/README.md") {
+		t.Errorf("custom/README.md was removed")
+	}
+	if sub != "" {
+		if gitRun(t, repo.root, "ls-tree", "--name-only", "HEAD", "--", "custom/workflow/flow.json") == "" {
+			t.Errorf("a file outside the export was removed")
+		}
+	}
+	if out := gitRun(t, repo.root, "status", "--porcelain"); out != "" {
+		t.Errorf("working tree not clean after pull:\n%s", out)
 	}
 }
 
@@ -246,44 +294,63 @@ func TestPullRemovesWhatTheSiteNoLongerExports(t *testing.T) {
 // starts at its new creation: its earlier life is unknown to the pull.
 func TestPullDeletedAndRecreatedInWindow(t *testing.T) {
 	site := newFakeHistorySite(t)
-	site.users = map[string]string{"alice@example.com": "Alice", "bob@example.com": "Bob",
-		"carol@example.com": "Carol", "dave@example.com": "Dave", "erin@example.com": "Erin", "frank@example.com": "Frank"}
+	site.users = map[string]string{
+		"alice@example.com": "Alice", "bob@example.com": "Bob",
+		"carol@example.com": "Carol", "dave@example.com": "Dave", "erin@example.com": "Erin", "frank@example.com": "Frank",
+	}
 
-	calc := map[string]any{"doctype": "Server Script", "name": "Calc", "script_type": "API", "script": "x = 1",
+	calc := map[string]any{
+		"doctype": "Server Script", "name": "Calc", "script_type": "API", "script": "x = 1",
 		"owner": "admin@example.com", "creation": "2026-01-01 09:00:00.000000",
-		"modified": "2026-10-01 10:00:00.000000", "modified_by": "admin@example.com"}
-	rowX := map[string]any{"name": "Subscription-x", "dt": "Subscription", "fieldname": "x", "hidden": 0,
-		"owner": "admin@example.com", "creation": "2026-01-01 09:00:00.000000"}
+		"modified": "2026-10-01 10:00:00.000000", "modified_by": "admin@example.com",
+	}
+	rowX := map[string]any{
+		"name": "Subscription-x", "dt": "Subscription", "fieldname": "x", "hidden": 0,
+		"owner": "admin@example.com", "creation": "2026-01-01 09:00:00.000000",
+	}
 	rowY := map[string]any{"name": "Subscription-y", "dt": "Subscription", "fieldname": "y"}
 	calcPath := "projects/server_script/calc.json"
 	freshPath := "projects/server_script/fresh.json"
 	cfPath := "accounts/custom_field/subscription.json"
 	repo := newHistoryRepo(t, site, deletionsLastSync, []remote.Entity{
 		entityAt(remote.EntityServerScript, "Calc", "Projects", calcPath, calc),
-		entityAt(remote.EntityCustomField, "Subscription", "Accounts", cfPath, map[string]any{"doctype": "Subscription", "custom_fields": []any{rowX, rowY}}),
+		entityAt(remote.EntityCustomField, "Subscription", "Accounts", cfPath,
+			map[string]any{"doctype": "Subscription", "custom_fields": []any{rowX, rowY}}),
 	})
 	baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
 
 	v := func(name, doctype, docname, owner, creation, data string) remote.VersionRecord {
-		return remote.VersionRecord{Name: name, RefDoctype: doctype, Docname: docname, Owner: owner, Creation: creation, Data: data}
+		return remote.VersionRecord{
+			Name: name, RefDoctype: doctype, Docname: docname, Owner: owner, Creation: creation,
+			Data: data,
+		}
 	}
 	site.versions = []remote.VersionRecord{
-		v("v1", "Server Script", "Calc", "alice@example.com", "2026-10-20 09:00:00.000000", `{"changed":[["script","x = 1","x = 2"]]}`),
-		v("v2", "Server Script", "Fresh", "erin@example.com", "2026-10-20 09:15:00.000000", `{"changed":[["script","f = 0","f = 1"]]}`),
-		v("v3", "Server Script", "Calc", "dave@example.com", "2026-10-20 12:00:00.000000", `{"changed":[["script","y = 1","y = 2"]]}`),
+		v("v1", "Server Script", "Calc", "alice@example.com", "2026-10-20 09:00:00.000000",
+			`{"changed":[["script","x = 1","x = 2"]]}`),
+		v("v2", "Server Script", "Fresh", "erin@example.com", "2026-10-20 09:15:00.000000",
+			`{"changed":[["script","f = 0","f = 1"]]}`),
+		v("v3", "Server Script", "Calc", "dave@example.com", "2026-10-20 12:00:00.000000",
+			`{"changed":[["script","y = 1","y = 2"]]}`),
 	}
 	site.deleted = []map[string]string{
 		trashRow("d1", "Server Script", "Fresh", "erin@example.com", "2026-10-20 09:30:00.000000"),
 		trashRow("d2", "Server Script", "Calc", "bob@example.com", "2026-10-20 10:00:00.000000"),
 		trashRow("d3", "Custom Field", "Subscription-x", "bob@example.com", "2026-10-20 13:00:00.000000"),
 	}
-	calcNow := map[string]any{"doctype": "Server Script", "name": "Calc", "script_type": "API", "script": "y = 2",
+	calcNow := map[string]any{
+		"doctype": "Server Script", "name": "Calc", "script_type": "API", "script": "y = 2",
 		"owner": "carol@example.com", "creation": "2026-10-20 11:00:00.000000",
-		"modified": "2026-10-20 12:00:00.000000", "modified_by": "dave@example.com"}
-	fresh := map[string]any{"doctype": "Server Script", "name": "Fresh", "script": "f = 9",
-		"owner": "frank@example.com", "creation": "2026-10-20 10:30:00.000000"}
-	rowXNow := map[string]any{"name": "Subscription-x", "dt": "Subscription", "fieldname": "x", "hidden": 1,
-		"owner": "carol@example.com", "creation": "2026-10-20 14:00:00.000000"}
+		"modified": "2026-10-20 12:00:00.000000", "modified_by": "dave@example.com",
+	}
+	fresh := map[string]any{
+		"doctype": "Server Script", "name": "Fresh", "script": "f = 9",
+		"owner": "frank@example.com", "creation": "2026-10-20 10:30:00.000000",
+	}
+	rowXNow := map[string]any{
+		"name": "Subscription-x", "dt": "Subscription", "fieldname": "x", "hidden": 1,
+		"owner": "carol@example.com", "creation": "2026-10-20 14:00:00.000000",
+	}
 	cfNow := map[string]any{"doctype": "Subscription", "custom_fields": []map[string]any{rowXNow, rowY}}
 	current := []remote.Entity{
 		entityAt(remote.EntityServerScript, "Calc", "Projects", calcPath, calcNow),
@@ -314,7 +381,8 @@ func TestPullDeletedAndRecreatedInWindow(t *testing.T) {
 	if !strings.HasPrefix(got[3].subject, "feat(") {
 		t.Errorf("re-creation subject = %q, want a feat commit", got[3].subject)
 	}
-	created := copyDoc(calcNow, "script", "y = 1", "modified", "2026-10-20 11:00:00.000000", "modified_by", "carol@example.com")
+	created := copyDoc(calcNow, "script", "y = 1", "modified", "2026-10-20 11:00:00.000000", "modified_by",
+		"carol@example.com")
 	if s := repo.show(got[3].sha, calcPath); s != marshalExport(t, created) {
 		t.Errorf("re-creation commit is not the document as created:\n%s", s)
 	}
@@ -324,7 +392,8 @@ func TestPullDeletedAndRecreatedInWindow(t *testing.T) {
 	if s := repo.show(got[2].sha, freshPath); s != marshalExport(t, fresh) {
 		t.Errorf("creation commit:\n%s", s)
 	}
-	if s := repo.show(got[5].sha, cfPath); s != marshalExport(t, map[string]any{"doctype": "Subscription", "custom_fields": []any{rowY}}) {
+	if s := repo.show(got[5].sha, cfPath); s != marshalExport(t,
+		map[string]any{"doctype": "Subscription", "custom_fields": []any{rowY}}) {
 		t.Errorf("row deletion commit:\n%s", s)
 	}
 	if s := repo.show(got[6].sha, cfPath); s != marshalExport(t, cfNow) {
@@ -343,7 +412,7 @@ func TestPullDeletionStaysInsideExport(t *testing.T) {
 	repo := newHistoryRepoIn(t, site, deletionsLastSync,
 		[]remote.Entity{entityAt(remote.EntityServerScript, "../evil", "Projects", evilPath, evil)}, "catalog")
 	outside := filepath.Join(repo.root, "evil.json")
-	os.WriteFile(outside, []byte("{}"), 0o644)
+	writeFile(t, outside, []byte("{}"))
 	gitRun(t, repo.root, "add", "evil.json")
 	gitRun(t, repo.root, "commit", "-q", "-m", "docs: outside")
 	baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
@@ -357,7 +426,8 @@ func TestPullDeletionStaysInsideExport(t *testing.T) {
 		t.Fatalf("pull: %v", err)
 	}
 	got := repo.log(baseSHA)
-	if len(got) != 2 || strings.Join(got[0].files, ",") != evilPath || got[1].author != "Weg" || repo.inHead("HEAD", evilPath) {
+	if len(got) != 2 || strings.Join(got[0].files, ",") != evilPath || got[1].author != "Weg" ||
+		repo.inHead("HEAD", evilPath) {
 		t.Fatalf("commits = %v, want the removal of %s, then the reconcile", summarize(got), evilPath)
 	}
 	if _, err := os.Stat(outside); err != nil {
@@ -373,24 +443,31 @@ func TestPullDeletionStaysInsideExport(t *testing.T) {
 func TestApplyReplayedCommitRefusesUnsafeRemoval(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "catalog")
-	os.MkdirAll(filepath.Join(dir, "projects", "server_script"), 0o755)
+	mkdirAll(t, filepath.Join(dir, "projects", "server_script"))
 	gitRun(t, root, "init", "-q")
-	os.WriteFile(filepath.Join(root, "evil.json"), []byte("{}"), 0o644)
-	os.WriteFile(filepath.Join(dir, "projects", "server_script", "a.json"), []byte("{}"), 0o644)
+	writeFile(t, filepath.Join(root, "evil.json"), []byte("{}"))
+	writeFile(t, filepath.Join(dir, "projects", "server_script", "a.json"), []byte("{}"))
 	gitRun(t, root, "add", "-A")
 	gitRun(t, root, "commit", "-q", "-m", "base")
 
 	for _, p := range []string{"../evil.json", ".git/config", "/etc/passwd", "projects/../../evil.json"} {
 		touched := map[string]bool{}
-		c := history.ReconstructedCommit{Removed: []string{"projects/server_script/a.json", p}, Author: "A <a@example.com>", Message: "chore: remove"}
-		if ok, err := applyReplayedCommit(t.Context(), newTestEngine(t).git, dir, c, touched); err == nil || ok || !strings.Contains(err.Error(), "refusing") {
+		c := history.ReconstructedCommit{
+			Removed: []string{"projects/server_script/a.json", p}, Author: "A <a@example.com>",
+			Message: "chore: remove",
+		}
+		if ok, err := applyReplayedCommit(t.Context(), newTestEngine(t).git, dir, c, touched); err == nil || ok ||
+			!strings.Contains(err.Error(), "refusing") {
 			t.Errorf("removing %q: committed=%v err=%v, want a refusal", p, ok, err)
 		}
 		if len(touched) != 0 {
 			t.Errorf("removing %q touched %v", p, touched)
 		}
 	}
-	for _, p := range []string{filepath.Join(root, "evil.json"), filepath.Join(dir, "projects", "server_script", "a.json")} {
+	for _, p := range []string{
+		filepath.Join(root, "evil.json"),
+		filepath.Join(dir, "projects", "server_script", "a.json"),
+	} {
 		if _, err := os.Stat(p); err != nil {
 			t.Errorf("%s: %v", p, err)
 		}
@@ -414,8 +491,9 @@ func TestPullWithoutTrashAccess(t *testing.T) {
 		entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep),
 	})
 	baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
-	os.WriteFile(filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(baseSHA), 0o644)
-	if err := repo.pull(deletionsUntil, []remote.Entity{entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep)}); err != nil {
+	writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(baseSHA))
+	if err := repo.pull(deletionsUntil,
+		[]remote.Entity{entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep)}); err != nil {
 		t.Fatalf("pull: %v", err)
 	}
 	got := repo.log(baseSHA)
@@ -431,8 +509,8 @@ func TestPullWithoutTrashAccess(t *testing.T) {
 func TestAdvancePushBaseline(t *testing.T) {
 	dir := t.TempDir()
 	gitRun(t, dir, "init", "-q")
-	os.MkdirAll(filepath.Join(dir, ".weg"), 0o755)
-	os.WriteFile(filepath.Join(dir, "a.json"), []byte("{}"), 0o644)
+	mkdirAll(t, filepath.Join(dir, ".weg"))
+	writeFile(t, filepath.Join(dir, "a.json"), []byte("{}"))
 	gitRun(t, dir, "add", "a.json")
 	gitRun(t, dir, "commit", "-q", "-m", "base")
 	start := gitRun(t, dir, "rev-parse", "HEAD")
@@ -443,7 +521,7 @@ func TestAdvancePushBaseline(t *testing.T) {
 	read := func() string { b, _ := os.ReadFile(baseline); return string(b) }
 
 	e := newTestEngine(t)
-	os.WriteFile(baseline, []byte(start), 0o644)
+	writeFile(t, baseline, []byte(start))
 	e.advancePushBaseline(t.Context(), dir, start, false)
 	if read() != start {
 		t.Errorf("baseline moved over uncommitted changes the pull committed")
@@ -454,7 +532,7 @@ func TestAdvancePushBaseline(t *testing.T) {
 	}
 
 	other := "0000000000000000000000000000000000000000"
-	os.WriteFile(baseline, []byte(other), 0o644)
+	writeFile(t, baseline, []byte(other))
 	e.advancePushBaseline(t.Context(), dir, start, true)
 	if read() != other {
 		t.Errorf("baseline moved over unpushed commits: %s", read())
@@ -474,7 +552,7 @@ func TestSavePushBaseline(t *testing.T) {
 		t.Errorf("unborn HEAD wrote a baseline: %v", err)
 	}
 
-	os.WriteFile(filepath.Join(dir, "a.json"), []byte("{}"), 0o644)
+	writeFile(t, filepath.Join(dir, "a.json"), []byte("{}"))
 	gitRun(t, dir, "add", "a.json")
 	gitRun(t, dir, "commit", "-q", "-m", "base")
 	head := gitRun(t, dir, "rev-parse", "HEAD")
@@ -483,8 +561,8 @@ func TestSavePushBaseline(t *testing.T) {
 		t.Errorf("baseline = %q, want %q", b, head)
 	}
 
-	os.RemoveAll(filepath.Join(dir, ".weg"))
-	os.WriteFile(filepath.Join(dir, ".weg"), nil, 0o644) // a file where the directory goes
+	removeAll(t, filepath.Join(dir, ".weg"))
+	writeFile(t, filepath.Join(dir, ".weg"), nil) // a file where the directory goes
 	e.savePushBaseline(t.Context(), dir)
 	if !recorded(t, e).has(EventWarn, "Could not record the push baseline") {
 		t.Errorf("no warning for a failed write: %v", recorded(t, e).events)
@@ -497,16 +575,16 @@ func TestSavePushBaseline(t *testing.T) {
 func TestAdvancePushBaselineWarnsAboutUnpushedRemovals(t *testing.T) {
 	dir := t.TempDir()
 	gitRun(t, dir, "init", "-q")
-	os.MkdirAll(filepath.Join(dir, ".weg"), 0o755)
-	os.WriteFile(filepath.Join(dir, "a.json"), []byte("{}"), 0o644)
-	os.WriteFile(filepath.Join(dir, "b.json"), []byte("{}"), 0o644)
+	mkdirAll(t, filepath.Join(dir, ".weg"))
+	writeFile(t, filepath.Join(dir, "a.json"), []byte("{}"))
+	writeFile(t, filepath.Join(dir, "b.json"), []byte("{}"))
 	gitRun(t, dir, "add", "a.json", "b.json")
 	gitRun(t, dir, "commit", "-q", "-m", "base")
 	start := gitRun(t, dir, "rev-parse", "HEAD")
 	gitRun(t, dir, "rm", "-q", "a.json")
 	gitRun(t, dir, "commit", "-q", "-m", "chore(sync): reconcile")
 	unpushed := "0000000000000000000000000000000000000000"
-	os.WriteFile(filepath.Join(dir, ".weg", "last_push_commit"), []byte(unpushed), 0o644)
+	writeFile(t, filepath.Join(dir, ".weg", "last_push_commit"), []byte(unpushed))
 
 	e := newTestEngine(t)
 	e.advancePushBaseline(t.Context(), dir, start, true)
@@ -537,15 +615,17 @@ func TestPullKeepsUnpushedLocalFiles(t *testing.T) {
 		entityAt(remote.EntityServerScript, "Gone", "Custom", gonePath, gone),
 		entityAt(remote.EntityServerScript, "Edited", "Custom", editedPath, edited),
 	})
-	os.WriteFile(filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")), 0o644)
+	writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")))
 	// Made locally, committed, not pushed yet.
-	os.WriteFile(filepath.Join(repo.dir, newPath), []byte(`{"doctype": "Server Script", "name": "New"}`), 0o644)
+	writeFile(t, filepath.Join(repo.dir, newPath), []byte(`{"doctype": "Server Script", "name": "New"}`))
 	gitRun(t, repo.dir, "add", newPath)
 	gitRun(t, repo.dir, "commit", "-q", "-m", "feat: new script")
 	// Edited locally, not committed.
-	os.WriteFile(filepath.Join(repo.dir, editedPath), []byte(`{"doctype": "Server Script", "name": "Edited", "script": "e = 2"}`), 0o644)
+	writeFile(t, filepath.Join(repo.dir, editedPath),
+		[]byte(`{"doctype": "Server Script", "name": "Edited", "script": "e = 2"}`))
 
-	if err := repo.pull(deletionsUntil, []remote.Entity{entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep)}); err != nil {
+	if err := repo.pull(deletionsUntil,
+		[]remote.Entity{entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep)}); err != nil {
 		t.Fatalf("pull: %v", err)
 	}
 	if repo.inHead("HEAD", gonePath) {
@@ -570,8 +650,9 @@ func TestPullKeepsEverythingWithUnknownPushBaseline(t *testing.T) {
 		entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep),
 		entityAt(remote.EntityServerScript, "Gone", "Custom", gonePath, gone),
 	})
-	os.WriteFile(filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte("1111111111111111111111111111111111111111"), 0o644)
-	if err := repo.pull(deletionsUntil, []remote.Entity{entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep)}); err != nil {
+	writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte("1111111111111111111111111111111111111111"))
+	if err := repo.pull(deletionsUntil,
+		[]remote.Entity{entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep)}); err != nil {
 		t.Fatalf("pull: %v", err)
 	}
 	if !repo.inHead("HEAD", gonePath) {
@@ -589,10 +670,12 @@ func TestPullKeepsUnreadableDocumentWithVersion(t *testing.T) {
 	repo := newHistoryRepo(t, site, deletionsLastSync, []remote.Entity{
 		entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep),
 	})
-	os.WriteFile(filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")), 0o644)
-	site.versions = []remote.VersionRecord{{Name: "v1", RefDoctype: "Server Script", Docname: "Keep",
-		Owner: "alice@example.com", Creation: "2026-10-20 09:00:00.000000", Data: `{"changed":[["script","k = 1","k = 2"]]}`}}
-	result := &remote.FetchResult{Incomplete: map[remote.EntityType][]string{remote.EntityServerScript: {"Keep (API error (502): bad gateway)"}}}
+	writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")))
+	site.versions = []remote.VersionRecord{{
+		Name: "v1", RefDoctype: "Server Script", Docname: "Keep",
+		Owner: "alice@example.com", Creation: "2026-10-20 09:00:00.000000", Data: `{"changed":[["script","k = 1","k = 2"]]}`,
+	}}
+	result := incompleteScripts("Keep (API error (502): bad gateway)")
 	if err := repo.pullResult(deletionsUntil, result); err != nil {
 		t.Fatalf("pull: %v", err)
 	}
@@ -619,8 +702,10 @@ func TestPullWithoutPushBaseline(t *testing.T) {
 		map[string]any{"name": "Lead-a", "dt": "Lead", "fieldname": "a"},
 		map[string]any{"name": "Lead-b", "dt": "Lead", "fieldname": "b"},
 	}}
-	freshPath, droppedPath, gonePath := "custom/server_script/fresh.json", "custom/server_script/dropped.json", "custom/server_script/gone.json"
-	thingPath, keepPath, leadPath := "custom/doctype/thing/thing.json", "custom/server_script/keep.json", "custom/custom_field/lead.json"
+	freshPath, droppedPath, gonePath := "custom/server_script/fresh.json", "custom/server_script/dropped.json",
+		"custom/server_script/gone.json"
+	thingPath, keepPath, leadPath := "custom/doctype/thing/thing.json", "custom/server_script/keep.json",
+		"custom/custom_field/lead.json"
 	repo := newHistoryRepoIn(t, site, deletionsLastSync, []remote.Entity{
 		entityAt(remote.EntityServerScript, "Dropped", "Custom", droppedPath, dropped),
 		entityAt(remote.EntityServerScript, "Gone", "Custom", gonePath, gone),
@@ -629,7 +714,7 @@ func TestPullWithoutPushBaseline(t *testing.T) {
 		entityAt(remote.EntityCustomField, "Lead", "Custom", leadPath, lead),
 	}, "catalog")
 	// Merged to main, not on the site yet.
-	os.WriteFile(filepath.Join(repo.dir, freshPath), []byte(marshalExport(t, fresh)), 0o644)
+	writeFile(t, filepath.Join(repo.dir, freshPath), []byte(marshalExport(t, fresh)))
 	gitRun(t, repo.dir, "add", freshPath)
 	gitRun(t, repo.dir, "commit", "-q", "-m", "feat: fresh script")
 	baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
@@ -641,7 +726,8 @@ func TestPullWithoutPushBaseline(t *testing.T) {
 		trashRow("d3", "Custom Field", "Lead-b", "bob@example.com", "2026-10-19 10:00:00.000000"),
 		trashRow("d4", "Server Script", "Gone", "bob@example.com", "2026-10-20 10:00:00.000000"), // in the window
 	}
-	if err := repo.pull(deletionsUntil, []remote.Entity{entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep)}); err != nil {
+	if err := repo.pull(deletionsUntil,
+		[]remote.Entity{entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep)}); err != nil {
 		t.Fatalf("pull: %v", err)
 	}
 	got := repo.log(baseSHA)
@@ -668,11 +754,13 @@ func TestPullWithoutBaselineKeepsReintroducedDocument(t *testing.T) {
 	repo := newHistoryRepo(t, site, deletionsLastSync, []remote.Entity{
 		entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep),
 	})
-	os.WriteFile(filepath.Join(repo.dir, revivedPath), []byte(marshalExport(t, revived)), 0o644)
+	writeFile(t, filepath.Join(repo.dir, revivedPath), []byte(marshalExport(t, revived)))
 	gitRun(t, repo.dir, "add", revivedPath)
 	gitRun(t, repo.dir, "commit", "-q", "-m", "feat: bring Revived back")
-	site.deleted = []map[string]string{trashRow("d1", "Server Script", "Revived", "alice@example.com", "2025-03-01 10:00:00.000000")}
-	if err := repo.pull(deletionsUntil, []remote.Entity{entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep)}); err != nil {
+	site.deleted = []map[string]string{trashRow("d1", "Server Script", "Revived", "alice@example.com",
+		"2025-03-01 10:00:00.000000")}
+	if err := repo.pull(deletionsUntil,
+		[]remote.Entity{entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep)}); err != nil {
 		t.Fatalf("pull: %v", err)
 	}
 	if !repo.inHead("HEAD", revivedPath) {
@@ -692,8 +780,9 @@ func TestPullCreditsOnlyDeletionsInWindow(t *testing.T) {
 		entityAt(remote.EntityServerScript, "Dropped", "Custom", droppedPath, dropped),
 	})
 	baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
-	os.WriteFile(filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(baseSHA), 0o644)
-	site.deleted = []map[string]string{trashRow("d1", "Server Script", "Dropped", "alice@example.com", "2026-10-19 09:00:00.000000")}
+	writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(baseSHA))
+	site.deleted = []map[string]string{trashRow("d1", "Server Script", "Dropped", "alice@example.com",
+		"2026-10-19 09:00:00.000000")}
 	if err := repo.pull(deletionsUntil, nil); err != nil {
 		t.Fatalf("pull: %v", err)
 	}
@@ -714,7 +803,7 @@ func TestPullKeepsRecordRestoredInWindow(t *testing.T) {
 		baseline bool
 		result   *remote.FetchResult
 	}{
-		{"incomplete fetch", true, &remote.FetchResult{Incomplete: map[remote.EntityType][]string{remote.EntityServerScript: {"Keep (API error (502): bad gateway)"}}}},
+		{"incomplete fetch", true, incompleteScripts("Keep (API error (502): bad gateway)")},
 		{"short list", false, &remote.FetchResult{}},
 		{"short list with baseline", true, &remote.FetchResult{}},
 	} {
@@ -724,9 +813,10 @@ func TestPullKeepsRecordRestoredInWindow(t *testing.T) {
 				entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep),
 			})
 			if tc.baseline {
-				os.WriteFile(filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")), 0o644)
+				writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")))
 			}
-			site.deleted = []map[string]string{trashRow("d1", "Server Script", "Keep", "alice@example.com", "2026-10-20 10:00:00.000000")}
+			site.deleted = []map[string]string{trashRow("d1", "Server Script", "Keep", "alice@example.com",
+				"2026-10-20 10:00:00.000000")}
 			site.docs = map[string]map[string]any{"Server Script/Keep": keep}
 			if err := repo.pullResult(deletionsUntil, tc.result); err != nil {
 				t.Fatalf("pull: %v", err)
@@ -754,7 +844,7 @@ func TestPullAsksTheSiteForEachRow(t *testing.T) {
 		repo := newHistoryRepo(t, site, deletionsLastSync, []remote.Entity{
 			entityAt(remote.EntityCustomField, "Lead", "Custom", leadPath, lead),
 		})
-		os.WriteFile(filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")), 0o644)
+		writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")))
 		site.docs = map[string]map[string]any{"Custom Field/Lead-a": row("a")}
 		if err := repo.pull(deletionsUntil, nil); err != nil {
 			t.Fatalf("pull: %v", err)
@@ -766,12 +856,15 @@ func TestPullAsksTheSiteForEachRow(t *testing.T) {
 	t.Run("short page", func(t *testing.T) {
 		site := newFakeHistorySite(t)
 		sys := copyDoc(row("e"), "is_system_generated", 1)
-		committed := map[string]any{"doctype": "Lead", "custom_fields": []any{row("a"), row("b"), row("c"), row("d"), row("e")}}
+		committed := map[string]any{
+			"doctype":       "Lead",
+			"custom_fields": []any{row("a"), row("b"), row("c"), row("d"), row("e")},
+		}
 		leadPath := "custom/custom_field/lead.json"
 		repo := newHistoryRepo(t, site, deletionsLastSync, []remote.Entity{
 			entityAt(remote.EntityCustomField, "Lead", "Custom", leadPath, committed),
 		})
-		os.WriteFile(filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")), 0o644)
+		writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")))
 		site.docs = map[string]map[string]any{"Custom Field/Lead-b": row("b"), "Custom Field/Lead-e": sys}
 		site.docStatus = map[string]int{"Custom Field/Lead-d": http.StatusTooManyRequests}
 		current := []remote.Entity{entityAt(remote.EntityCustomField, "Lead", "Custom", leadPath,
@@ -804,7 +897,7 @@ func TestPullConfirmsModuleMoves(t *testing.T) {
 		entityAt(remote.EntityWorkflow, "Flow", "Custom", paths["flow"], flow),
 		entityAt(remote.EntityReport, "Hours", "Custom", paths["report"], report),
 	})
-	os.WriteFile(filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")), 0o644)
+	writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")))
 	site.docs = map[string]map[string]any{
 		"Client Script/Old":        old,
 		"Report/Hours":             report,
@@ -835,14 +928,20 @@ func TestPullConfirmsModuleMoves(t *testing.T) {
 func TestPullKeepsWhatTheSiteStillHas(t *testing.T) {
 	site := newFakeHistorySite(t)
 	listed := map[string]any{"doctype": "Server Script", "name": "Listed", "script": "l = 1"}
-	lead := map[string]any{"doctype": "Lead", "custom_fields": []any{map[string]any{"name": "Lead-a", "dt": "Lead", "fieldname": "a"}}}
+	lead := map[string]any{
+		"doctype":       "Lead",
+		"custom_fields": []any{map[string]any{"name": "Lead-a", "dt": "Lead", "fieldname": "a"}},
+	}
 	listedPath, leadPath := "custom/server_script/listed.json", "custom/custom_field/lead.json"
 	repo := newHistoryRepo(t, site, deletionsLastSync, []remote.Entity{
 		entityAt(remote.EntityServerScript, "Listed", "Custom", listedPath, listed),
 		entityAt(remote.EntityCustomField, "Lead", "Custom", leadPath, lead),
 	})
-	os.WriteFile(filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")), 0o644)
-	site.docs = map[string]map[string]any{"Server Script/Listed": listed, "Custom Field/Lead-a": {"name": "Lead-a", "dt": "Lead"}}
+	writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")))
+	site.docs = map[string]map[string]any{
+		"Server Script/Listed": listed,
+		"Custom Field/Lead-a":  {"name": "Lead-a", "dt": "Lead"},
+	}
 	for _, mode := range []string{"history", "snapshot"} {
 		var err error
 		if mode == "history" {
@@ -850,7 +949,8 @@ func TestPullKeepsWhatTheSiteStillHas(t *testing.T) {
 		} else {
 			t.Chdir(repo.dir)
 			fetcher := history.NewFetcher(remote.NewClient(site.server.URL, "key", "secret"), repo.config)
-			err = newTestEngine(t).pullSnapshot(t.Context(), repo.config, fetcher, &remote.FetchResult{}, deletionsUntil.Add(time.Hour), "")
+			err = newTestEngine(t).pullSnapshot(t.Context(), repo.config, fetcher, &remote.FetchResult{},
+				deletionsUntil.Add(time.Hour), "")
 		}
 		if err != nil {
 			t.Fatalf("%s pull: %v", mode, err)
@@ -869,10 +969,12 @@ func TestPullWarnsWhenADeletionTakesLocalWork(t *testing.T) {
 	site := newFakeHistorySite(t)
 	gone := map[string]any{"doctype": "Server Script", "name": "Gone", "script": "g = 1"}
 	gonePath := "custom/server_script/gone.json"
-	repo := newHistoryRepo(t, site, deletionsLastSync, []remote.Entity{entityAt(remote.EntityServerScript, "Gone", "Custom", gonePath, gone)})
-	os.WriteFile(filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")), 0o644)
-	os.WriteFile(filepath.Join(repo.dir, gonePath), []byte(`{"name": "Gone", "script": "g = 2"}`), 0o644)
-	site.deleted = []map[string]string{trashRow("d1", "Server Script", "Gone", "alice@example.com", "2026-10-20 10:00:00.000000")}
+	repo := newHistoryRepo(t, site, deletionsLastSync,
+		[]remote.Entity{entityAt(remote.EntityServerScript, "Gone", "Custom", gonePath, gone)})
+	writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")))
+	writeFile(t, filepath.Join(repo.dir, gonePath), []byte(`{"name": "Gone", "script": "g = 2"}`))
+	site.deleted = []map[string]string{trashRow("d1", "Server Script", "Gone", "alice@example.com",
+		"2026-10-20 10:00:00.000000")}
 
 	if err := repo.pull(deletionsUntil, nil); err != nil {
 		t.Fatalf("pull: %v", err)
