@@ -65,6 +65,7 @@ func runRestart(cmd *cobra.Command, args []string) error {
 	// Load runtime config to get RunID for precise process killing
 	if rtConfig, err := runtime.Load(benchPath); err == nil {
 		mgr.RunID = rtConfig.RunID
+		mgr.ProcessComposePort = rtConfig.Ports.ProcessCompose
 	}
 
 	// Stop services - use fast stop by default for quick restarts
