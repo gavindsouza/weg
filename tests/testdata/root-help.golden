@@ -61,7 +61,6 @@ Weg Itself:
   convert     Convert between app-centric and bench-centric modes
   self        Manage weg itself and its dependencies
   version     Show version information
-  workspace   Manage expanded code workspace
 
 Additional Commands:
   completion  Generate the autocompletion script for the specified shell

@@ -25,7 +25,6 @@ import (
 	"github.com/gavindsouza/weg/cmd/scheduler"
 	"github.com/gavindsouza/weg/cmd/site"
 	"github.com/gavindsouza/weg/cmd/user"
-	"github.com/gavindsouza/weg/cmd/workspace"
 	"github.com/spf13/cobra"
 )
 
@@ -145,7 +144,6 @@ func init() {
 	rootCmd.AddCommand(scheduler.SchedulerCmd)
 	rootCmd.AddCommand(site.SiteCmd)
 	rootCmd.AddCommand(user.UserCmd)
-	rootCmd.AddCommand(workspace.WorkspaceCmd)
 
 	// Group commands in the root help output
 	rootCmd.AddGroup(
@@ -166,7 +164,7 @@ func init() {
 		{groupSiteData, []*cobra.Command{site.SiteCmd, db.DbCmd, doc.DocCmd, doctype.DoctypeCmd, user.UserCmd, fixtures.FixturesCmd, cache.CacheCmd, scheduler.SchedulerCmd, api.ApiCmd, pyCmd, execCmd}},
 		{groupApps, []*cobra.Command{addCmd, removeCmd, app.AppCmd, updateCmd, upgradeCmd}},
 		{groupDeployment, []*cobra.Command{remote.RemoteCmd, benchCmd}},
-		{groupWegItself, []*cobra.Command{selfCmd, workspace.WorkspaceCmd, versionCmd, convertCmd}},
+		{groupWegItself, []*cobra.Command{selfCmd, versionCmd, convertCmd}},
 	} {
 		for _, c := range gc.cmds {
 			c.GroupID = gc.id

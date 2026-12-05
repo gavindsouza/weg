@@ -95,7 +95,6 @@ func TestGolden_Help(t *testing.T) {
 		{"self-help", []string{"self"}},
 		{"site-help", []string{"site"}},
 		{"user-help", []string{"user"}},
-		{"workspace-help", []string{"workspace"}},
 		// Key single commands
 		{"start-help", []string{"start"}},
 		{"sync-help", []string{"sync"}},
