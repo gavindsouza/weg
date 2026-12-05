@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	wegerrors "github.com/gavindsouza/weg/internal/errors"
+	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/remote/history"
@@ -44,18 +44,18 @@ func Pull(ctx context.Context, opts PullOptions) (*DryRun, error) {
 	e.git = gitx.New(opts.Runner)
 	// Check if we're in a remote site directory
 	if !remote.IsRemoteSite(".") {
-		return nil, wegerrors.NotFound("remote clone", ".weg/site.toml")
+		return nil, errs.Usage(errs.CodeNoProject, `remote clone ".weg/site.toml" not found`)
 	}
 
 	// Load config and credentials
 	config, err := remote.LoadSiteConfig(".")
 	if err != nil {
-		return nil, wegerrors.Config("site.toml", "read", err)
+		return nil, errs.Failure(errs.CodeConfig, "failed to read site.toml", err)
 	}
 
 	creds, err := remote.LoadCredentials(".")
 	if err != nil {
-		return nil, wegerrors.Config("credentials", "read", err)
+		return nil, errs.Failure(errs.CodeConfig, "failed to read credentials", err)
 	}
 
 	// Connect
@@ -176,7 +176,7 @@ func (e *engine) pullSnapshot(ctx context.Context, config *remote.SiteConfig, fe
 	// Update config
 	config.Sync.LastSync = syncedAt
 	if err := config.Save("."); err != nil {
-		return wegerrors.Config("site.toml", "write", err)
+		return errs.Failure(errs.CodeConfig, "failed to write site.toml", err)
 	}
 
 	// Check for changes and commit. Only the export is staged: in a
@@ -225,7 +225,7 @@ func (e *engine) pullWithHistory(ctx context.Context, config *remote.SiteConfig,
 			config.Sync.LastSync = syncedAt
 			if err := config.Save("."); err != nil {
 				config.Sync.LastSync = prev
-				return nil, wegerrors.Config("site.toml", "write", err)
+				return nil, errs.Failure(errs.CodeConfig, "failed to write site.toml", err)
 			}
 			return func() {
 				config.Sync.LastSync = prev

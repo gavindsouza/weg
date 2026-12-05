@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	wegerrors "github.com/gavindsouza/weg/internal/errors"
+	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
@@ -485,7 +485,7 @@ func TestReconstructHistoryPullFetchFailure(t *testing.T) {
 	now := []remote.Entity{{Type: remote.EntityServerScript, Name: "Calc", Module: "Projects",
 		Data: copyDoc(script, "script", "x = 2"), FilePath: path}}
 	err := repo.pull(time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC), now)
-	if err == nil || wegerrors.ExitCode(err) == 0 {
+	if err == nil || errs.ExitCode(err) == 0 {
 		t.Fatalf("pull error = %v, want a non-zero exit", err)
 	}
 	log := repo.log(baseSHA)
@@ -520,7 +520,7 @@ func TestReconstructHistoryPullUnknownTimeZone(t *testing.T) {
 	now := []remote.Entity{{Type: remote.EntityServerScript, Name: "Calc", Module: "Projects",
 		Data: copyDoc(script, "script", "x = 2"), FilePath: path}}
 	err := repo.pull(time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC), now)
-	if err == nil || wegerrors.ExitCode(err) == 0 || !strings.Contains(err.Error(), "time zone") {
+	if err == nil || errs.ExitCode(err) == 0 || !strings.Contains(err.Error(), "time zone") {
 		t.Fatalf("pull error = %v, want a non-zero exit naming the time zone", err)
 	}
 	if n := site.versionCalls.Load(); n != 0 {

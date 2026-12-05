@@ -31,6 +31,9 @@ const (
 	CodeUnsupportedVersion = "unsupported_version"
 	CodeGit                = "git"
 	CodeUnsafeArgument     = "unsafe_argument"
+	CodeExportExists       = "export_exists"
+	CodeNoCredentials      = "no_credentials"
+	CodeConfig             = "config"
 )
 
 // Error is a failure with a stable code and an exit status.

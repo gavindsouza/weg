@@ -20,7 +20,6 @@ import (
 	"syscall"
 	"time"
 
-	wegerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/gitx"
@@ -95,7 +94,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 				return fmt.Errorf("failed to prepare resume: %w", err)
 			}
 		} else {
-			return wegerrors.Validation("path", fmt.Sprintf("directory %s already exists", dirName))
+			return errs.Usage(errs.CodeExportExists, fmt.Sprintf("invalid path: directory %s already exists", dirName))
 		}
 	}
 
@@ -136,7 +135,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	// Interactive prompt if needed
 	if apiKey == "" || apiSecret == "" {
 		if opts.NonInteractive || opts.Prompt == nil {
-			return wegerrors.Validation("credentials", "credentials required: set WEG_API_KEY and WEG_API_SECRET, use --api-key/--api-secret, or save globally with 'weg remote login'")
+			return errs.Usage(errs.CodeNoCredentials, "invalid credentials: credentials required: set WEG_API_KEY and WEG_API_SECRET, use --api-key/--api-secret, or save globally with 'weg remote login'")
 		}
 
 		e.step("")
@@ -165,7 +164,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	}
 
 	if apiKey == "" || apiSecret == "" {
-		return wegerrors.Validation("credentials", "API key and secret are required")
+		return errs.Usage(errs.CodeNoCredentials, "invalid credentials: API key and secret are required")
 	}
 
 	// Create client and test connection
@@ -262,7 +261,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 
 	// Save config
 	if err := config.Save(dirName); err != nil {
-		return wegerrors.Config("site.toml", "write", err)
+		return errs.Failure(errs.CodeConfig, "failed to write site.toml", err)
 	}
 
 	// Save credentials (gitignored)
@@ -273,7 +272,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 		},
 	}
 	if err := creds.Save(dirName); err != nil {
-		return wegerrors.Config("credentials", "write", err)
+		return errs.Failure(errs.CodeConfig, "failed to write credentials", err)
 	}
 
 	// Ensure credentials are gitignored
@@ -320,7 +319,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	// Update sync timestamp
 	config.Sync.LastSync = syncedAt
 	if err := config.Save(dirName); err != nil {
-		return wegerrors.Config("site.toml", "write", err)
+		return errs.Failure(errs.CodeConfig, "failed to write site.toml", err)
 	}
 
 	// Create git commits
@@ -518,7 +517,7 @@ func (e *engine) replayHistory(ctx context.Context, run historyRun, touched map[
 	loc, tzErr := fetcher.SiteLocation(ctx)
 	switch {
 	case tzErr != nil && !run.since.IsZero():
-		return wegerrors.Operation("pull", "cannot place last_sync in site time, so the version window is unknown; nothing was replayed and last_sync is unchanged", tzErr)
+		return errs.Failure(errs.CodeFailure, "pull failed: cannot place last_sync in site time, so the version window is unknown; nothing was replayed and last_sync is unchanged", tzErr)
 	case tzErr != nil:
 		e.warn("%v; treating site times as UTC, so commit dates may be off by the site's UTC offset", tzErr)
 	default:
