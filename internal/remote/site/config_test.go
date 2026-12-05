@@ -247,36 +247,6 @@ func TestIsRemoteSite(t *testing.T) {
 	}
 }
 
-func TestEnsureGitignore(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	// Create .weg directory
-	wegDir := filepath.Join(tmpDir, ".weg")
-	if err := os.MkdirAll(wegDir, 0755); err != nil {
-		t.Fatalf("failed to create .weg directory: %v", err)
-	}
-
-	if err := EnsureGitignore(tmpDir); err != nil {
-		t.Fatalf("failed to ensure gitignore: %v", err)
-	}
-
-	// Verify .gitignore exists and contains credentials.toml
-	gitignorePath := filepath.Join(wegDir, ".gitignore")
-	content, err := os.ReadFile(gitignorePath)
-	if err != nil {
-		t.Fatalf("failed to read .gitignore: %v", err)
-	}
-
-	if string(content) == "" {
-		t.Error("gitignore should not be empty")
-	}
-
-	// Check it contains credentials.toml
-	if !contains(string(content), "credentials.toml") {
-		t.Error("gitignore should contain credentials.toml")
-	}
-}
-
 func TestExtractHost(t *testing.T) {
 	tests := []struct {
 		url      string
@@ -294,17 +264,4 @@ func TestExtractHost(t *testing.T) {
 			t.Errorf("ExtractHost(%s) = %s, expected %s", tt.url, result, tt.expected)
 		}
 	}
-}
-
-func contains(s, substr string) bool {
-	return len(s) >= len(substr) && (s == substr || len(s) > 0 && containsHelper(s, substr))
-}
-
-func containsHelper(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
-		}
-	}
-	return false
 }

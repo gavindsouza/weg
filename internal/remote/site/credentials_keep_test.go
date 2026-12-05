@@ -5,13 +5,18 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/BurntSushi/toml"
+	"github.com/gavindsouza/weg/internal/files/credfile"
+	"github.com/gavindsouza/weg/internal/fsutil"
 )
 
 func decodeMap(t *testing.T, path string) map[string]any {
 	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	m := map[string]any{}
-	if _, err := toml.DecodeFile(path, &m); err != nil {
+	if err := credfile.Decode(data, &m); err != nil {
 		t.Fatal(err)
 	}
 	return m
@@ -27,8 +32,9 @@ func TestCredentialSavesKeepCloudTokens(t *testing.T) {
 	xdg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdg)
 	gp := filepath.Join(xdg, "weg", "credentials.toml")
-	os.MkdirAll(filepath.Dir(gp), 0755)
-	os.WriteFile(gp, []byte("[cloud.frappe]\ntoken = \"a:b\"\n"), 0600)
+	if err := fsutil.AtomicWrite(gp, []byte("[cloud.frappe]\ntoken = \"a:b\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := SaveGlobalCredentials("erp.example.com", &CredentialAuth{APIKey: "k", APISecret: "s"}); err != nil {
 		t.Fatal(err)
@@ -54,8 +60,9 @@ func TestCredentialSavesKeepCloudTokens(t *testing.T) {
 
 	dir := t.TempDir()
 	lp := filepath.Join(dir, ".weg", "credentials.toml")
-	os.MkdirAll(filepath.Dir(lp), 0755)
-	os.WriteFile(lp, []byte("[cloud.frappe]\ntoken = \"a:b\"\n"), 0600)
+	if err := fsutil.AtomicWrite(lp, []byte("[cloud.frappe]\ntoken = \"a:b\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := (&Credentials{Auth: CredentialAuth{APIKey: "lk", APISecret: "ls"}}).Save(dir); err != nil {
 		t.Fatal(err)
 	}

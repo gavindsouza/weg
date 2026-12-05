@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gavindsouza/weg/internal/remote/export"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/gavindsouza/weg/internal/workspace"
 )
@@ -73,7 +74,7 @@ func TestRemoteSiteSetupWorkflow(t *testing.T) {
 	}
 
 	// Step 5: Ensure gitignore is created and protects credentials
-	if err := remote.EnsureGitignore(tmpDir); err != nil {
+	if err := export.WriteStateIgnore(tmpDir); err != nil {
 		t.Fatalf("Failed to ensure gitignore: %v", err)
 	}
 

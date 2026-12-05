@@ -274,7 +274,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	}
 
 	// Ensure credentials are gitignored
-	if err := remote.EnsureGitignore(dirName); err != nil {
+	if err := export.WriteStateIgnore(dirName); err != nil {
 		return fmt.Errorf("failed to create gitignore: %w", err)
 	}
 

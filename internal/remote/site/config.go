@@ -256,12 +256,8 @@ func ExtractHost(urlStr string) string {
 
 // SaveCredentials writes credentials to .weg/credentials.toml
 func (c *Credentials) Save(dir string) error {
-	wegDir := filepath.Join(dir, ".weg")
-	if err := os.MkdirAll(wegDir, 0755); err != nil {
-		return fmt.Errorf("failed to create .weg directory: %w", err)
-	}
-
-	if err := credfile.UpdateTable(filepath.Join(wegDir, "credentials.toml"), "auth", c.Auth, 0600); err != nil {
+	path := filepath.Join(dir, ".weg", "credentials.toml")
+	if err := credfile.UpdateTable(path, "auth", c.Auth, 0o600); err != nil {
 		return fmt.Errorf("failed to write credentials: %w", err)
 	}
 	return nil
@@ -301,11 +297,6 @@ func SaveGlobalCredentials(siteHost string, auth *CredentialAuth) error {
 	globalDir, err := GlobalConfigDir()
 	if err != nil {
 		return err
-	}
-
-	// Ensure directory exists
-	if err := os.MkdirAll(globalDir, 0755); err != nil {
-		return fmt.Errorf("failed to create config directory: %w", err)
 	}
 
 	// Load existing credentials
@@ -357,20 +348,4 @@ func IsRemoteSite(dir string) bool {
 	configPath := filepath.Join(dir, ".weg", "site.toml")
 	_, err := os.Stat(configPath)
 	return err == nil
-}
-
-// EnsureGitignore ensures sensitive/local files are in .gitignore
-func EnsureGitignore(dir string) error {
-	gitignorePath := filepath.Join(dir, ".weg", ".gitignore")
-	content := `# Credentials - NEVER commit
-credentials.toml
-
-# Local state - machine-specific
-last_push_commit
-workspace_state.json
-
-# Resumable version-history staging cache
-tmp/
-`
-	return os.WriteFile(gitignorePath, []byte(content), 0644)
 }

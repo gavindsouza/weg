@@ -19,6 +19,7 @@ import (
 	"time"
 
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
+	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
@@ -249,7 +250,7 @@ func newHistoryRepoIn(t *testing.T, site *fakeHistorySite, lastSync time.Time, b
 	if err := cfg.Save(dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := remote.EnsureGitignore(dir); err != nil {
+	if err := export.WriteStateIgnore(dir); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeAllEntities(dir, base, filepath.Join(dir, "modules.txt")); err != nil {
