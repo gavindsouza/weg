@@ -1,0 +1,13 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":semanticCommits", "helpers:pinGitHubActionDigests"],
+  "minimumReleaseAge": "14 days",
+  "postUpdateOptions": ["gomodTidy"],
+  "nix": { "enabled": true },
+  "lockFileMaintenance": { "enabled": true, "schedule": ["before 6am on monday"] },
+  "packageRules": [
+    { "matchManagers": ["github-actions"], "semanticCommitType": "ci" },
+    { "matchManagers": ["gomod"], "semanticCommitType": "chore", "semanticCommitScope": "deps" },
+    { "matchManagers": ["nix"], "semanticCommitType": "chore", "semanticCommitScope": "nix" }
+  ]
+}
