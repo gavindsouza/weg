@@ -3,6 +3,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 Commit generation from entity version history.
 */
+
 package history
 
 import (
@@ -55,11 +56,7 @@ func deepCopyMap(m map[string]any) map[string]any {
 }
 
 // parseVersionData extracts meaningful change info from version data JSON
-func parseVersionData(
-	data string, entityType site.EntityType,
-) (action string, changes []versionChange, addedRows, removedRows int) {
-	action = "update"
-
+func parseVersionData(data string) (action string, changes []versionChange, addedRows, removedRows int) {
 	if data == "" {
 		return "create", nil, 0, 0
 	}
@@ -69,40 +66,57 @@ func parseVersionData(
 		return "update", nil, 0, 0
 	}
 
-	// Extract changed fields with values
-	if changed, ok := versionData["changed"].([]any); ok {
-		for _, c := range changed {
-			if arr, ok := c.([]any); ok && len(arr) >= 1 {
-				if fieldName, ok := arr[0].(string); ok {
-					vc := versionChange{field: fieldName}
-					if len(arr) >= 2 {
-						vc.oldValue = arr[1]
-					}
-					if len(arr) >= 3 {
-						vc.newValue = arr[2]
-					}
-					changes = append(changes, vc)
-				}
-			}
-		}
-	}
-
-	// Check for row additions (child tables)
-	if added, ok := versionData["added"].([]any); ok {
-		addedRows = len(added)
-	}
-
-	// Check for row removals
-	if removed, ok := versionData["removed"].([]any); ok {
-		removedRows = len(removed)
-	}
+	changes = fieldChanges(versionData["changed"])
+	addedRows = listLen(versionData["added"])     // child table row additions
+	removedRows = listLen(versionData["removed"]) // child table row removals
 
 	// Determine action - creation if no field changes but rows added
+	action = "update"
 	if len(changes) == 0 && addedRows > 0 && removedRows == 0 {
 		action = "create"
 	}
 
 	return action, changes, addedRows, removedRows
+}
+
+// fieldChanges extracts the changed fields with their values from a
+// Version's "changed" list ([[field, old, new], ...]).
+func fieldChanges(changed any) []versionChange {
+	list, _ := changed.([]any)
+	var changes []versionChange
+	for _, c := range list {
+		if vc, ok := fieldChange(c); ok {
+			changes = append(changes, vc)
+		}
+	}
+	return changes
+}
+
+// fieldChange unpacks one [field, old, new] entry; old and new may be
+// missing.
+func fieldChange(c any) (versionChange, bool) {
+	arr, ok := c.([]any)
+	if !ok || len(arr) < 1 {
+		return versionChange{}, false
+	}
+	fieldName, ok := arr[0].(string)
+	if !ok {
+		return versionChange{}, false
+	}
+	vc := versionChange{field: fieldName}
+	if len(arr) >= 2 {
+		vc.oldValue = arr[1]
+	}
+	if len(arr) >= 3 {
+		vc.newValue = arr[2]
+	}
+	return vc, true
+}
+
+// listLen is the length of a JSON list value, 0 for anything else.
+func listLen(v any) int {
+	list, _ := v.([]any)
+	return len(list)
 }
 
 // describeChanges generates a human-readable description of changes
@@ -191,30 +205,24 @@ func describeFieldChange(c versionChange, entityType site.EntityType) string {
 
 // describeRowType returns a human-readable name for child table rows
 func describeRowType(entityType site.EntityType, count int) string {
-	plural := count != 1
+	return pluralize(rowNoun(entityType), count)
+}
 
+// rowNoun names one child table row of an entity type.
+func rowNoun(entityType site.EntityType) string {
 	switch entityType {
 	case site.EntityDocType:
-		if plural {
-			return "fields"
-		}
 		return "field"
 	case site.EntityReport:
-		if plural {
-			return "columns"
-		}
 		return "column"
 	case site.EntityWorkflow:
-		if plural {
-			return "states"
-		}
 		return "state"
-	default:
-		if plural {
-			return "rows"
-		}
+	case site.EntityCustomField, site.EntityPropertySetter, site.EntityClientScript, site.EntityServerScript,
+		site.EntityPrintFormat, site.EntityNotification, site.EntityWorkspace, site.EntityLetterHead,
+		site.EntityWebTemplate, site.EntityNumberCard, site.EntityDashboard, site.EntityDashboardChart:
 		return "row"
 	}
+	return "row"
 }
 
 // isTruthy checks if a value represents a truthy state
@@ -237,7 +245,7 @@ func isTruthy(v any) bool {
 
 // generateCommitMessage creates a conventional commit message for a history entry
 func generateCommitMessage(entry HistoryEntry) string {
-	action, changes, addedRows, removedRows := parseVersionData(entry.VersionData, entry.EntityType)
+	action, changes, addedRows, removedRows := parseVersionData(entry.VersionData)
 
 	// Override action if entry has one
 	if entry.Action != "" {
@@ -245,7 +253,7 @@ func generateCommitMessage(entry HistoryEntry) string {
 	}
 
 	// Get smart scope and description based on entity type and metadata
-	scope, description, prefix := buildSmartCommitParts(entry, action, changes, addedRows, removedRows)
+	scope, description, prefix := buildSmartCommitParts(entry, changes, addedRows, removedRows)
 
 	// Build conventional commit message
 	switch action {
@@ -262,174 +270,179 @@ func generateCommitMessage(entry HistoryEntry) string {
 }
 
 // buildSmartCommitParts extracts scope, description, and prefix from entity metadata
-func buildSmartCommitParts(entry HistoryEntry, action string, changes []versionChange, addedRows, removedRows int) (scope, description, prefix string) {
-	prefix = "chore" // default
+func buildSmartCommitParts(
+	entry HistoryEntry, changes []versionChange, addedRows, removedRows int,
+) (scope, description, prefix string) {
 	data := entry.EntityData
 
 	switch entry.EntityType {
 	case site.EntityServerScript:
 		return buildServerScriptCommit(entry, data, changes, addedRows, removedRows)
-
 	case site.EntityClientScript:
 		return buildClientScriptCommit(entry, data, changes)
-
 	case site.EntityReport:
 		return buildReportCommit(entry, changes, addedRows, removedRows)
-
 	case site.EntityDocType:
 		return buildDocTypeCommit(entry, changes, addedRows, removedRows)
-
 	case site.EntityWorkflow:
-		// Workflow scope is the target doctype
-		if data != nil {
-			if docType := getString(data, "document_type"); docType != "" {
-				scope = docType
-			} else {
-				scope = entry.DocName
-			}
-		} else {
-			scope = entry.DocName
-		}
-		description = describeChanges(changes, addedRows, removedRows, entry.EntityType)
-		if description == "" {
-			description = "update workflow"
-		}
-		return scope, description, "chore"
-
+		return buildWorkflowCommit(entry, data, changes, addedRows, removedRows)
 	case site.EntityCustomField:
-		// Custom field scope is the target doctype
-		if data != nil {
-			if dt := getString(data, "dt"); dt != "" {
-				scope = dt
-				description = fmt.Sprintf("update custom field %s", entry.DocName)
-				return scope, description, "chore"
-			}
-		}
-		scope = "custom-field"
-		description = describeChanges(changes, addedRows, removedRows, entry.EntityType)
-		if description == "" {
-			description = fmt.Sprintf("update %s", entry.DocName)
-		}
-		return scope, description, "chore"
-
+		return buildCustomFieldCommit(entry, data, changes, addedRows, removedRows)
 	case site.EntityPropertySetter:
-		// Property setter scope is the target doctype
-		if data != nil {
-			if docType := getString(data, "doc_type"); docType != "" {
-				scope = docType
-				fieldName := getString(data, "field_name")
-				property := getString(data, "property")
-				if fieldName != "" && property != "" {
-					description = fmt.Sprintf("set %s.%s property", fieldName, property)
-				} else {
-					description = fmt.Sprintf("update property setter")
-				}
-				return scope, description, "chore"
-			}
-		}
-		scope = "property-setter"
-		return scope, fmt.Sprintf("update %s", entry.DocName), "chore"
-
+		return buildPropertySetterCommit(entry, data)
 	case site.EntityNotification:
-		// Notification scope is the target doctype
-		if data != nil {
-			if docType := getString(data, "document_type"); docType != "" {
-				scope = docType
-				description = fmt.Sprintf("update %s notification", entry.DocName)
-				return scope, description, "chore"
-			}
-		}
-		scope = "notification"
-		return scope, fmt.Sprintf("update %s", entry.DocName), "chore"
+		return buildNotificationCommit(entry, data)
+	case site.EntityPrintFormat, site.EntityWorkspace, site.EntityLetterHead, site.EntityWebTemplate,
+		site.EntityNumberCard, site.EntityDashboard, site.EntityDashboardChart:
+		return buildGenericCommit(entry, changes, addedRows, removedRows)
+	}
+	return buildGenericCommit(entry, changes, addedRows, removedRows)
+}
 
-	default:
-		scope = strings.ReplaceAll(strings.ToLower(string(entry.EntityType)), "_", "-")
-		description = describeChanges(changes, addedRows, removedRows, entry.EntityType)
-		if description == "" {
-			description = fmt.Sprintf("update %s", entry.DocName)
+// buildWorkflowCommit creates commit parts for workflows: the scope is the
+// target doctype.
+func buildWorkflowCommit(
+	entry HistoryEntry, data map[string]any, changes []versionChange, addedRows, removedRows int,
+) (scope, description, prefix string) {
+	scope = getString(data, "document_type")
+	if scope == "" {
+		scope = entry.DocName
+	}
+	description = describeChanges(changes, addedRows, removedRows, entry.EntityType)
+	if description == "" {
+		description = "update workflow"
+	}
+	return scope, description, "chore"
+}
+
+// buildCustomFieldCommit creates commit parts for custom fields: the scope
+// is the target doctype.
+func buildCustomFieldCommit(
+	entry HistoryEntry, data map[string]any, changes []versionChange, addedRows, removedRows int,
+) (scope, description, prefix string) {
+	if dt := getString(data, "dt"); dt != "" {
+		return dt, fmt.Sprintf("update custom field %s", entry.DocName), "chore"
+	}
+	description = describeChanges(changes, addedRows, removedRows, entry.EntityType)
+	if description == "" {
+		description = fmt.Sprintf("update %s", entry.DocName)
+	}
+	return "custom-field", description, "chore"
+}
+
+// buildPropertySetterCommit creates commit parts for property setters: the
+// scope is the target doctype.
+func buildPropertySetterCommit(entry HistoryEntry, data map[string]any) (scope, description, prefix string) {
+	docType := getString(data, "doc_type")
+	if docType == "" {
+		return "property-setter", fmt.Sprintf("update %s", entry.DocName), "chore"
+	}
+	fieldName := getString(data, "field_name")
+	property := getString(data, "property")
+	if fieldName != "" && property != "" {
+		return docType, fmt.Sprintf("set %s.%s property", fieldName, property), "chore"
+	}
+	return docType, "update property setter", "chore"
+}
+
+// buildNotificationCommit creates commit parts for notifications: the scope
+// is the target doctype.
+func buildNotificationCommit(entry HistoryEntry, data map[string]any) (scope, description, prefix string) {
+	if docType := getString(data, "document_type"); docType != "" {
+		return docType, fmt.Sprintf("update %s notification", entry.DocName), "chore"
+	}
+	return "notification", fmt.Sprintf("update %s", entry.DocName), "chore"
+}
+
+// buildGenericCommit creates commit parts for the entity types without
+// their own message: the scope is the entity type.
+func buildGenericCommit(
+	entry HistoryEntry, changes []versionChange, addedRows, removedRows int,
+) (scope, description, prefix string) {
+	scope = strings.ReplaceAll(strings.ToLower(string(entry.EntityType)), "_", "-")
+	description = describeChanges(changes, addedRows, removedRows, entry.EntityType)
+	if description == "" {
+		description = fmt.Sprintf("update %s", entry.DocName)
+	}
+	return scope, description, "chore"
+}
+
+// buildServerScriptCommit creates commit parts for server scripts. Script
+// changes are typically fixes or improvements.
+func buildServerScriptCommit(
+	entry HistoryEntry, data map[string]any, changes []versionChange, addedRows, removedRows int,
+) (scope, description, prefix string) {
+	if data == nil {
+		return "server-script", fmt.Sprintf("update %s", entry.DocName), "fix"
+	}
+	scriptChanged := hasFieldChange(changes, "script")
+
+	switch getString(data, "script_type") {
+	case "DocType Event":
+		return buildDocTypeEventCommit(entry, data, changes, addedRows, removedRows, scriptChanged)
+	case "Scheduler Event":
+		return buildSchedulerEventCommit(entry, data, scriptChanged)
+	case "Permission Query":
+		scope = getString(data, "reference_doctype")
+		if scope == "" {
+			scope = "permission"
 		}
-		return scope, description, "chore"
+		return scope, "update permission query", "fix"
+	case "API":
+		if apiMethod := getString(data, "api_method"); apiMethod != "" {
+			return "api", fmt.Sprintf("update %s endpoint", apiMethod), "fix"
+		}
+		return "api", fmt.Sprintf("update %s", entry.DocName), "fix"
+	default:
+		return "server-script", fmt.Sprintf("update %s", entry.DocName), "fix"
 	}
 }
 
-// buildServerScriptCommit creates commit parts for server scripts
-func buildServerScriptCommit(entry HistoryEntry, data map[string]any, changes []versionChange, addedRows, removedRows int) (scope, description, prefix string) {
-	prefix = "fix" // script changes are typically fixes/improvements
-
-	if data == nil {
-		return "server-script", fmt.Sprintf("update %s", entry.DocName), prefix
+// buildDocTypeEventCommit creates commit parts for a DocType Event server
+// script: the scope is its doctype, the description names the hook.
+func buildDocTypeEventCommit(
+	entry HistoryEntry, data map[string]any, changes []versionChange, addedRows, removedRows int,
+	scriptChanged bool,
+) (scope, description, prefix string) {
+	scope = getString(data, "reference_doctype")
+	if scope == "" {
+		scope = entry.DocName
 	}
+	eventName := formatEventName(getString(data, "doctype_event"))
+	if !scriptChanged {
+		if desc := describeChanges(changes, addedRows, removedRows, entry.EntityType); desc != "" {
+			return scope, fmt.Sprintf("update %s hook (%s)", eventName, desc), "fix"
+		}
+	}
+	return scope, fmt.Sprintf("update %s hook", eventName), "fix"
+}
 
-	scriptType := getString(data, "script_type")
-	refDoctype := getString(data, "reference_doctype")
-	doctypeEvent := getString(data, "doctype_event")
-	apiMethod := getString(data, "api_method")
-	eventFreq := getString(data, "event_frequency")
+// buildSchedulerEventCommit creates commit parts for a Scheduler Event
+// server script: a change of anything but the script is a config chore.
+func buildSchedulerEventCommit(
+	entry HistoryEntry, data map[string]any, scriptChanged bool,
+) (scope, description, prefix string) {
+	freq := formatFrequency(getString(data, "event_frequency"))
+	if scriptChanged {
+		return "scheduler", fmt.Sprintf("update %s job: %s", freq, entry.DocName), "fix"
+	}
+	return "scheduler", fmt.Sprintf("update %s job config: %s", freq, entry.DocName), "chore"
+}
 
-	// Determine what changed
-	scriptChanged := false
+// hasFieldChange reports whether changes include field.
+func hasFieldChange(changes []versionChange, field string) bool {
 	for _, c := range changes {
-		if c.field == "script" {
-			scriptChanged = true
-			break
+		if c.field == field {
+			return true
 		}
 	}
-
-	switch scriptType {
-	case "DocType Event":
-		if refDoctype != "" {
-			scope = refDoctype
-		} else {
-			scope = entry.DocName
-		}
-		eventName := formatEventName(doctypeEvent)
-		if scriptChanged {
-			description = fmt.Sprintf("update %s hook", eventName)
-		} else {
-			desc := describeChanges(changes, addedRows, removedRows, entry.EntityType)
-			if desc != "" {
-				description = fmt.Sprintf("update %s hook (%s)", eventName, desc)
-			} else {
-				description = fmt.Sprintf("update %s hook", eventName)
-			}
-		}
-
-	case "Scheduler Event":
-		scope = "scheduler"
-		freq := formatFrequency(eventFreq)
-		if scriptChanged {
-			description = fmt.Sprintf("update %s job: %s", freq, entry.DocName)
-		} else {
-			description = fmt.Sprintf("update %s job config: %s", freq, entry.DocName)
-			prefix = "chore"
-		}
-
-	case "Permission Query":
-		if refDoctype != "" {
-			scope = refDoctype
-		} else {
-			scope = "permission"
-		}
-		description = "update permission query"
-
-	case "API":
-		scope = "api"
-		if apiMethod != "" {
-			description = fmt.Sprintf("update %s endpoint", apiMethod)
-		} else {
-			description = fmt.Sprintf("update %s", entry.DocName)
-		}
-
-	default:
-		scope = "server-script"
-		description = fmt.Sprintf("update %s", entry.DocName)
-	}
-
-	return scope, description, prefix
+	return false
 }
 
 // buildClientScriptCommit creates commit parts for client scripts
-func buildClientScriptCommit(entry HistoryEntry, data map[string]any, changes []versionChange) (scope, description, prefix string) {
+func buildClientScriptCommit(
+	entry HistoryEntry, data map[string]any, changes []versionChange,
+) (scope, description, prefix string) {
 	prefix = "fix" // script changes are typically fixes/improvements
 
 	if data == nil {
@@ -459,16 +472,16 @@ func buildClientScriptCommit(entry HistoryEntry, data map[string]any, changes []
 		}
 	}
 
-	if enabledChanged && !scriptChanged {
+	switch {
+	case scriptChanged:
+		description = "update client script"
+	case enabledChanged:
 		prefix = "chore"
+		description = "disable client script"
 		if isTruthy(enabledValue) {
 			description = "enable client script"
-		} else {
-			description = "disable client script"
 		}
-	} else if scriptChanged {
-		description = "update client script"
-	} else {
+	default:
 		description = "update client script config"
 		prefix = "chore"
 	}
@@ -477,7 +490,9 @@ func buildClientScriptCommit(entry HistoryEntry, data map[string]any, changes []
 }
 
 // buildReportCommit creates commit parts for reports
-func buildReportCommit(entry HistoryEntry, changes []versionChange, addedRows, removedRows int) (scope, description, prefix string) {
+func buildReportCommit(
+	entry HistoryEntry, changes []versionChange, addedRows, removedRows int,
+) (scope, description, prefix string) {
 	scope = "report"
 	prefix = "fix"
 
@@ -519,7 +534,9 @@ func buildReportCommit(entry HistoryEntry, changes []versionChange, addedRows, r
 }
 
 // buildDocTypeCommit creates commit parts for doctypes
-func buildDocTypeCommit(entry HistoryEntry, changes []versionChange, addedRows, removedRows int) (scope, description, prefix string) {
+func buildDocTypeCommit(
+	entry HistoryEntry, changes []versionChange, addedRows, removedRows int,
+) (scope, description, prefix string) {
 	scope = entry.DocName
 	prefix = "chore"
 
@@ -545,7 +562,7 @@ func buildDocTypeCommit(entry HistoryEntry, changes []versionChange, addedRows, 
 		description = strings.Join(parts, ", ")
 	} else if len(changes) > 0 {
 		// Generic change description
-		description = fmt.Sprintf("update config")
+		description = "update config"
 	} else {
 		description = "update schema"
 	}

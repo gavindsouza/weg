@@ -102,30 +102,18 @@ func TestStreamHistory_ChronologicalForwardStates(t *testing.T) {
 	}
 
 	var commits []ReconstructedCommit
-	res, err := f.StreamHistory(tmpDir, map[string]bool{}, nil, staticUsers(users), HistoryOptions{}, func(c ReconstructedCommit) error {
-		commits = append(commits, c)
-		return nil
-	})
+	res, err := f.StreamHistory(tmpDir, map[string]bool{}, nil, staticUsers(users), HistoryOptions{},
+		func(c ReconstructedCommit) error {
+			commits = append(commits, c)
+			return nil
+		})
 	if err != nil {
 		t.Fatalf("StreamHistory: %v", err)
 	}
 	seenPaths := res.SeenPaths
 
-	if len(commits) != 3 {
-		t.Fatalf("expected 3 commits, got %d", len(commits))
-	}
-
 	// Global chronological order across both doctype streams.
-	wantOrder := []string{"v1", "v2", "v3"}
-	for i, want := range wantOrder {
-		if commits[i].VersionName != want {
-			t.Fatalf("commit order = [%s %s %s], want %v",
-				commits[0].VersionName, commits[1].VersionName, commits[2].VersionName, wantOrder)
-		}
-		if i > 0 && commits[i].Timestamp < commits[i-1].Timestamp {
-			t.Fatalf("timestamps not chronological: %s before %s", commits[i-1].Timestamp, commits[i].Timestamp)
-		}
-	}
+	assertChronologicalOrder(t, commits, []string{"v1", "v2", "v3"})
 
 	// States accumulate forward: v1 creates, v3 updates the same entity.
 	if got := commits[0].Content["script"]; got != "console.log(1)" {
@@ -154,6 +142,33 @@ func TestStreamHistory_ChronologicalForwardStates(t *testing.T) {
 			t.Errorf("seenPaths missing %s: %v", p, seenPaths)
 		}
 	}
+	assertMessages(t, commits)
+}
+
+// assertChronologicalOrder checks that the commits replay exactly the named
+// Versions, in that order, with timestamps that never go back.
+func assertChronologicalOrder(t *testing.T, commits []ReconstructedCommit, wantOrder []string) {
+	t.Helper()
+	if len(commits) != len(wantOrder) {
+		t.Fatalf("expected %d commits, got %d", len(wantOrder), len(commits))
+	}
+	got := make([]string, len(commits))
+	for i, c := range commits {
+		got[i] = c.VersionName
+	}
+	for i, want := range wantOrder {
+		if commits[i].VersionName != want {
+			t.Fatalf("commit order = %v, want %v", got, wantOrder)
+		}
+		if i > 0 && commits[i].Timestamp < commits[i-1].Timestamp {
+			t.Fatalf("timestamps not chronological: %s before %s", commits[i-1].Timestamp, commits[i].Timestamp)
+		}
+	}
+}
+
+// assertMessages checks that every commit has a message.
+func assertMessages(t *testing.T, commits []ReconstructedCommit) {
+	t.Helper()
 	for i, c := range commits {
 		if c.Message == "" {
 			t.Errorf("commit %d has empty message", i)

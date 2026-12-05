@@ -52,21 +52,23 @@ func TestApplyVersionForward_Lifecycle(t *testing.T) {
 
 // Adding two rows then removing one leaves exactly the other.
 func TestApplyVersionForward_ChildRowIdentity(t *testing.T) {
-	state := applyVersionForward(nil, diff(t, `{"added":[["fields",{"name":"a","fieldname":"x"}],["fields",{"name":"b","fieldname":"y"}]]}`))
+	state := applyVersionForward(nil, diff(t,
+		`{"added":[["fields",{"name":"a","fieldname":"x"}],["fields",{"name":"b","fieldname":"y"}]]}`))
 	state = applyVersionForward(state, diff(t, `{"removed":[["fields",{"name":"a"}]]}`))
 	rows, _ := state["fields"].([]any)
 	if len(rows) != 1 {
 		t.Fatalf("expected 1 row, got %v", rows)
 	}
-	row := rows[0].(map[string]any)
-	if row["name"] != "b" {
+	row, ok := rows[0].(map[string]any)
+	if !ok || row["name"] != "b" {
 		t.Fatalf("wrong row survived: %v", row)
 	}
 }
 
 // Malformed diffs must be ignored, not panic.
 func TestApplyVersionForward_Malformed(t *testing.T) {
-	state := applyVersionForward(nil, diff(t, `{"changed":[["only-two","x"]],"added":["not-an-array"],"removed":[[123,{}]]}`))
+	state := applyVersionForward(nil, diff(t,
+		`{"changed":[["only-two","x"]],"added":["not-an-array"],"removed":[[123,{}]]}`))
 	if len(state) != 0 {
 		t.Fatalf("malformed diff mutated state: %v", state)
 	}
@@ -82,23 +84,44 @@ func TestRevertVersion_InvertsForward(t *testing.T) {
 		before map[string]any
 		diff   string
 	}{
-		{"field change", map[string]any{"script": "x", "n": float64(1)},
-			`{"changed":[["script","x","y"]]}`},
-		{"row edit", map[string]any{"fields": []any{rowA, rowB}},
-			`{"row_changed":[["fields",1,"b",[["label","B","BB"]]]]}`},
-		{"row added", map[string]any{"fields": []any{rowA}},
-			`{"added":[["fields",{"name":"b","label":"B","idx":2}]]}`},
-		{"first row removed", map[string]any{"fields": []any{rowA, rowB}},
-			`{"removed":[["fields",{"name":"a","label":"A","idx":1}]]}`},
-		{"last row removed", map[string]any{"fields": []any{rowA}},
-			`{"removed":[["fields",{"name":"a","label":"A","idx":1}]]}`},
+		{
+			"field change",
+			map[string]any{"script": "x", "n": float64(1)},
+			`{"changed":[["script","x","y"]]}`,
+		},
+		{
+			"row edit",
+			map[string]any{"fields": []any{rowA, rowB}},
+			`{"row_changed":[["fields",1,"b",[["label","B","BB"]]]]}`,
+		},
+		{
+			"row added",
+			map[string]any{"fields": []any{rowA}},
+			`{"added":[["fields",{"name":"b","label":"B","idx":2}]]}`,
+		},
+		{
+			"first row removed",
+			map[string]any{"fields": []any{rowA, rowB}},
+			`{"removed":[["fields",{"name":"a","label":"A","idx":1}]]}`,
+		},
+		{
+			"last row removed",
+			map[string]any{"fields": []any{rowA}},
+			`{"removed":[["fields",{"name":"a","label":"A","idx":1}]]}`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			after := applyVersionForward(deepCopyMap(tt.before), diff(t, tt.diff))
 			back := revertVersion(deepCopyMap(after), diff(t, tt.diff))
-			want, _ := json.Marshal(tt.before)
-			got, _ := json.Marshal(back)
+			want, err := json.Marshal(tt.before)
+			if err != nil {
+				t.Fatalf("marshal before: %v", err)
+			}
+			got, err := json.Marshal(back)
+			if err != nil {
+				t.Fatalf("marshal reverted: %v", err)
+			}
 			if string(got) != string(want) {
 				t.Fatalf("revert(apply(x)) = %s, want %s (after = %v)", got, want, after)
 			}
@@ -111,7 +134,10 @@ func TestRevertVersion_InvertsForward(t *testing.T) {
 func TestApplyVersionForward_EmptiedTableStaysList(t *testing.T) {
 	state := applyVersionForward(map[string]any{"fields": []any{map[string]any{"name": "a"}}},
 		diff(t, `{"removed":[["fields",{"name":"a"}]]}`))
-	b, _ := json.Marshal(state)
+	b, err := json.Marshal(state)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
 	if string(b) != `{"fields":[]}` {
 		t.Fatalf("got %s, want an empty list", b)
 	}

@@ -3,6 +3,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 k-way merge of per-doctype Version JSONL streams into global chronological order.
 */
+
 package history
 
 import (
@@ -21,54 +22,68 @@ import (
 // A stream that fails to decode (e.g. a truncated trailing line) is treated as
 // exhausted; its error is returned after all other streams drain.
 func mergeVersions(readers []io.Reader, emit func(site.VersionRecord) error) error {
-	type stream struct {
-		dec  *json.Decoder
-		head *site.VersionRecord
-		done bool
-	}
-
-	streams := make([]*stream, len(readers))
-	for i, r := range readers {
-		streams[i] = &stream{dec: json.NewDecoder(r)}
-	}
-
-	var firstErr error
-	// advance loads the next record into s.head, or marks the stream done.
-	advance := func(s *stream) {
-		var v site.VersionRecord
-		if err := s.dec.Decode(&v); err != nil {
-			if err != io.EOF && firstErr == nil {
-				firstErr = err
-			}
-			s.head, s.done = nil, true
-			return
-		}
-		s.head = &v
-	}
-
-	for _, s := range streams {
-		advance(s)
-	}
-
-	for {
-		// Pick the stream with the smallest live head.
-		var best *stream
-		for _, s := range streams {
-			if s.done {
-				continue
-			}
-			if best == nil || lessVersion(*s.head, *best.head) {
-				best = s
-			}
-		}
-		if best == nil {
-			return firstErr // all streams drained
-		}
+	m := newVersionMerge(readers)
+	for best := m.next(); best != nil; best = m.next() {
 		if err := emit(*best.head); err != nil {
 			return err
 		}
-		advance(best)
+		m.advance(best)
 	}
+	return m.firstErr // all streams drained
+}
+
+// versionStream is one stream of the merge with its next record buffered.
+type versionStream struct {
+	dec  *json.Decoder
+	head *site.VersionRecord
+	done bool
+}
+
+// versionMerge holds the streams of a merge and the first decode error.
+type versionMerge struct {
+	streams  []*versionStream
+	firstErr error
+}
+
+// newVersionMerge opens a stream per reader and buffers each one's first
+// record, in reader order.
+func newVersionMerge(readers []io.Reader) *versionMerge {
+	m := &versionMerge{streams: make([]*versionStream, len(readers))}
+	for i, r := range readers {
+		m.streams[i] = &versionStream{dec: json.NewDecoder(r)}
+	}
+	for _, s := range m.streams {
+		m.advance(s)
+	}
+	return m
+}
+
+// advance loads the next record into s.head, or marks the stream done.
+func (m *versionMerge) advance(s *versionStream) {
+	var v site.VersionRecord
+	if err := s.dec.Decode(&v); err != nil {
+		if err != io.EOF && m.firstErr == nil {
+			m.firstErr = err
+		}
+		s.head, s.done = nil, true
+		return
+	}
+	s.head = &v
+}
+
+// next returns the stream with the smallest live head, or nil once every
+// stream is done.
+func (m *versionMerge) next() *versionStream {
+	var best *versionStream
+	for _, s := range m.streams {
+		if s.done {
+			continue
+		}
+		if best == nil || lessVersion(*s.head, *best.head) {
+			best = s
+		}
+	}
+	return best
 }
 
 // lessVersion orders by creation timestamp, then name for stability. Creation is

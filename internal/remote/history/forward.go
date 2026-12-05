@@ -18,6 +18,7 @@ A Version's data is the diff Frappe's get_diff produced:
 An insert Version (only written for data imports and similar) carries no diff
 keys at all, just creation metadata.
 */
+
 package history
 
 import "strconv"
@@ -35,28 +36,10 @@ func applyVersionForward(state map[string]any, versionData map[string]any) map[s
 	setFields(state, versionData["changed"], 2)
 
 	// Child table additions: add the row.
-	if added, ok := versionData["added"].([]any); ok {
-		for _, item := range added {
-			table, row, ok := childRow(item)
-			if !ok {
-				continue
-			}
-			state[table] = appendRow(state[table], row)
-		}
-	}
+	addRows(state, versionData["added"])
 
 	// Child table removals: drop the row by name.
-	if removed, ok := versionData["removed"].([]any); ok {
-		for _, item := range removed {
-			table, row, ok := childRow(item)
-			if !ok {
-				continue
-			}
-			if existing, ok := state[table].([]any); ok {
-				state[table] = removeRowFromTable(existing, row)
-			}
-		}
-	}
+	dropRows(state, versionData["removed"])
 
 	// Child row edits: set each changed field on the named row.
 	applyRowChanges(state, versionData["row_changed"], 2)
@@ -76,31 +59,41 @@ func revertVersion(state map[string]any, versionData map[string]any) map[string]
 	applyRowChanges(state, versionData["row_changed"], 1)
 
 	// A row this version added did not exist before it.
-	if added, ok := versionData["added"].([]any); ok {
-		for _, item := range added {
-			table, row, ok := childRow(item)
-			if !ok {
-				continue
-			}
-			if existing, ok := state[table].([]any); ok {
-				state[table] = removeRowFromTable(existing, row)
-			}
-		}
-	}
+	dropRows(state, versionData["added"])
 
 	// A row this version removed existed before it.
-	if removed, ok := versionData["removed"].([]any); ok {
-		for _, item := range removed {
-			table, row, ok := childRow(item)
-			if !ok {
-				continue
-			}
-			state[table] = appendRow(state[table], row)
-		}
-	}
+	addRows(state, versionData["removed"])
 
 	setFields(state, versionData["changed"], 1)
 	return state
+}
+
+// addRows adds each row of an added/removed list ([[table, {row}], ...]) to
+// its child table in state.
+func addRows(state map[string]any, entries any) {
+	list, _ := entries.([]any)
+	for _, item := range list {
+		table, row, ok := childRow(item)
+		if !ok {
+			continue
+		}
+		state[table] = appendRow(state[table], row)
+	}
+}
+
+// dropRows removes each row of an added/removed list ([[table, {row}], ...])
+// by name from its child table in state, when state holds that table.
+func dropRows(state map[string]any, entries any) {
+	list, _ := entries.([]any)
+	for _, item := range list {
+		table, row, ok := childRow(item)
+		if !ok {
+			continue
+		}
+		if existing, ok := state[table].([]any); ok {
+			state[table] = removeRowFromTable(existing, row)
+		}
+	}
 }
 
 // isInsertVersion reports whether a Version records a document's creation
@@ -138,32 +131,34 @@ func setFields(state map[string]any, changes any, pick int) {
 // [[field, old, new], ...]]) to the named rows of state, taking the value at
 // position pick. Rows not present in state are left alone.
 func applyRowChanges(state map[string]any, rowChanges any, pick int) {
-	list, ok := rowChanges.([]any)
-	if !ok {
-		return
-	}
+	list, _ := rowChanges.([]any)
 	for _, item := range list {
-		arr, ok := item.([]any)
-		if !ok || len(arr) < 4 {
-			continue
-		}
-		table, ok1 := arr[0].(string)
-		rowName, ok2 := arr[2].(string)
-		if !ok1 || !ok2 {
-			continue
-		}
-		rows, ok := state[table].([]any)
+		table, rowName, fields, ok := rowChange(item)
 		if !ok {
 			continue
 		}
+		rows, _ := state[table].([]any)
 		for _, r := range rows {
-			row, ok := r.(map[string]any)
-			if !ok || getString(row, "name") != rowName {
-				continue
+			if row, ok := r.(map[string]any); ok && getString(row, "name") == rowName {
+				setFields(row, fields, pick)
 			}
-			setFields(row, arr[3], pick)
 		}
 	}
+}
+
+// rowChange unpacks a row_changed entry of the form [table, idx, row_name,
+// fields].
+func rowChange(item any) (table, rowName string, fields any, ok bool) {
+	arr, ok := item.([]any)
+	if !ok || len(arr) < 4 {
+		return "", "", nil, false
+	}
+	table, ok1 := arr[0].(string)
+	rowName, ok2 := arr[2].(string)
+	if !ok1 || !ok2 {
+		return "", "", nil, false
+	}
+	return table, rowName, arr[3], true
 }
 
 // appendRow adds row to a child table value at its idx position (1-based,

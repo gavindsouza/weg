@@ -283,7 +283,7 @@ func indexFetch(result *site.FetchResult) fetchIndex {
 	for i := range result.Entities {
 		e := &result.Entities[i]
 		idx.byPath[e.FilePath] = true
-		if rowsKey, agg := aggregatedRows[e.Type]; agg {
+		if rowsKey, agg := aggregatedRows(e.Type); agg {
 			idx.aggregated[entityKey(e.Type, e.Name)] = e
 			for _, row := range rowList(e.Data[rowsKey]) {
 				idx.rowsNow[entityKey(e.Type, getString(row, "name"))] = true
@@ -375,7 +375,7 @@ func (p *stalePlanner) collectFile(path string) {
 		}
 		return
 	}
-	if rowsKey, agg := aggregatedRows[et]; agg {
+	if rowsKey, agg := aggregatedRows(et); agg {
 		p.collectRowsFile(path, et, rowsKey, doc)
 		return
 	}
@@ -566,7 +566,7 @@ func (p *stalePlanner) planRows(ctx context.Context, rf rowsFile) {
 	e := p.fetched.aggregated[entityKey(rf.et, rf.target)]
 	switch {
 	case e != nil && e.FilePath == rf.path:
-		mergeRows(e, aggregatedRows[rf.et], kept.rows)
+		mergeRows(e, rowsKeyOf(rf.et), kept.rows)
 		p.keepEach(rf.path, "kept a row: ", kept.why)
 	case e != nil:
 		p.planMovedRows(ctx, rf, e, kept, held)
@@ -645,7 +645,7 @@ func (p *stalePlanner) planMovedRows(ctx context.Context, rf rowsFile, e *site.E
 		p.plan.keep(rf.path, fmt.Sprintf(
 			"the %s rows of %s moved to %s, but the old module is marked sync = false", doctype, rf.target, e.FilePath))
 	default:
-		mergeRows(e, aggregatedRows[rf.et], kept.rows)
+		mergeRows(e, rowsKeyOf(rf.et), kept.rows)
 		p.keepEach(e.FilePath, "kept a row: ", kept.why)
 		p.plan.remove(rf.path, "moved to "+e.FilePath)
 	}
