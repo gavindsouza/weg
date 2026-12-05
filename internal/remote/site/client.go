@@ -366,17 +366,6 @@ func (c *Client) DeleteDoc(doctype, name string) error {
 	return err
 }
 
-// GetVersions retrieves Version records for a document
-func (c *Client) GetVersions(doctype, name string) ([]map[string]any, error) {
-	filters := map[string]any{
-		"ref_doctype": doctype,
-		"docname":     name,
-	}
-	fields := []string{"name", "owner", "creation", "data"}
-
-	return c.GetAll("Version", filters, fields)
-}
-
 // GetInstalledApps retrieves the list of installed apps
 func (c *Client) GetInstalledApps() ([]map[string]any, error) {
 	result, err := c.CallMethod("frappe.client.get_list", map[string]any{
