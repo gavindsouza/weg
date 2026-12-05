@@ -5,13 +5,27 @@
 
   outputs = { nixpkgs, ... }:
     let
-      forAllSystems = f: nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ]
+      forAllSystems = f: nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ]
         (system: f nixpkgs.legacyPackages.${system});
     in
     {
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
-          packages = [ pkgs.go_1_27 ];
+          packages = with pkgs; [
+            go_1_27
+            golangci-lint
+            go-arch-lint
+            gotools
+            govulncheck
+            actionlint
+            zizmor
+            shellcheck
+            lefthook
+            yq-go
+            jq
+            gnumake
+            git
+          ];
           # Use the pinned toolchain; never let go.mod trigger a toolchain download.
           GOTOOLCHAIN = "local";
         };
