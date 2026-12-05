@@ -7,11 +7,11 @@ SHELL := bash
 .SHELLFLAGS := -euo pipefail -c
 
 BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)
-TOOLS := go gofmt golangci-lint go-arch-lint deadcode govulncheck shellcheck actionlint zizmor
+TOOLS := go gofmt golangci-lint go-arch-lint deadcode govulncheck shellcheck actionlint zizmor yq jq
 
-.PHONY: check check-fast tools fmt fmt-check vet lint workflows lint-changed arch legacy deadcode confinement test test-short build vuln
+.PHONY: check check-fast tools fmt fmt-check vet lint workflows lint-changed arch legacy deadcode confinement gates test test-short build vuln
 
-check: tools fmt-check vet lint workflows arch legacy deadcode confinement test build vuln
+check: tools fmt-check vet lint workflows arch legacy deadcode confinement gates test build vuln
 
 check-fast: tools fmt-check lint-changed arch test-short
 
@@ -57,6 +57,11 @@ deadcode:
 
 confinement:
 	scripts/confinement-selftest.sh
+
+# Proves the gate comparison bites. CI runs the comparison itself against
+# the pull request's base: scripts/gate-compare.sh <base-rev>.
+gates:
+	scripts/gate-compare-selftest.sh
 
 test:
 	go test -race -shuffle=on -count=1 ./...

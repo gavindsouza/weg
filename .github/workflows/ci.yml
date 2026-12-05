@@ -31,6 +31,40 @@ jobs:
       - name: Check
         run: nix develop -c make check
 
+  # Fails when the pull request, or the push, loosens a gate against what
+  # it lands on. Needs the full history to find the merge base.
+  gates:
+    name: gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          github_access_token: ${{ github.token }}
+
+      - name: Compare gates with the base
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            base="origin/$BASE_REF"
+          elif [ -z "$(printf '%s' "$BEFORE" | tr -d 0)" ]; then
+            echo "No earlier commit to compare with: the push created the branch."
+            exit 0
+          else
+            base="$BEFORE"
+          fi
+          nix develop -c scripts/gate-compare.sh "$base"
+
   macos:
     name: build and test (macos, non-blocking)
     runs-on: macos-15

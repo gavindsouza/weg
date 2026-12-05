@@ -11,6 +11,8 @@
 #   gen                rewrite every generated block in the repository
 #   check              validate the list and the generated blocks
 #   classify <rev>     label each .go file changed since <rev> (informational)
+#   shrink-only <old> <new>
+#                      exit 1 when list <new> adds a path or raises a phase
 #
 # -f FILE reads another copy of the list, for example the base branch's.
 set -euo pipefail
@@ -27,7 +29,7 @@ die() {
 }
 
 usage() {
-	sed -n '5,15s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
+	sed -n '5,17s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
 	exit 2
 }
 
@@ -271,6 +273,37 @@ phase_of() {
 	done < <(cmd_entries)
 }
 
+# cmd_shrink_only compares two lists in this format, such as the base and
+# head copies of legacy.txt or of the acceptance xfail list. It prints one
+# line per entry of <new> that is not in <old>, or whose phase is later than
+# in <old>, and exits 1 when there is any. An entry that narrows a directory
+# entry of <old> to a path inside it, at no later phase, is not an addition.
+cmd_shrink_only() {
+	[[ $# -eq 2 ]] || usage
+	local old new fails=0 path phase oldpath oldphase found
+	old="$(list="$1" cmd_entries)" || die "cannot read $1"
+	new="$(list="$2" cmd_entries)" || die "cannot read $2"
+	while read -r path phase; do
+		[[ -n "$path" ]] || continue
+		found=""
+		while read -r oldpath oldphase; do
+			if [[ "$path" == "$oldpath" ]]; then
+				found="$oldphase"
+				break
+			fi
+			[[ "$oldpath" == */ && "$path" == "$oldpath"* ]] && found="$oldphase"
+		done <<<"$old"
+		if [[ -z "$found" ]]; then
+			printf 'added: %s\n' "$path"
+			fails=1
+		elif [[ ! "$phase" =~ ^[0-9]+$ || ! "$found" =~ ^[0-9]+$ ]] || ((10#$phase > 10#$found)); then
+			printf 'phase raised: %s from %s to %s\n' "$path" "$found" "$phase"
+			fails=1
+		fi
+	done <<<"$new"
+	return "$fails"
+}
+
 main() {
 	local args=()
 	while [[ $# -gt 0 ]]; do
@@ -299,6 +332,7 @@ main() {
 	gen) cmd_gen ;;
 	check) cmd_check ;;
 	classify) cmd_classify "${args[@]}" ;;
+	shrink-only) cmd_shrink_only "${args[@]}" ;;
 	*) usage ;;
 	esac
 }
