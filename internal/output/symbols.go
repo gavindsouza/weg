@@ -50,13 +50,6 @@ func Successf(format string, args ...any) {
 	Statusf(SymbolSuccess, format, args...)
 }
 
-// Error prints an error message to stderr with X mark.
-// This always prints regardless of verbosity level.
-// Example: Error("Connection failed") prints "✗ Connection failed"
-func Error(message string) {
-	fmt.Fprintf(ErrWriter, "%s %s\n", SymbolError, message)
-}
-
 // Errorf prints a formatted error message to stderr.
 func Errorf(format string, args ...any) {
 	fmt.Fprintf(ErrWriter, "%s %s\n", SymbolError, fmt.Sprintf(format, args...))
@@ -89,27 +82,4 @@ func Info(message string) {
 // Infof prints a formatted info message with arrow symbol.
 func Infof(format string, args ...any) {
 	Statusf(SymbolInfo, format, args...)
-}
-
-// Step prints a numbered step indicator.
-// Example: Step(1, 3, "Loading config") prints "[1/3] Loading config"
-func Step(current, total int, message string) {
-	if Level < VerbosityNormal {
-		return
-	}
-	if EffectiveFormat() == FormatJSON {
-		return
-	}
-	fmt.Fprintf(Writer, "[%d/%d] %s\n", current, total, message)
-}
-
-// Stepf prints a formatted numbered step indicator.
-func Stepf(current, total int, format string, args ...any) {
-	if Level < VerbosityNormal {
-		return
-	}
-	if EffectiveFormat() == FormatJSON {
-		return
-	}
-	fmt.Fprintf(Writer, "[%d/%d] %s\n", current, total, fmt.Sprintf(format, args...))
 }

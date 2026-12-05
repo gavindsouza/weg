@@ -66,8 +66,3 @@ func (t *Table) writeHeaders() {
 func (t *Table) Flush() error {
 	return t.w.Flush()
 }
-
-// Empty returns true if no rows have been written.
-func (t *Table) Empty() bool {
-	return !t.written
-}
