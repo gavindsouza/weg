@@ -383,7 +383,7 @@ func TestApplyReplayedCommitRefusesUnsafeRemoval(t *testing.T) {
 	for _, p := range []string{"../evil.json", ".git/config", "/etc/passwd", "projects/../../evil.json"} {
 		touched := map[string]bool{}
 		c := history.ReconstructedCommit{Removed: []string{"projects/server_script/a.json", p}, Author: "A <a@example.com>", Message: "chore: remove"}
-		if ok, err := applyReplayedCommit(dir, c, touched); err == nil || ok || !strings.Contains(err.Error(), "refusing") {
+		if ok, err := applyReplayedCommit(t.Context(), newTestEngine(t).git, dir, c, touched); err == nil || ok || !strings.Contains(err.Error(), "refusing") {
 			t.Errorf("removing %q: committed=%v err=%v, want a refusal", p, ok, err)
 		}
 		if len(touched) != 0 {
@@ -444,18 +444,18 @@ func TestAdvancePushBaseline(t *testing.T) {
 
 	e := newTestEngine(t)
 	os.WriteFile(baseline, []byte(start), 0o644)
-	e.advancePushBaseline(dir, start, false)
+	e.advancePushBaseline(t.Context(), dir, start, false)
 	if read() != start {
 		t.Errorf("baseline moved over uncommitted changes the pull committed")
 	}
-	e.advancePushBaseline(dir, start, true)
+	e.advancePushBaseline(t.Context(), dir, start, true)
 	if read() != head {
 		t.Errorf("baseline = %s, want %s", read(), head)
 	}
 
 	other := "0000000000000000000000000000000000000000"
 	os.WriteFile(baseline, []byte(other), 0o644)
-	e.advancePushBaseline(dir, start, true)
+	e.advancePushBaseline(t.Context(), dir, start, true)
 	if read() != other {
 		t.Errorf("baseline moved over unpushed commits: %s", read())
 	}
@@ -479,7 +479,7 @@ func TestAdvancePushBaselineWarnsAboutUnpushedRemovals(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, ".weg", "last_push_commit"), []byte(unpushed), 0o644)
 
 	e := newTestEngine(t)
-	e.advancePushBaseline(dir, start, true)
+	e.advancePushBaseline(t.Context(), dir, start, true)
 	warns := recorded(t, e).texts(EventWarn)
 	if len(warns) != 2 {
 		t.Fatalf("warnings = %q, want the summary and one file", warns)

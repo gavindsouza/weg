@@ -272,9 +272,15 @@ func (r *historyRepo) pull(until time.Time, current []remote.Entity) error {
 // pullResult is pull with the whole fetch result given.
 func (r *historyRepo) pullResult(until time.Time, result *remote.FetchResult) error {
 	r.t.Helper()
+	return r.pullContext(r.t.Context(), until, result)
+}
+
+// pullContext is pullResult run under ctx.
+func (r *historyRepo) pullContext(ctx context.Context, until time.Time, result *remote.FetchResult) error {
+	r.t.Helper()
 	client := remote.NewClient(r.site.server.URL, "key", "secret")
 	cfg := r.config
-	return r.eng.reconstructHistory(context.Background(), historyRun{
+	return r.eng.reconstructHistory(ctx, historyRun{
 		dir:           r.dir,
 		siteURL:       cfg.Site.URL,
 		modulesFile:   filepath.Join(r.dir, "modules.txt"),
@@ -569,7 +575,7 @@ func TestReconstructHistoryPullGitFailure(t *testing.T) {
 func TestReadCommittedFiles(t *testing.T) {
 	dir := t.TempDir()
 	gitRun(t, dir, "init", "-q")
-	files, err := readCommittedFiles(dir)
+	files, err := readCommittedFiles(t.Context(), newTestEngine(t).git, dir)
 	if err != nil || len(files) != 0 {
 		t.Fatalf("unborn HEAD: %v, %v", files, err)
 	}
@@ -588,7 +594,7 @@ func TestReadCommittedFiles(t *testing.T) {
 	gitRun(t, dir, "commit", "-q", "-m", "base")
 	write("projects/server_script/a.json", "local edit")
 
-	files, err = readCommittedFiles(dir)
+	files, err = readCommittedFiles(t.Context(), newTestEngine(t).git, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -715,7 +721,7 @@ func TestCommitFinalRestoresSyncOnFailure(t *testing.T) {
 	run := historyRun{dir: dir, recordSync: func() (func(), error) {
 		return func() { restored = true }, nil
 	}}
-	if err := commitFinal(run, "", "msg"); err == nil {
+	if err := commitFinal(t.Context(), newTestEngine(t).git, run, "", "msg"); err == nil {
 		t.Fatal("commitFinal succeeded with a locked index")
 	}
 	if !restored {

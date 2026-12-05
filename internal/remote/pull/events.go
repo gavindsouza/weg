@@ -1,6 +1,10 @@
 package pull
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/gavindsouza/weg/internal/remote/gitx"
+)
 
 // EventKind says what an Event reports, and so how a Sink renders it.
 type EventKind int
@@ -43,9 +47,11 @@ type discard struct{}
 
 func (discard) Event(Event) {}
 
-// engine carries what the clone and pull steps report through.
+// engine carries what the clone and pull steps report through, and the git
+// they run.
 type engine struct {
 	events Sink
+	git    gitx.Git
 }
 
 // newEngine returns an engine reporting to events, or to nothing when

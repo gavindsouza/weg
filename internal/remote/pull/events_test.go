@@ -3,6 +3,9 @@ package pull
 import (
 	"strings"
 	"testing"
+
+	"github.com/gavindsouza/weg/internal/remote/gitx"
+	"github.com/gavindsouza/weg/internal/run"
 )
 
 // recorder is a Sink that keeps every event it receives.
@@ -33,10 +36,10 @@ func (r *recorder) has(kind EventKind, substr string) bool {
 	return false
 }
 
-// newTestEngine returns an engine that records its events.
+// newTestEngine returns an engine that records its events and runs real git.
 func newTestEngine(t *testing.T) *engine {
 	t.Helper()
-	return &engine{events: &recorder{}}
+	return &engine{events: &recorder{}, git: gitx.New(run.Exec{})}
 }
 
 // recorded returns the events an engine from newTestEngine recorded.

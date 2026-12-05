@@ -7,6 +7,7 @@ import (
 	"github.com/gavindsouza/weg/internal/iostreams"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/remote/pull"
+	"github.com/gavindsouza/weg/internal/run"
 	"github.com/spf13/cobra"
 )
 
@@ -106,6 +107,7 @@ func runPull(cobraCmd *cobra.Command, args []string) error {
 		Message:   pullMessage,
 		NoHistory: pullNoHistory,
 		Events:    newStderrSink(iostreams.System()),
+		Runner:    run.Exec{},
 	})
 	if err != nil || plan == nil {
 		return err

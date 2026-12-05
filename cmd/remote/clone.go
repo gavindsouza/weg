@@ -6,6 +6,7 @@ package remote
 import (
 	"github.com/gavindsouza/weg/internal/iostreams"
 	"github.com/gavindsouza/weg/internal/remote/pull"
+	"github.com/gavindsouza/weg/internal/run"
 	"github.com/spf13/cobra"
 )
 
@@ -73,5 +74,6 @@ func runClone(cobraCmd *cobra.Command, args []string) error {
 		SavePushBaseline: saveLastPushCommit,
 		Events:           newStderrSink(ios),
 		Prompt:           newStdinPrompter(ios),
+		Runner:           run.Exec{},
 	})
 }

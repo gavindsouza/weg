@@ -1,3 +1,7 @@
+// Package gitx holds the git calls an export makes, run through a
+// run.Runner: commands with literal pathspecs, the small queries on HEAD,
+// the index and trees, and the writer that records one site change as one
+// authored commit.
 package gitx
 
 import (

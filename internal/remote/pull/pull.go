@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -17,15 +16,17 @@ import (
 	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/run"
 )
 
 // PullOptions holds the pull command's flags. Events receives the pull's
-// progress.
+// progress, and Runner starts git.
 type PullOptions struct {
 	DryRun    bool
 	Message   string
 	NoHistory bool
 	Events    Sink
+	Runner    run.Runner
 }
 
 // DryRun is what a dry-run pull would change: the entities it would write
@@ -40,6 +41,7 @@ type DryRun struct {
 // returns what it would change; otherwise the returned DryRun is nil.
 func Pull(ctx context.Context, opts PullOptions) (*DryRun, error) {
 	e := newEngine(opts.Events)
+	e.git = gitx.New(opts.Runner)
 	// Check if we're in a remote site directory
 	if !remote.IsRemoteSite(".") {
 		return nil, wegerrors.NotFound("remote clone", ".weg/site.toml")
@@ -76,29 +78,31 @@ func Pull(ctx context.Context, opts PullOptions) (*DryRun, error) {
 	}
 
 	if opts.DryRun {
-		committed, err := readCommittedFiles(".")
+		committed, err := readCommittedFiles(ctx, e.git, ".")
 		if err != nil {
 			return nil, err
 		}
-		plan := e.planStaleExport(ctx, committed, result, fetcher, readLocalState("."), nil)
+		plan := e.planStaleExport(ctx, committed, result, fetcher, readLocalState(ctx, e.git, "."), nil)
 		return &DryRun{Entities: result.Entities, Removals: plan.Removals}, nil
 	}
 
 	// A custom commit message only makes sense for a single snapshot commit.
-	startHead, clean := gitx.Head("."), exportClean(".")
+	startHead, clean := e.git.Head(ctx, "."), exportClean(ctx, e.git, ".")
 	snapshotOnly := opts.NoHistory || opts.Message != ""
 	if snapshotOnly {
 		err = e.pullSnapshot(ctx, config, fetcher, result, syncedAt, opts.Message)
 	} else {
 		err = e.pullWithHistory(ctx, config, fetcher, result, syncedAt)
 	}
-	e.advancePushBaseline(".", startHead, clean)
+	// The commits are made by now, interrupted or not, so the baseline
+	// follows them even after a Ctrl-C.
+	e.advancePushBaseline(context.WithoutCancel(ctx), ".", startHead, clean)
 	return nil, err
 }
 
 // exportClean reports whether the export has no uncommitted changes.
-func exportClean(dir string) bool {
-	out, err := gitx.Command(dir, "status", "--porcelain", "--", ".").Output()
+func exportClean(ctx context.Context, git gitx.Git, dir string) bool {
+	out, err := git.Output(ctx, dir, "status", "--porcelain", "--", ".")
 	return err == nil && len(out) == 0
 }
 
@@ -109,8 +113,8 @@ func exportClean(dir string) bool {
 // a push must not send them back, least of all a removed file as a deletion
 // of the document on the site. Otherwise it stays, and any file the pull
 // removed is named, since the next push lists it as a deletion.
-func (e *engine) advancePushBaseline(dir, startHead string, clean bool) {
-	head := gitx.Head(dir)
+func (e *engine) advancePushBaseline(ctx context.Context, dir, startHead string, clean bool) {
+	head := e.git.Head(ctx, dir)
 	if startHead == "" || head == "" || head == startHead {
 		return
 	}
@@ -125,7 +129,7 @@ func (e *engine) advancePushBaseline(dir, startHead string, clean bool) {
 		}
 		return
 	}
-	out, err := gitx.Command(dir, "diff", "--name-only", "-z", "--relative", "--diff-filter=D", startHead, head, "--", ".").Output()
+	out, err := e.git.DiffNameOnly(ctx, dir, "D", startHead, head)
 	if err != nil {
 		return
 	}
@@ -147,8 +151,8 @@ func (e *engine) advancePushBaseline(dir, startHead string, clean bool) {
 // commit (the --no-history path, and the pre-history default behavior). An
 // empty message commits with one naming the site and the time.
 func (e *engine) pullSnapshot(ctx context.Context, config *remote.SiteConfig, fetcher *history.Fetcher, result *remote.FetchResult, syncedAt time.Time, message string) error {
-	local := readLocalState(".")
-	committed, err := readCommittedFiles(".")
+	local := readLocalState(ctx, e.git, ".")
+	committed, err := readCommittedFiles(ctx, e.git, ".")
 	if err != nil {
 		return err
 	}
@@ -162,7 +166,7 @@ func (e *engine) pullSnapshot(ctx context.Context, config *remote.SiteConfig, fe
 			e.fail("Failed to write %s: %v", entity.Name, err)
 		}
 	}
-	if err := e.removeExportFiles(".", plan.Removals, nil); err != nil {
+	if err := e.removeExportFiles(ctx, ".", plan.Removals, nil); err != nil {
 		return err
 	}
 
@@ -177,15 +181,13 @@ func (e *engine) pullSnapshot(ctx context.Context, config *remote.SiteConfig, fe
 
 	// Check for changes and commit. Only the export is staged: in a
 	// subdirectory (weg -C), the rest of the repository is not the site's.
-	gitStatus := exec.Command("git", "status", "--porcelain", "--", ".")
-	statusOutput, _ := gitStatus.Output()
+	statusOutput, _ := e.git.Output(ctx, ".", "status", "--porcelain", "--", ".")
 	if len(statusOutput) == 0 {
 		e.step("Already up to date")
 		return nil
 	}
 
-	gitAdd := exec.Command("git", "add", "-A", "--", ".")
-	if err := gitAdd.Run(); err != nil {
+	if err := e.git.Run(ctx, ".", "add", "-A", "--", "."); err != nil {
 		return fmt.Errorf("failed to stage changes: %w", err)
 	}
 
@@ -194,9 +196,8 @@ func (e *engine) pullSnapshot(ctx context.Context, config *remote.SiteConfig, fe
 		commitMsg = fmt.Sprintf("Pull from %s at %s",
 			config.Site.URL, time.Now().Format("2006-01-02 15:04"))
 	}
-	gitCommit := exec.Command("git", "commit", "-m", commitMsg, "--", ".")
-	if out, err := gitCommit.CombinedOutput(); err != nil {
-		return wegerrors.Operation("git commit", strings.TrimSpace(string(out)), err)
+	if err := e.git.Commit(ctx, ".", commitMsg, "."); err != nil {
+		return err
 	}
 
 	e.step("Changes committed")
