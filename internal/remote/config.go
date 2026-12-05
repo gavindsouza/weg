@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"github.com/gavindsouza/weg/internal/fsutil"
 )
 
 // SiteConfig represents the .weg/site.toml configuration
@@ -285,18 +286,9 @@ func (c *Credentials) Save(dir string) error {
 		return fmt.Errorf("failed to create .weg directory: %w", err)
 	}
 
-	credPath := filepath.Join(wegDir, "credentials.toml")
-	f, err := os.OpenFile(credPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600) // Restricted permissions
-	if err != nil {
-		return fmt.Errorf("failed to create credentials file: %w", err)
-	}
-	defer f.Close()
-
-	encoder := toml.NewEncoder(f)
-	if err := encoder.Encode(c); err != nil {
+	if err := fsutil.UpdateTOMLTable(filepath.Join(wegDir, "credentials.toml"), "auth", c.Auth, 0600); err != nil {
 		return fmt.Errorf("failed to write credentials: %w", err)
 	}
-
 	return nil
 }
 
@@ -344,26 +336,13 @@ func SaveGlobalCredentials(siteHost string, auth *CredentialAuth) error {
 	// Load existing credentials
 	creds, err := LoadGlobalCredentials()
 	if err != nil {
-		creds = &GlobalCredentials{Sites: make(map[string]*CredentialAuth)}
+		return err
 	}
 
 	// Add/update this site's credentials
 	creds.Sites[siteHost] = auth
 
-	// Write with restricted permissions
-	globalCredPath := filepath.Join(globalDir, "credentials.toml")
-	f, err := os.OpenFile(globalCredPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
-	if err != nil {
-		return fmt.Errorf("failed to create credentials file: %w", err)
-	}
-	defer f.Close()
-
-	encoder := toml.NewEncoder(f)
-	if err := encoder.Encode(creds); err != nil {
-		return fmt.Errorf("failed to write credentials: %w", err)
-	}
-
-	return nil
+	return fsutil.UpdateTOMLTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0600)
 }
 
 // HasGlobalCredentials checks if credentials exist globally for a site
@@ -395,19 +374,7 @@ func RemoveGlobalCredentials(siteHost string) error {
 		return err
 	}
 
-	globalCredPath := filepath.Join(globalDir, "credentials.toml")
-	f, err := os.OpenFile(globalCredPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
-	if err != nil {
-		return fmt.Errorf("failed to open credentials file: %w", err)
-	}
-	defer f.Close()
-
-	encoder := toml.NewEncoder(f)
-	if err := encoder.Encode(creds); err != nil {
-		return fmt.Errorf("failed to write credentials: %w", err)
-	}
-
-	return nil
+	return fsutil.UpdateTOMLTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0600)
 }
 
 // IsRemoteSite checks if a directory is a remote site clone
