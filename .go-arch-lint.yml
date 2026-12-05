@@ -37,6 +37,9 @@ components:
   fsutil:
     in: internal/fsutil
 
+  iostreams:
+    in: internal/iostreams
+
   # go-arch-lint maps whole packages. A legacy.txt directory entry becomes
   # the directory and its subtree. A legacy file inside a package that also
   # holds strict code is not listed: golangci-lint and deadcode exempt it,
@@ -98,6 +101,9 @@ components:
 
 deps:
   fsutil:
+    mayDependOn:
+      - errs
+  iostreams:
     mayDependOn:
       - errs
   legacy:
