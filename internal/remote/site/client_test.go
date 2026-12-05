@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 )
 
@@ -459,5 +460,59 @@ func TestIsNotFound(t *testing.T) {
 	}
 	if IsNotFound(err) {
 		t.Errorf("expected IsNotFound to be false for 500, got: %v", err)
+	}
+}
+
+func TestGetListPageQuery(t *testing.T) {
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.RequestURI
+		if _, err := w.Write([]byte(`{"data":[]}`)); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+
+	filters := []any{[]any{"Deleted Document", "deleted_doctype", "in", []string{"Client Script"}}}
+	fields := []string{"name", "owner"}
+	client := NewClient(server.URL, "key", "secret")
+	body, err := client.GetListPage("Deleted Document", ListQuery{
+		Filters: filters,
+		Fields:  fields,
+		OrderBy: "creation asc, name asc",
+		Start:   200,
+		Length:  100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != `{"data":[]}` {
+		t.Errorf("body = %q, want the raw response", body)
+	}
+
+	filtersJSON, err := json.Marshal(filters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fieldsJSON, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := url.Values{}
+	params.Set("filters", string(filtersJSON))
+	params.Set("fields", string(fieldsJSON))
+	params.Set("order_by", "creation asc, name asc")
+	params.Set("limit_page_length", "100")
+	params.Set("limit_start", "200")
+	want := "/api/resource/Deleted%20Document?" + params.Encode()
+	if got != want {
+		t.Errorf("request URI\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestGetListPageRejectsUnencodableFilters(t *testing.T) {
+	client := NewClient("http://127.0.0.1:0", "key", "secret")
+	if _, err := client.GetListPage("Version", ListQuery{Filters: func() {}}); err == nil {
+		t.Fatal("expected an encode error for a filter JSON cannot hold")
 	}
 }

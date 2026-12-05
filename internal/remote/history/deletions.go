@@ -10,7 +10,6 @@ package history
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"sort"
 
 	"github.com/gavindsouza/weg/internal/remote/site"
@@ -45,18 +44,17 @@ func (f *Fetcher) FetchDeletions(window HistoryWindow) ([]site.VersionRecord, er
 	if len(doctypes) == 0 {
 		return nil, nil
 	}
-	filters, _ := json.Marshal(buildDeletionFilters(doctypes, window))
-	fields, _ := json.Marshal(deletedDocumentFields)
+	filters := buildDeletionFilters(doctypes, window)
 
 	var recs []site.VersionRecord
 	for offset := 0; ; offset += versionPageSize {
-		params := url.Values{}
-		params.Set("filters", string(filters))
-		params.Set("fields", string(fields))
-		params.Set("order_by", "creation asc, name asc")
-		params.Set("limit_page_length", fmt.Sprintf("%d", versionPageSize))
-		params.Set("limit_start", fmt.Sprintf("%d", offset))
-		body, err := f.Client.Request("GET", "/api/resource/"+url.PathEscape("Deleted Document")+"?"+params.Encode(), nil)
+		body, err := f.Client.GetListPage("Deleted Document", site.ListQuery{
+			Filters: filters,
+			Fields:  deletedDocumentFields,
+			OrderBy: "creation asc, name asc",
+			Start:   offset,
+			Length:  versionPageSize,
+		})
 		if err != nil {
 			return nil, err
 		}

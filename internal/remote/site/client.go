@@ -269,6 +269,35 @@ func (c *Client) GetAll(doctype string, filters map[string]any, fields []string)
 	return allDocs, nil
 }
 
+// ListQuery is one page of a resource list query.
+type ListQuery struct {
+	Filters any
+	Fields  []string
+	OrderBy string
+	Start   int
+	Length  int
+}
+
+// GetListPage fetches one page of doctype's list and returns the raw
+// response body for the caller to decode.
+func (c *Client) GetListPage(doctype string, q ListQuery) ([]byte, error) {
+	filters, err := json.Marshal(q.Filters)
+	if err != nil {
+		return nil, fmt.Errorf("encode filters: %w", err)
+	}
+	fields, err := json.Marshal(q.Fields)
+	if err != nil {
+		return nil, fmt.Errorf("encode fields: %w", err)
+	}
+	params := url.Values{}
+	params.Set("filters", string(filters))
+	params.Set("fields", string(fields))
+	params.Set("order_by", q.OrderBy)
+	params.Set("limit_page_length", strconv.Itoa(q.Length))
+	params.Set("limit_start", strconv.Itoa(q.Start))
+	return c.request("GET", "/api/resource/"+url.PathEscape(doctype)+"?"+params.Encode(), nil)
+}
+
 // CallMethod calls a whitelisted Frappe method
 func (c *Client) CallMethod(method string, args map[string]any) (any, error) {
 	endpoint := fmt.Sprintf("/api/method/%s", method)
@@ -447,14 +476,14 @@ func (c *Client) GetUsers(emails []string) (map[string]UserInfo, error) {
 
 	users := make(map[string]UserInfo)
 	for _, doc := range docs {
-		name := getString(doc, "name")
-		fullName := getString(doc, "full_name")
-		email := getString(doc, "email")
+		name, _ := doc["name"].(string)
+		fullName, _ := doc["full_name"].(string)
+		email, _ := doc["email"].(string)
 
 		if name != "" {
 			// Use full_name if available, otherwise derive from email
 			if fullName == "" {
-				fullName = deriveNameFromEmail(name)
+				fullName = DeriveNameFromEmail(name)
 			}
 			users[name] = UserInfo{
 				Email:    email,
@@ -468,7 +497,7 @@ func (c *Client) GetUsers(emails []string) (map[string]UserInfo, error) {
 		if _, exists := users[email]; !exists {
 			users[email] = UserInfo{
 				Email:    email,
-				FullName: deriveNameFromEmail(email),
+				FullName: DeriveNameFromEmail(email),
 			}
 		}
 	}
@@ -504,8 +533,8 @@ func (c *Client) GetDocTypeModules(doctypes []string) (map[string]string, error)
 
 	result := make(map[string]string)
 	for _, doc := range docs {
-		name := getString(doc, "name")
-		module := getString(doc, "module")
+		name, _ := doc["name"].(string)
+		module, _ := doc["module"].(string)
 		if name != "" {
 			if module == "" {
 				module = "_"
@@ -517,8 +546,8 @@ func (c *Client) GetDocTypeModules(doctypes []string) (map[string]string, error)
 	return result, nil
 }
 
-// deriveNameFromEmail extracts a readable name from an email address
-func deriveNameFromEmail(email string) string {
+// DeriveNameFromEmail extracts a readable name from an email address
+func DeriveNameFromEmail(email string) string {
 	// Handle special cases
 	if email == "Administrator" {
 		return "Administrator"

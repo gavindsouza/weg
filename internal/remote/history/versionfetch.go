@@ -16,7 +16,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -238,18 +237,13 @@ func buildVersionFilters(doctype string, window HistoryWindow) []any {
 // getVersionPage fetches one page of Version rows for a doctype, ordered oldest
 // first so the on-disk stream is sorted for the k-way merge.
 func (f *Fetcher) getVersionPage(doctype string, offset int, window HistoryWindow) ([]site.VersionRecord, error) {
-	filters, _ := json.Marshal(buildVersionFilters(doctype, window))
-	fields, _ := json.Marshal(versionFetchFields)
-
-	params := url.Values{}
-	params.Set("filters", string(filters))
-	params.Set("fields", string(fields))
-	params.Set("order_by", "creation asc, name asc")
-	params.Set("limit_page_length", fmt.Sprintf("%d", versionPageSize))
-	params.Set("limit_start", fmt.Sprintf("%d", offset))
-
-	endpoint := "/api/resource/Version?" + params.Encode()
-	body, err := f.Client.Request("GET", endpoint, nil)
+	body, err := f.Client.GetListPage("Version", site.ListQuery{
+		Filters: buildVersionFilters(doctype, window),
+		Fields:  versionFetchFields,
+		OrderBy: "creation asc, name asc",
+		Start:   offset,
+		Length:  versionPageSize,
+	})
 	if err != nil {
 		return nil, err
 	}
