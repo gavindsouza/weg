@@ -47,6 +47,9 @@ components:
   run:
     in: internal/run
 
+  result:
+    in: internal/result
+
   # go-arch-lint maps whole packages. A legacy.txt directory entry becomes
   # the directory and its subtree. A legacy file inside a package that also
   # holds strict code is not listed: golangci-lint and deadcode exempt it,
@@ -119,6 +122,10 @@ deps:
   run:
     mayDependOn:
       - errs
+  result:
+    mayDependOn:
+      - errs
+      - iostreams
   legacy:
     anyProjectDeps: true
   # main imports the legacy command tree until the bridge replaces it.
