@@ -3,6 +3,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 Core entity types for syncing customizations from remote Frappe sites.
 */
+
 package site
 
 // EntityType represents a type of syncable entity
@@ -55,37 +56,21 @@ type FetchResult struct {
 
 // Enabled reports whether an entity type is synced.
 func (e EntitySyncSettings) Enabled(et EntityType) bool {
-	switch et {
-	case EntityDocType:
-		return e.DocType
-	case EntityCustomField:
-		return e.CustomField
-	case EntityPropertySetter:
-		return e.PropertySetter
-	case EntityClientScript:
-		return e.ClientScript
-	case EntityServerScript:
-		return e.ServerScript
-	case EntityReport:
-		return e.Report
-	case EntityPrintFormat:
-		return e.PrintFormat
-	case EntityWorkflow:
-		return e.Workflow
-	case EntityNotification:
-		return e.Notification
-	case EntityLetterHead:
-		return e.LetterHead
-	case EntityWorkspace:
-		return e.Workspace
-	case EntityWebTemplate:
-		return e.WebTemplate
-	case EntityNumberCard:
-		return e.NumberCard
-	case EntityDashboard:
-		return e.Dashboard
-	case EntityDashboardChart:
-		return e.DashboardChart
-	}
-	return false
+	return map[EntityType]bool{
+		EntityDocType:        e.DocType,
+		EntityCustomField:    e.CustomField,
+		EntityPropertySetter: e.PropertySetter,
+		EntityClientScript:   e.ClientScript,
+		EntityServerScript:   e.ServerScript,
+		EntityReport:         e.Report,
+		EntityPrintFormat:    e.PrintFormat,
+		EntityWorkflow:       e.Workflow,
+		EntityNotification:   e.Notification,
+		EntityLetterHead:     e.LetterHead,
+		EntityWorkspace:      e.Workspace,
+		EntityWebTemplate:    e.WebTemplate,
+		EntityNumberCard:     e.NumberCard,
+		EntityDashboard:      e.Dashboard,
+		EntityDashboardChart: e.DashboardChart,
+	}[et]
 }

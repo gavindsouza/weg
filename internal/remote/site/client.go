@@ -3,6 +3,9 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 Frappe REST API client for remote site operations.
 */
+
+// Package site is the Frappe REST client for a remote site, with the site
+// configuration and credentials of an export.
 package site
 
 import (
@@ -96,12 +99,12 @@ type DocListResponse struct {
 }
 
 // request makes an authenticated request to the Frappe API
-func (c *Client) request(method, endpoint string, body any) ([]byte, error) {
+func (c *Client) request(method, endpoint string, body any) (respBody []byte, err error) {
 	var reqBody io.Reader
 	if body != nil {
-		jsonBody, err := json.Marshal(body)
-		if err != nil {
-			return nil, fmt.Errorf("failed to marshal request body: %w", err)
+		jsonBody, marshalErr := json.Marshal(body)
+		if marshalErr != nil {
+			return nil, fmt.Errorf("failed to marshal request body: %w", marshalErr)
 		}
 		reqBody = bytes.NewBuffer(jsonBody)
 	}
@@ -135,9 +138,13 @@ func (c *Client) request(method, endpoint string, body any) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if cerr := resp.Body.Close(); cerr != nil && err == nil {
+			err = fmt.Errorf("failed to close response: %w", cerr)
+		}
+	}()
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err = io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response: %w", err)
 	}
@@ -191,14 +198,9 @@ func (c *Client) GetList(doctype string, filters map[string]any, fields []string
 	endpoint := fmt.Sprintf("/api/resource/%s", url.PathEscape(doctype))
 
 	// Build query parameters
-	params := url.Values{}
-	if len(filters) > 0 {
-		filtersJSON, _ := json.Marshal(filters)
-		params.Set("filters", string(filtersJSON))
-	}
-	if len(fields) > 0 {
-		fieldsJSON, _ := json.Marshal(fields)
-		params.Set("fields", string(fieldsJSON))
+	params, err := listParams(filters, fields)
+	if err != nil {
+		return nil, err
 	}
 	if limit > 0 {
 		params.Set("limit_page_length", fmt.Sprintf("%d", limit))
@@ -223,6 +225,27 @@ func (c *Client) GetList(doctype string, filters map[string]any, fields []string
 	return result.Data, nil
 }
 
+// listParams returns the query parameters for a list's filters and fields,
+// leaving out the empty ones.
+func listParams(filters map[string]any, fields []string) (url.Values, error) {
+	params := url.Values{}
+	if len(filters) > 0 {
+		filtersJSON, err := json.Marshal(filters)
+		if err != nil {
+			return nil, fmt.Errorf("encode filters: %w", err)
+		}
+		params.Set("filters", string(filtersJSON))
+	}
+	if len(fields) > 0 {
+		fieldsJSON, err := json.Marshal(fields)
+		if err != nil {
+			return nil, fmt.Errorf("encode fields: %w", err)
+		}
+		params.Set("fields", string(fieldsJSON))
+	}
+	return params, nil
+}
+
 // GetAll retrieves all documents of a type (handles pagination)
 func (c *Client) GetAll(doctype string, filters map[string]any, fields []string) ([]map[string]any, error) {
 	var allDocs []map[string]any
@@ -232,14 +255,9 @@ func (c *Client) GetAll(doctype string, filters map[string]any, fields []string)
 	for {
 		endpoint := fmt.Sprintf("/api/resource/%s", url.PathEscape(doctype))
 
-		params := url.Values{}
-		if len(filters) > 0 {
-			filtersJSON, _ := json.Marshal(filters)
-			params.Set("filters", string(filtersJSON))
-		}
-		if len(fields) > 0 {
-			fieldsJSON, _ := json.Marshal(fields)
-			params.Set("fields", string(fieldsJSON))
+		params, err := listParams(filters, fields)
+		if err != nil {
+			return nil, err
 		}
 		params.Set("limit_page_length", fmt.Sprintf("%d", pageSize))
 		params.Set("limit_start", fmt.Sprintf("%d", offset))

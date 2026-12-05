@@ -43,7 +43,9 @@ func TestCredentialSavesKeepCloudTokens(t *testing.T) {
 	if cloudToken(m) != "a:b" {
 		t.Errorf("cloud token lost after save: %v", m)
 	}
-	if m["site"].(map[string]any)["erp.example.com"].(map[string]any)["api_key"] != "k" {
+	sites, _ := m["site"].(map[string]any)
+	entry, _ := sites["erp.example.com"].(map[string]any)
+	if entry["api_key"] != "k" {
 		t.Errorf("site entry missing: %v", m)
 	}
 
@@ -67,7 +69,8 @@ func TestCredentialSavesKeepCloudTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 	m = decodeMap(t, lp)
-	if cloudToken(m) != "a:b" || m["auth"].(map[string]any)["api_key"] != "lk" {
+	auth, _ := m["auth"].(map[string]any)
+	if cloudToken(m) != "a:b" || auth["api_key"] != "lk" {
 		t.Errorf("local save lost a table: %v", m)
 	}
 }

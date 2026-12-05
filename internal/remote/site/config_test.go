@@ -102,7 +102,7 @@ func TestCredentialsSaveAndLoad(t *testing.T) {
 
 	// Check permissions (should be 0600)
 	perm := info.Mode().Perm()
-	if perm != 0600 {
+	if perm != 0o600 {
 		t.Errorf("expected permissions 0600, got %o", perm)
 	}
 
@@ -125,12 +125,8 @@ func TestCredentialsFromEnv(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Set environment variables
-	os.Setenv("WEG_API_KEY", "env-api-key")
-	os.Setenv("WEG_API_SECRET", "env-api-secret")
-	defer func() {
-		os.Unsetenv("WEG_API_KEY")
-		os.Unsetenv("WEG_API_SECRET")
-	}()
+	t.Setenv("WEG_API_KEY", "env-api-key")
+	t.Setenv("WEG_API_SECRET", "env-api-secret")
 
 	// Load credentials - should use env vars
 	creds, err := LoadCredentialsForSite(tmpDir, "")
@@ -162,12 +158,8 @@ func TestCredentialsPriority(t *testing.T) {
 	}
 
 	// Set environment variables (higher priority)
-	os.Setenv("WEG_API_KEY", "env-key")
-	os.Setenv("WEG_API_SECRET", "env-secret")
-	defer func() {
-		os.Unsetenv("WEG_API_KEY")
-		os.Unsetenv("WEG_API_SECRET")
-	}()
+	t.Setenv("WEG_API_KEY", "env-key")
+	t.Setenv("WEG_API_SECRET", "env-secret")
 
 	// Load credentials - env should take priority
 	creds, err := LoadCredentialsForSite(tmpDir, "")
@@ -181,15 +173,13 @@ func TestCredentialsPriority(t *testing.T) {
 }
 
 func TestGlobalCredentials(t *testing.T) {
-	// Save original XDG_CONFIG_HOME and restore after test
-	origXDG := os.Getenv("XDG_CONFIG_HOME")
+	// Point XDG_CONFIG_HOME at a temp dir; t.Setenv restores it after the test
 	tmpDir := t.TempDir()
-	os.Setenv("XDG_CONFIG_HOME", tmpDir)
-	defer os.Setenv("XDG_CONFIG_HOME", origXDG)
+	t.Setenv("XDG_CONFIG_HOME", tmpDir)
 
 	// Clear env vars to test global credentials
-	os.Unsetenv("WEG_API_KEY")
-	os.Unsetenv("WEG_API_SECRET")
+	t.Setenv("WEG_API_KEY", "")
+	t.Setenv("WEG_API_SECRET", "")
 
 	// Save global credentials for a site
 	siteHost := "mysite.frappe.cloud"

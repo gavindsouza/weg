@@ -65,7 +65,9 @@ func TestClientPing(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{"message": "pong"})
+		if err := json.NewEncoder(w).Encode(map[string]string{"message": "pong"}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 
@@ -78,7 +80,9 @@ func TestClientPing(t *testing.T) {
 func TestClientPingError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
-		json.NewEncoder(w).Encode(map[string]string{"exc_type": "AuthenticationError"})
+		if err := json.NewEncoder(w).Encode(map[string]string{"exc_type": "AuthenticationError"}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 
@@ -96,19 +100,21 @@ func TestClientGetDoc(t *testing.T) {
 			t.Errorf("unexpected path: %s", r.URL.Path)
 		}
 
-		if r.Method != "GET" {
+		if r.Method != http.MethodGet {
 			t.Errorf("expected GET, got %s", r.Method)
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		if err := json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]any{
 				"name":      "User-test_field",
 				"dt":        "User",
 				"fieldname": "test_field",
 				"fieldtype": "Data",
 			},
-		})
+		}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 
@@ -141,12 +147,14 @@ func TestClientGetList(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		if err := json.NewEncoder(w).Encode(map[string]any{
 			"data": []map[string]any{
 				{"name": "Script 1", "dt": "User"},
 				{"name": "Script 2", "dt": "Customer"},
 			},
-		})
+		}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 
@@ -177,14 +185,18 @@ func TestClientGetAll(t *testing.T) {
 			for i := 0; i < 100; i++ {
 				docs[i] = map[string]any{"name": i}
 			}
-			json.NewEncoder(w).Encode(map[string]any{"data": docs})
+			if err := json.NewEncoder(w).Encode(map[string]any{"data": docs}); err != nil {
+				t.Error(err)
+			}
 		} else {
 			// Second page - return partial (end of data)
 			docs := make([]map[string]any, 50)
 			for i := 0; i < 50; i++ {
 				docs[i] = map[string]any{"name": 100 + i}
 			}
-			json.NewEncoder(w).Encode(map[string]any{"data": docs})
+			if err := json.NewEncoder(w).Encode(map[string]any{"data": docs}); err != nil {
+				t.Error(err)
+			}
 		}
 	}))
 	defer server.Close()
@@ -210,18 +222,20 @@ func TestClientCallMethod(t *testing.T) {
 			t.Errorf("unexpected path: %s", r.URL.Path)
 		}
 
-		if r.Method != "POST" {
+		if r.Method != http.MethodPost {
 			t.Errorf("expected POST, got %s", r.Method)
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		if err := json.NewEncoder(w).Encode(map[string]any{
 			"message": map[string]any{
 				"frappe": map[string]any{
 					"version": "15.0.0",
 				},
 			},
-		})
+		}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 
@@ -248,25 +262,29 @@ func TestClientCallMethod(t *testing.T) {
 
 func TestClientInsertDoc(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" {
+		if r.Method != http.MethodPost {
 			t.Errorf("expected POST, got %s", r.Method)
 		}
 
 		// Verify body
 		var body map[string]any
-		json.NewDecoder(r.Body).Decode(&body)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
 
 		if body["fieldname"] != "new_field" {
 			t.Errorf("expected fieldname new_field, got %v", body["fieldname"])
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		if err := json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]any{
 				"name":      "User-new_field",
 				"fieldname": "new_field",
 			},
-		})
+		}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 
@@ -287,7 +305,7 @@ func TestClientInsertDoc(t *testing.T) {
 
 func TestClientUpdateDoc(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "PUT" {
+		if r.Method != http.MethodPut {
 			t.Errorf("expected PUT, got %s", r.Method)
 		}
 
@@ -297,12 +315,14 @@ func TestClientUpdateDoc(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		if err := json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]any{
 				"name":  "User-test_field",
 				"label": "Updated Label",
 			},
-		})
+		}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 
@@ -321,7 +341,7 @@ func TestClientUpdateDoc(t *testing.T) {
 
 func TestClientDeleteDoc(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "DELETE" {
+		if r.Method != http.MethodDelete {
 			t.Errorf("expected DELETE, got %s", r.Method)
 		}
 
@@ -331,7 +351,9 @@ func TestClientDeleteDoc(t *testing.T) {
 		}
 
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]string{"message": "ok"})
+		if err := json.NewEncoder(w).Encode(map[string]string{"message": "ok"}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 
@@ -345,14 +367,16 @@ func TestClientDeleteDoc(t *testing.T) {
 func TestClientGetFrappeVersion(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		if err := json.NewEncoder(w).Encode(map[string]any{
 			"message": map[string]any{
 				"frappe": map[string]any{
 					"version": "15.42.0",
 					"title":   "Frappe Framework",
 				},
 			},
-		})
+		}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 
@@ -370,12 +394,14 @@ func TestClientGetFrappeVersion(t *testing.T) {
 func TestClientGetInstalledApps(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		if err := json.NewEncoder(w).Encode(map[string]any{
 			"message": []map[string]any{
 				{"app_name": "frappe", "app_version": "15.0.0", "git_branch": "version-15"},
 				{"app_name": "erpnext", "app_version": "14.0.0", "git_branch": "version-14"},
 			},
-		})
+		}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 
@@ -397,12 +423,14 @@ func TestClientGetInstalledApps(t *testing.T) {
 func TestClientGetModules(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		if err := json.NewEncoder(w).Encode(map[string]any{
 			"data": []map[string]any{
 				{"name": "Core", "app_name": "frappe"},
 				{"name": "Custom", "app_name": "frappe"},
 			},
-		})
+		}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 
@@ -420,9 +448,11 @@ func TestClientGetModules(t *testing.T) {
 func TestClientAPIError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]any{
+		if err := json.NewEncoder(w).Encode(map[string]any{
 			"exc": "Internal Server Error",
-		})
+		}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 
@@ -437,7 +467,9 @@ func TestIsNotFound(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/resource/Server Script/missing" {
 			w.WriteHeader(http.StatusNotFound)
-			json.NewEncoder(w).Encode(map[string]string{"exc_type": "DoesNotExistError"})
+			if err := json.NewEncoder(w).Encode(map[string]string{"exc_type": "DoesNotExistError"}); err != nil {
+				t.Error(err)
+			}
 			return
 		}
 		w.WriteHeader(http.StatusInternalServerError)

@@ -4,6 +4,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 Remote site configuration handling.
 Manages .weg/site.toml and .weg/credentials.toml files.
 */
+
 package site
 
 import (
@@ -176,7 +177,7 @@ func GlobalConfigDir() (string, error) {
 
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("find the home directory: %w", err)
 	}
 
 	return filepath.Join(home, ".config", "weg"), nil
@@ -196,48 +197,77 @@ func LoadCredentials(dir string) (*Credentials, error) {
 
 // LoadCredentialsForSite loads credentials with hierarchy: env → local → global (by hostname)
 func LoadCredentialsForSite(dir string, siteHost string) (*Credentials, error) {
-	// 1. Check environment variables (highest priority)
+	if creds := envCredentials(); creds != nil {
+		return creds, nil
+	}
+	if creds := localCredentials(dir); creds != nil {
+		return creds, nil
+	}
+	if creds := globalCredentials(siteHost); creds != nil {
+		return creds, nil
+	}
+	return nil, fmt.Errorf("no credentials found (checked: env, local .weg/credentials.toml, " +
+		"global ~/.config/weg/credentials.toml)")
+}
+
+// envCredentials returns the credentials in WEG_API_KEY and WEG_API_SECRET,
+// or nil unless both are set. They take priority over every file.
+func envCredentials() *Credentials {
 	apiKey := os.Getenv("WEG_API_KEY")
 	apiSecret := os.Getenv("WEG_API_SECRET")
-	if apiKey != "" && apiSecret != "" {
-		return &Credentials{
-			Auth: CredentialAuth{
-				APIKey:    apiKey,
-				APISecret: apiSecret,
-			},
-		}, nil
+	if apiKey == "" || apiSecret == "" {
+		return nil
 	}
-
-	// 2. Check local credentials file
-	credPath := filepath.Join(dir, ".weg", "credentials.toml")
-	if data, err := os.ReadFile(credPath); err == nil {
-		var creds Credentials
-		if err := credfile.Decode(data, &creds); err == nil {
-			if creds.Auth.APIKey != "" && creds.Auth.APISecret != "" {
-				return &creds, nil
-			}
-		}
+	return &Credentials{
+		Auth: CredentialAuth{
+			APIKey:    apiKey,
+			APISecret: apiSecret,
+		},
 	}
+}
 
-	// 3. Check global credentials file (keyed by site hostname)
-	if siteHost != "" {
-		globalDir, err := GlobalConfigDir()
-		if err == nil {
-			globalCredPath := filepath.Join(globalDir, "credentials.toml")
-			if data, err := os.ReadFile(globalCredPath); err == nil {
-				var globalCreds GlobalCredentials
-				if err := credfile.Decode(data, &globalCreds); err == nil {
-					if auth := globalCreds.Sites[siteHost]; auth != nil {
-						if auth.APIKey != "" && auth.APISecret != "" {
-							return &Credentials{Auth: *auth}, nil
-						}
-					}
-				}
-			}
-		}
+// localCredentials returns the complete credentials in the export's
+// .weg/credentials.toml, or nil when the file is missing, does not parse or
+// lacks a key or secret.
+func localCredentials(dir string) *Credentials {
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, ".weg", "credentials.toml")))
+	if err != nil {
+		return nil
 	}
+	var creds Credentials
+	if credfile.Decode(data, &creds) != nil {
+		return nil
+	}
+	if creds.Auth.APIKey == "" || creds.Auth.APISecret == "" {
+		return nil
+	}
+	return &creds
+}
 
-	return nil, fmt.Errorf("no credentials found (checked: env, local .weg/credentials.toml, global ~/.config/weg/credentials.toml)")
+// globalCredentials returns the complete credentials stored for siteHost in
+// the global credentials file, or nil when there is no host, the file is
+// missing or does not parse, or the host's entry lacks a key or secret.
+func globalCredentials(siteHost string) *Credentials {
+	if siteHost == "" {
+		return nil
+	}
+	globalDir, err := GlobalConfigDir()
+	if err != nil {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(globalDir, "credentials.toml")))
+	if err != nil {
+		return nil
+	}
+	var globalCreds GlobalCredentials
+	if credfile.Decode(data, &globalCreds) != nil {
+		return nil
+	}
+	auth := globalCreds.Sites[siteHost]
+	if auth == nil || auth.APIKey == "" || auth.APISecret == "" {
+		return nil
+	}
+	return &Credentials{Auth: *auth}
 }
 
 // ExtractHost extracts hostname from a URL
@@ -254,7 +284,7 @@ func ExtractHost(urlStr string) string {
 	return urlStr
 }
 
-// SaveCredentials writes credentials to .weg/credentials.toml
+// Save writes credentials to .weg/credentials.toml
 func (c *Credentials) Save(dir string) error {
 	path := filepath.Join(dir, ".weg", "credentials.toml")
 	if err := credfile.UpdateTable(path, "auth", c.Auth, 0o600); err != nil {
@@ -271,13 +301,13 @@ func LoadGlobalCredentials() (*GlobalCredentials, error) {
 	}
 
 	globalCredPath := filepath.Join(globalDir, "credentials.toml")
-	data, err := os.ReadFile(globalCredPath)
+	data, err := os.ReadFile(filepath.Clean(globalCredPath))
 	if err != nil {
 		// Return empty if file doesn't exist
 		if os.IsNotExist(err) {
 			return &GlobalCredentials{Sites: make(map[string]*CredentialAuth)}, nil
 		}
-		return nil, err
+		return nil, fmt.Errorf("failed to read global credentials: %w", err)
 	}
 
 	var creds GlobalCredentials
@@ -308,7 +338,7 @@ func SaveGlobalCredentials(siteHost string, auth *CredentialAuth) error {
 	// Add/update this site's credentials
 	creds.Sites[siteHost] = auth
 
-	return credfile.UpdateTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0600)
+	return credfile.UpdateTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0o600)
 }
 
 // HasGlobalCredentials checks if credentials exist globally for a site
@@ -340,7 +370,7 @@ func RemoveGlobalCredentials(siteHost string) error {
 		return err
 	}
 
-	return credfile.UpdateTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0600)
+	return credfile.UpdateTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0o600)
 }
 
 // IsRemoteSite checks if a directory is a remote site clone
