@@ -29,6 +29,8 @@ const (
 	CodeNeedsPull          = "needs_pull"
 	CodeNeedsConfirmation  = "needs_confirmation"
 	CodeUnsupportedVersion = "unsupported_version"
+	CodeGit                = "git"
+	CodeUnsafeArgument     = "unsafe_argument"
 )
 
 // Error is a failure with a stable code and an exit status.
