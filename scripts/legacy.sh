@@ -7,6 +7,7 @@
 #   entries            lines of "<path> <phase>"
 #   is-legacy <path>   exit 0 when the path is covered by an entry
 #   regex              golangci-lint path regexes, one per entry
+#   globs              go-arch-lint package globs for the legacy component
 #   gen                rewrite every generated block in the repository
 #   check              validate the list and the generated blocks
 #   classify <rev>     label each .go file changed since <rev> (informational)
@@ -26,7 +27,7 @@ die() {
 }
 
 usage() {
-	sed -n '5,14s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
+	sed -n '5,15s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
 	exit 2
 }
 
@@ -72,6 +73,36 @@ cmd_regex() {
 	done < <(cmd_paths)
 }
 
+# cmd_globs prints the go-arch-lint "in" globs of the legacy component. A
+# directory entry yields the directory and its subtree. go-arch-lint maps
+# whole packages, so a file entry yields its directory only when every
+# non-test Go file there is legacy; otherwise the package stays strict and
+# the file is exempt from golangci-lint and deadcode alone.
+cmd_globs() {
+	local path dir file seen=" " whole
+	while IFS= read -r path; do
+		if [[ "$path" == */ ]]; then
+			printf '%s\n%s/**\n' "${path%/}" "${path%/}"
+			continue
+		fi
+		[[ "$path" == *.go ]] || continue
+		dir="$(dirname "$path")"
+		[[ "$seen" == *" $dir "* ]] && continue
+		seen+="$dir "
+		whole=0
+		for file in "$root/$dir"/*.go; do
+			[[ -f "$file" && "$file" != *_test.go ]] || continue
+			if ! cmd_is_legacy "${file#"$root"/}"; then
+				whole=0
+				break
+			fi
+			whole=1
+		done
+		[[ "$whole" -eq 1 ]] && printf '%s\n' "$dir"
+	done < <(cmd_paths)
+	return 0
+}
+
 cmd_is_legacy() {
 	[[ $# -eq 1 ]] || usage
 	local target="${1#./}" path
@@ -91,19 +122,26 @@ gen_targets() {
 		"^[[:space:]]*# BEGIN GENERATED legacy paths" "$root" | sort || true
 }
 
-# render prints file $1 with each generated block refilled from the list.
+# render prints file $1 with each generated block refilled from the list:
+# package globs in the go-arch-lint config, path regexes everywhere else.
 render() {
+	local items
+	if [[ "$(basename "$1")" == .go-arch-lint.yml ]]; then
+		items="$(cmd_globs)"
+	else
+		items="$(cmd_regex)"
+	fi
 	# ENVIRON, unlike awk -v, keeps the backslashes in the regexes.
-	REGEXES="$(cmd_regex)" BEGIN_MARKER="$begin_marker" END_MARKER="$end_marker" FILE="${1#"$root"/}" awk '
+	ITEMS="$items" BEGIN_MARKER="$begin_marker" END_MARKER="$end_marker" FILE="${1#"$root"/}" awk '
 		function trim(s) { sub(/^[[:space:]]+/, "", s); return s }
-		BEGIN { begin = ENVIRON["BEGIN_MARKER"]; end = ENVIRON["END_MARKER"]; regexes = ENVIRON["REGEXES"]; file = ENVIRON["FILE"] }
+		BEGIN { begin = ENVIRON["BEGIN_MARKER"]; end = ENVIRON["END_MARKER"]; items = ENVIRON["ITEMS"]; file = ENVIRON["FILE"] }
 		inblock && trim($0) == end { inblock = 0; print; next }
 		inblock { next }
 		trim($0) == begin {
 			print
 			indent = $0
 			sub(/[^[:space:]].*$/, "", indent)
-			n = split(regexes, r, "\n")
+			n = split(items, r, "\n")
 			for (i = 1; i <= n; i++) if (r[i] != "") print indent "- " r[i]
 			inblock = 1
 			next
@@ -257,6 +295,7 @@ main() {
 	entries) cmd_entries ;;
 	is-legacy) cmd_is_legacy "${args[@]}" ;;
 	regex) cmd_regex ;;
+	globs) cmd_globs ;;
 	gen) cmd_gen ;;
 	check) cmd_check ;;
 	classify) cmd_classify "${args[@]}" ;;

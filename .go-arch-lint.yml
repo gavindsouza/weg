@@ -1,0 +1,100 @@
+# Layer map, checked by go-arch-lint (make arch).
+#
+#   0  errs, fsutil, iostreams, frappe/compat
+#   1  run, result
+#   2  project, creds, files/*
+#   3  frappe, remote/site, remote/gitx
+#   4  remote/{export,history,workspace}, services, toolchain, selfupdate
+#   5  remote/pull, remote/push, env
+#   6  cli/cmdutil, cli/*
+#
+# A component depends only on components in lower layers; within layer 0,
+# only on errs. Each component is added by the change that creates its
+# package, because go-arch-lint rejects a component whose directory does
+# not exist. A Go file outside every component fails the check, so new code
+# cannot land unmapped.
+#
+# Only the bridge (internal/cli) may ever list legacy in mayDependOn.
+# Vendor imports are confined by depguard in .golangci.yml, not here.
+version: 3
+workdir: .
+
+allow:
+  depOnAnyVendor: true
+  deepScan: true
+
+# The test layer is _test.go files only.
+excludeFiles:
+  - "^.*_test\\.go$"
+
+components:
+  main:
+    in: .
+
+  # go-arch-lint maps whole packages. A legacy.txt directory entry becomes
+  # the directory and its subtree. A legacy file inside a package that also
+  # holds strict code is not listed: golangci-lint and deadcode exempt it,
+  # and the package stays strict here. A package whose every non-test file
+  # is a legacy file entry is a legacy package and is listed by directory.
+  legacy:
+    in:
+      # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
+      - internal/fsutil
+      - internal/remote
+      - internal/remote/**
+      - internal/workspace
+      - internal/workspace/**
+      - internal/config
+      - internal/config/**
+      - cmd/remote
+      - cmd/remote/**
+      - cmd/api
+      - cmd/api/**
+      - cmd/bench
+      - cmd/bench/**
+      - cmd/db
+      - cmd/db/**
+      - cmd/doc
+      - cmd/doc/**
+      - cmd/doctype
+      - cmd/doctype/**
+      - internal/api
+      - internal/api/**
+      - cmd
+      - cmd/app
+      - cmd/app/**
+      - cmd/log
+      - cmd/log/**
+      - cmd/site
+      - cmd/site/**
+      - internal/apps
+      - internal/apps/**
+      - internal/runtime
+      - internal/runtime/**
+      - internal/services
+      - internal/services/**
+      - internal/state
+      - internal/state/**
+      - tools
+      - tools/**
+      - internal/completion
+      - internal/completion/**
+      - internal/errors
+      - internal/errors/**
+      - internal/output
+      - internal/output/**
+      - internal/prompt
+      - internal/prompt/**
+      - internal/testutil
+      - internal/testutil/**
+      - tests
+      - tests/**
+      # END GENERATED legacy paths
+
+deps:
+  legacy:
+    anyProjectDeps: true
+  # main imports the legacy command tree until the bridge replaces it.
+  main:
+    mayDependOn:
+      - legacy

@@ -7,13 +7,13 @@ SHELL := bash
 .SHELLFLAGS := -euo pipefail -c
 
 BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)
-TOOLS := go gofmt golangci-lint govulncheck shellcheck
+TOOLS := go gofmt golangci-lint go-arch-lint deadcode govulncheck shellcheck
 
-.PHONY: check check-fast tools fmt fmt-check vet lint lint-changed legacy test test-short build vuln
+.PHONY: check check-fast tools fmt fmt-check vet lint lint-changed arch legacy deadcode confinement test test-short build vuln
 
-check: tools fmt-check vet lint legacy test build vuln
+check: tools fmt-check vet lint arch legacy deadcode confinement test build vuln
 
-check-fast: tools fmt-check lint-changed test-short
+check-fast: tools fmt-check lint-changed arch test-short
 
 tools:
 	@for t in $(TOOLS); do \
@@ -39,9 +39,18 @@ lint:
 lint-changed:
 	golangci-lint run --new-from-rev=HEAD ./...
 
+arch:
+	go-arch-lint check
+
 legacy:
 	scripts/legacy.sh check
 	scripts/legacy.sh classify $(BASE)
+
+deadcode:
+	scripts/deadcode.sh
+
+confinement:
+	scripts/confinement-selftest.sh
 
 test:
 	go test -race -shuffle=on -count=1 ./...
