@@ -198,7 +198,7 @@ func TestPullRemovesWhatTheSiteNoLongerExports(t *testing.T) {
 				} else {
 					t.Chdir(repo.dir)
 					fetcher := history.NewFetcher(remote.NewClient(site.server.URL, "key", "secret"), repo.config)
-					if err := pullSnapshot(repo.config, fetcher, &remote.FetchResult{Entities: current}, deletionsUntil); err != nil {
+					if err := pullSnapshot(t.Context(), repo.config, fetcher, &remote.FetchResult{Entities: current}, deletionsUntil); err != nil {
 						t.Fatalf("snapshot pull: %v", err)
 					}
 				}
@@ -789,7 +789,7 @@ func TestPullKeepsWhatTheSiteStillHas(t *testing.T) {
 		} else {
 			t.Chdir(repo.dir)
 			fetcher := history.NewFetcher(remote.NewClient(site.server.URL, "key", "secret"), repo.config)
-			err = pullSnapshot(repo.config, fetcher, &remote.FetchResult{}, deletionsUntil.Add(time.Hour))
+			err = pullSnapshot(t.Context(), repo.config, fetcher, &remote.FetchResult{}, deletionsUntil.Add(time.Hour))
 		}
 		if err != nil {
 			t.Fatalf("%s pull: %v", mode, err)

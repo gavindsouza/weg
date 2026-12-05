@@ -111,7 +111,7 @@ func runLogin(cobraCmd *cobra.Command, args []string) error {
 	// Test connection
 	output.Infof("Testing connection to %s...\n", siteURL)
 	client := remote.NewClient(siteURL, apiKey, apiSecret)
-	if err := client.Ping(); err != nil {
+	if err := client.Ping(cobraCmd.Context()); err != nil {
 		return fmt.Errorf("failed to connect: %w", err)
 	}
 	output.Print("Connected")

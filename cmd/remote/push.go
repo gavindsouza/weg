@@ -4,6 +4,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 package remote
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -116,7 +117,7 @@ func runPush(cobraCmd *cobra.Command, args []string) error {
 	// Connect
 	output.Infof("Connecting to %s...\n", config.Site.URL)
 	client := remote.NewClientFromConfig(config, creds)
-	if err := client.Ping(); err != nil {
+	if err := client.Ping(cobraCmd.Context()); err != nil {
 		return fmt.Errorf("failed to connect: %w", err)
 	}
 	output.Print("Connected")
@@ -522,7 +523,7 @@ func deleteEntity(client *remote.Client, e localEntity) error {
 		// Would need special handling
 		return wegerrors.Validation("entity", "deletion of grouped entities not yet supported")
 	default:
-		return client.DeleteDoc(e.doctype, e.name)
+		return client.DeleteDoc(context.Background(), e.doctype, e.name)
 	}
 }
 
@@ -685,13 +686,13 @@ func pushEntity(client *remote.Client, e localEntity, force bool) (pushStats, er
 // changed since the local base (modified mismatch) the push is refused unless
 // force is set, instead of silently overwriting remote edits.
 func pushDoc(client *remote.Client, doctype, name string, data map[string]any, force bool) (map[string]any, pushOutcome, error) {
-	existing, err := client.GetDoc(doctype, name)
+	existing, err := client.GetDoc(context.Background(), doctype, name)
 	if err != nil {
 		if !remote.IsNotFound(err) {
 			return nil, outcomeSkipped, fmt.Errorf("failed to fetch %s %q: %w", doctype, name, err)
 		}
 		// Doesn't exist, create it
-		saved, err := client.InsertDoc(doctype, data)
+		saved, err := client.InsertDoc(context.Background(), doctype, data)
 		if err != nil {
 			return nil, outcomeSkipped, err
 		}
@@ -719,7 +720,7 @@ func pushDoc(client *remote.Client, doctype, name string, data map[string]any, f
 		data["modified"] = remoteMod
 	}
 
-	saved, err := client.UpdateDoc(doctype, name, data)
+	saved, err := client.UpdateDoc(context.Background(), doctype, name, data)
 	if err != nil {
 		return nil, outcomeSkipped, err
 	}
@@ -771,7 +772,7 @@ func pushGrouped(client *remote.Client, e localEntity, key, doctype string, forc
 		var err error
 		if name == "" {
 			// New row, insert
-			saved, err = client.InsertDoc(doctype, row)
+			saved, err = client.InsertDoc(context.Background(), doctype, row)
 			outcome = outcomeCreated
 		} else {
 			saved, outcome, err = pushDoc(client, doctype, name, row, force)

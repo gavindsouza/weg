@@ -87,9 +87,9 @@ func runGet(cmd *cobra.Command, args []string) error {
 		var remoteErr error
 
 		if name != "" {
-			result, remoteErr = remoteGetDoc(client, doctype, name)
+			result, remoteErr = remoteGetDoc(cmd.Context(), client, doctype, name)
 		} else {
-			result, remoteErr = remoteGetList(client, doctype, filters, fields, getLimit, getOrderBy)
+			result, remoteErr = remoteGetList(cmd.Context(), client, doctype, filters, fields, getLimit, getOrderBy)
 		}
 
 		if remoteErr != nil {

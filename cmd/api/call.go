@@ -91,7 +91,7 @@ func runCall(cmd *cobra.Command, args []string) error {
 		}
 
 		client := remote.NewClient(apiURL, key, secret)
-		result, err := remoteCall(client, method, kwargs)
+		result, err := remoteCall(cmd.Context(), client, method, kwargs)
 		if err != nil {
 			return err
 		}

@@ -182,7 +182,7 @@ func (f *Fetcher) fetchDoctypeVersions(ctx context.Context, tmpDir, doctype stri
 		if err := ctx.Err(); err != nil {
 			return nil // another fetcher failed; its error carries the cause
 		}
-		page, err := f.getVersionPage(doctype, offset, window)
+		page, err := f.getVersionPage(ctx, doctype, offset, window)
 		if err != nil {
 			return fmt.Errorf("%s: %w", doctype, err)
 		}
@@ -236,8 +236,8 @@ func buildVersionFilters(doctype string, window HistoryWindow) []any {
 
 // getVersionPage fetches one page of Version rows for a doctype, ordered oldest
 // first so the on-disk stream is sorted for the k-way merge.
-func (f *Fetcher) getVersionPage(doctype string, offset int, window HistoryWindow) ([]site.VersionRecord, error) {
-	body, err := f.Client.GetListPage("Version", site.ListQuery{
+func (f *Fetcher) getVersionPage(ctx context.Context, doctype string, offset int, window HistoryWindow) ([]site.VersionRecord, error) {
+	body, err := f.Client.GetListPage(ctx, "Version", site.ListQuery{
 		Filters: buildVersionFilters(doctype, window),
 		Fields:  versionFetchFields,
 		OrderBy: "creation asc, name asc",

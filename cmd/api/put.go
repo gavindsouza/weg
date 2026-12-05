@@ -59,7 +59,7 @@ func runPut(cmd *cobra.Command, args []string) error {
 		}
 
 		client := remote.NewClient(apiURL, key, secret)
-		result, err := remoteUpdate(client, doctype, name, doc)
+		result, err := remoteUpdate(cmd.Context(), client, doctype, name, doc)
 		if err != nil {
 			return err
 		}

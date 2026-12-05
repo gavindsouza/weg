@@ -6,6 +6,7 @@ The site's time zone, which Frappe's naive datetimes are expressed in.
 package history
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -18,8 +19,8 @@ import (
 // read or parsed, SiteLocation returns UTC together with an error describing
 // why. The caller decides whether UTC is safe: it only shifts commit dates,
 // but it also shifts a version window, so a pull must not go on with it.
-func (f *Fetcher) SiteLocation() (*time.Location, error) {
-	name, err := f.Client.GetSystemTimeZone()
+func (f *Fetcher) SiteLocation(ctx context.Context) (*time.Location, error) {
+	name, err := f.Client.GetSystemTimeZone(ctx)
 	if err != nil {
 		return time.UTC, fmt.Errorf("could not read the site time zone: %w", err)
 	}

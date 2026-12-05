@@ -54,7 +54,7 @@ func Pull(ctx context.Context, opts PullOptions) error {
 	// Connect
 	output.Infof("Connecting to %s...\n", config.Site.URL)
 	client := remote.NewClientFromConfig(config, creds)
-	if err := client.Ping(); err != nil {
+	if err := client.Ping(ctx); err != nil {
 		return fmt.Errorf("failed to connect: %w", err)
 	}
 	output.Print("Connected")
@@ -65,7 +65,7 @@ func Pull(ctx context.Context, opts PullOptions) error {
 	output.Print("Fetching customizations...")
 	syncedAt := time.Now()
 	fetcher := history.NewFetcher(client, config)
-	result, err := fetcher.FetchAll()
+	result, err := fetcher.FetchAll(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to fetch: %w", err)
 	}
@@ -79,7 +79,7 @@ func Pull(ctx context.Context, opts PullOptions) error {
 		if err != nil {
 			return err
 		}
-		plan := planStaleExport(committed, result, fetcher, readLocalState("."), nil)
+		plan := planStaleExport(ctx, committed, result, fetcher, readLocalState("."), nil)
 		if len(plan.Removals) > 0 {
 			output.Printf("\nWould remove %d files the site no longer has:", len(plan.Removals))
 			for _, r := range plan.Removals {
@@ -93,7 +93,7 @@ func Pull(ctx context.Context, opts PullOptions) error {
 	startHead, clean := gitx.Head("."), exportClean(".")
 	snapshotOnly := opts.NoHistory || pullMessage != ""
 	if snapshotOnly {
-		err = pullSnapshot(config, fetcher, result, syncedAt)
+		err = pullSnapshot(ctx, config, fetcher, result, syncedAt)
 	} else {
 		err = pullWithHistory(ctx, config, fetcher, result, syncedAt)
 	}
@@ -150,7 +150,7 @@ func advancePushBaseline(dir, startHead string, clean bool) {
 
 // pullSnapshot writes the current entity state and records it as a single git
 // commit (the --no-history path, and the pre-history default behavior).
-func pullSnapshot(config *remote.SiteConfig, fetcher *history.Fetcher, result *remote.FetchResult, syncedAt time.Time) error {
+func pullSnapshot(ctx context.Context, config *remote.SiteConfig, fetcher *history.Fetcher, result *remote.FetchResult, syncedAt time.Time) error {
 	local := readLocalState(".")
 	committed, err := readCommittedFiles(".")
 	if err != nil {
@@ -158,7 +158,7 @@ func pullSnapshot(config *remote.SiteConfig, fetcher *history.Fetcher, result *r
 	}
 	// Drop only what the site confirms is gone, so a snapshot converges too;
 	// rows the site still has are kept in their files.
-	plan := planStaleExport(committed, result, fetcher, local, nil)
+	plan := planStaleExport(ctx, committed, result, fetcher, local, nil)
 	// Write entities
 	output.Infof("Updating %d entities...\n", len(result.Entities))
 	for _, entity := range result.Entities {

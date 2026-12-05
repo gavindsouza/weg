@@ -42,7 +42,7 @@ func runDelete(cmd *cobra.Command, args []string) error {
 		}
 
 		client := remote.NewClient(apiURL, key, secret)
-		result, err := remoteDelete(client, doctype, name)
+		result, err := remoteDelete(cmd.Context(), client, doctype, name)
 		if err != nil {
 			return err
 		}

@@ -4,6 +4,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 package remote
 
 import (
+	"context"
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
@@ -113,7 +114,7 @@ func runStatus(cobraCmd *cobra.Command, args []string) error {
 		}
 
 		client := remote.NewClientFromConfig(config, creds)
-		if err := client.Ping(); err != nil {
+		if err := client.Ping(cobraCmd.Context()); err != nil {
 			return fmt.Errorf("failed to connect: %w", err)
 		}
 		output.Print("Connected")
@@ -156,7 +157,7 @@ func detectRemoteChanges(client *remote.Client, config *remote.SiteConfig, baseD
 
 	// Fetch current remote entities
 	fetcher := history.NewFetcher(client, config)
-	result, err := fetcher.FetchAll()
+	result, err := fetcher.FetchAll(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch remote entities: %w", err)
 	}

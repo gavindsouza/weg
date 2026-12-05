@@ -167,7 +167,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	output.Infof("Connecting to %s...\n", siteURL)
 	client := remote.NewClient(siteURL, apiKey, apiSecret)
 
-	if err := client.Ping(); err != nil {
+	if err := client.Ping(ctx); err != nil {
 		return fmt.Errorf("failed to connect to site: %w", err)
 	}
 	output.Print("Connected")
@@ -191,7 +191,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	}
 
 	// Get Frappe version
-	frappeVersion, err := client.GetFrappeVersion()
+	frappeVersion, err := client.GetFrappeVersion(ctx)
 	if err != nil {
 		frappeVersion = "unknown"
 	}
@@ -290,7 +290,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	output.Print("Fetching customizations...")
 	syncedAt := time.Now()
 	fetcher := history.NewFetcher(client, config)
-	result, err := fetcher.FetchAll()
+	result, err := fetcher.FetchAll(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to fetch customizations: %w", err)
 	}
@@ -510,7 +510,7 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	// A pull's window would start hours off, replaying Versions the last pull
 	// covered (false reverts, duplicates) or skipping some: stop before
 	// fetching anything, leaving the export and last_sync untouched.
-	loc, tzErr := fetcher.SiteLocation()
+	loc, tzErr := fetcher.SiteLocation(ctx)
 	switch {
 	case tzErr != nil && !run.since.IsZero():
 		return wegerrors.Operation("pull", "cannot place last_sync in site time, so the version window is unknown; nothing was replayed and last_sync is unchanged", tzErr)
@@ -555,14 +555,14 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	}
 	if err != nil {
 		touchExport()
-		return snapshotAfterHistoryFailure(run, local, committed, err)
+		return snapshotAfterHistoryFailure(ctx, run, local, committed, err)
 	}
 
 	// Frappe writes no Version on delete; its Deleted Document rows say who
 	// deleted what, and when. They only credit and date a removal the site
 	// confirms: without them a confirmed deletion lands in the reconcile
 	// commit.
-	deletions, err := fetcher.FetchDeletions(window)
+	deletions, err := fetcher.FetchDeletions(ctx, window)
 	if err != nil {
 		output.Warningf("Could not read the site's Deleted Document rows (%v); deletions land in the reconcile commit instead of in commits by who deleted them", err)
 		deletions = nil
@@ -575,12 +575,12 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	// for a record the site confirms is gone (or exports again).
 	var plan *history.StalePlan
 	if run.fromCommitted {
-		plan = planStaleExport(committed, result, fetcher, local, deletions)
+		plan = planStaleExport(ctx, committed, result, fetcher, local, deletions)
 		deletions = plan.Deletions
 	}
 
 	// Phase 2: determine which DocType histories are in scope.
-	customDoctypes, err := fetcher.ResolveCustomDoctypes(tmpDir, customDoctypeSet(result.Entities))
+	customDoctypes, err := fetcher.ResolveCustomDoctypes(ctx, tmpDir, customDoctypeSet(result.Entities))
 	if err != nil {
 		return fmt.Errorf("failed to resolve custom doctypes: %w", err)
 	}
@@ -590,7 +590,7 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	// Resolve author names so git blame shows who changed what.
 	users := func(emails []string) map[string]remote.UserInfo {
 		output.Print("Fetching user information...")
-		u, err := fetcher.Client.GetUsers(emails)
+		u, err := fetcher.Client.GetUsers(context.WithoutCancel(ctx), emails)
 		if err != nil {
 			output.Warningf("Could not resolve author names (using emails): %v", err)
 			return nil
@@ -774,7 +774,7 @@ func removeExportFiles(dir string, planned []history.Removal, touched map[string
 // from the committed export (path -> content) and which of the window's
 // deletions it replays, and warns about what it keeps and why. Rows the
 // site still has are merged back into result.
-func planStaleExport(committed map[string][]byte, result *remote.FetchResult, fetcher *history.Fetcher, local localState, deletions []remote.VersionRecord) *history.StalePlan {
+func planStaleExport(ctx context.Context, committed map[string][]byte, result *remote.FetchResult, fetcher *history.Fetcher, local localState, deletions []remote.VersionRecord) *history.StalePlan {
 	for et, docs := range result.Incomplete {
 		output.Warningf("Could not read %d %s documents, so no %s file is removed: %s",
 			len(docs), et, et, strings.Join(docs, "; "))
@@ -787,7 +787,7 @@ func planStaleExport(committed map[string][]byte, result *remote.FetchResult, fe
 	if local.err != nil {
 		ev.Hold = local.err.Error() + ", so local work cannot be told apart"
 	}
-	plan := fetcher.PlanStale(result, ev)
+	plan := fetcher.PlanStale(ctx, result, ev)
 	if n := len(plan.Skipped); n > 0 {
 		output.Warningf("Not replaying %d deletions of records the site did not confirm are gone:", n)
 		for _, s := range plan.Skipped {
@@ -856,12 +856,12 @@ func outsideExport(p string) bool {
 // snapshotAfterHistoryFailure commits the current state as one snapshot when
 // the version history could not be fetched, then returns an error so the run
 // still exits non-zero. The staged cache is kept for a resume.
-func snapshotAfterHistoryFailure(run historyRun, local localState, committed map[string][]byte, fetchErr error) error {
+func snapshotAfterHistoryFailure(ctx context.Context, run historyRun, local localState, committed map[string][]byte, fetchErr error) error {
 	dirName := run.dir
 	output.Warningf("history-fallback: version history could not be fetched: %v", fetchErr)
 	var plan *history.StalePlan
 	if run.fromCommitted {
-		plan = planStaleExport(committed, run.result, run.fetcher, local, nil)
+		plan = planStaleExport(ctx, committed, run.result, run.fetcher, local, nil)
 	}
 	if err := writeAllEntities(dirName, run.result.Entities, run.modulesFile); err != nil {
 		return err

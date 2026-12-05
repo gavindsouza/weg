@@ -14,6 +14,7 @@ package history
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -943,7 +944,7 @@ func insertRow(list any, row map[string]any, order map[string]int) []any {
 // scope: every currently-custom DocType, plus any deleted DocType confirmed to
 // have been custom via Frappe's Deleted Document trash. currentCustom is the set
 // of DocType names fetched with custom=1.
-func (f *Fetcher) ResolveCustomDoctypes(tmpDir string, currentCustom map[string]bool) (map[string]bool, error) {
+func (f *Fetcher) ResolveCustomDoctypes(ctx context.Context, tmpDir string, currentCustom map[string]bool) (map[string]bool, error) {
 	result := make(map[string]bool, len(currentCustom))
 	for k := range currentCustom {
 		result[k] = true
@@ -977,7 +978,7 @@ func (f *Fetcher) ResolveCustomDoctypes(tmpDir string, currentCustom map[string]
 	// Confirm via trash. Deleted doctypes are few, so fetch them all and
 	// intersect rather than sending a huge `in` filter.
 	// ponytail: if trash is disabled/pruned, unprovable names are skipped.
-	deleted, err := f.Client.GetAll("Deleted Document",
+	deleted, err := f.Client.GetAll(ctx, "Deleted Document",
 		map[string]any{"deleted_doctype": "DocType"},
 		[]string{"deleted_name", "data"})
 	if err != nil {

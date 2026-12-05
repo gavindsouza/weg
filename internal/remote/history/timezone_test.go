@@ -61,7 +61,7 @@ func TestSiteLocation(t *testing.T) {
 			}))
 			defer srv.Close()
 			f := &Fetcher{Client: site.NewClient(srv.URL, "k", "s")}
-			loc, err := f.SiteLocation()
+			loc, err := f.SiteLocation(t.Context())
 			if loc.String() != tt.want || (err != nil) != tt.wantErr {
 				t.Fatalf("SiteLocation() = %s, %v; want %s, err=%v", loc, err, tt.want, tt.wantErr)
 			}

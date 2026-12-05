@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
 
@@ -12,8 +14,8 @@ type RemoteResult struct {
 }
 
 // remoteGetDoc fetches a single document via HTTP
-func remoteGetDoc(client *remote.Client, doctype, name string) (*RemoteResult, error) {
-	data, err := client.GetDoc(doctype, name)
+func remoteGetDoc(ctx context.Context, client *remote.Client, doctype, name string) (*RemoteResult, error) {
+	data, err := client.GetDoc(ctx, doctype, name)
 	if err != nil {
 		return &RemoteResult{Success: false, Error: err.Error()}, nil
 	}
@@ -21,7 +23,7 @@ func remoteGetDoc(client *remote.Client, doctype, name string) (*RemoteResult, e
 }
 
 // remoteGetList fetches a list of documents via HTTP
-func remoteGetList(client *remote.Client, doctype string, filters map[string]any, fields []string, limit int, orderBy string) (*RemoteResult, error) {
+func remoteGetList(ctx context.Context, client *remote.Client, doctype string, filters map[string]any, fields []string, limit int, orderBy string) (*RemoteResult, error) {
 	// Convert filters to map[string]any
 	var filtersIface map[string]any
 	if filters != nil {
@@ -31,7 +33,7 @@ func remoteGetList(client *remote.Client, doctype string, filters map[string]any
 		}
 	}
 
-	data, err := client.GetList(doctype, filtersIface, fields, limit)
+	data, err := client.GetList(ctx, doctype, filtersIface, fields, limit)
 	if err != nil {
 		return &RemoteResult{Success: false, Error: err.Error()}, nil
 	}
@@ -39,14 +41,14 @@ func remoteGetList(client *remote.Client, doctype string, filters map[string]any
 }
 
 // remoteCreate creates a new document via HTTP
-func remoteCreate(client *remote.Client, doctype string, doc map[string]any) (*RemoteResult, error) {
+func remoteCreate(ctx context.Context, client *remote.Client, doctype string, doc map[string]any) (*RemoteResult, error) {
 	// Convert to map[string]any
 	docIface := make(map[string]any)
 	for k, v := range doc {
 		docIface[k] = v
 	}
 
-	data, err := client.InsertDoc(doctype, docIface)
+	data, err := client.InsertDoc(ctx, doctype, docIface)
 	if err != nil {
 		return &RemoteResult{Success: false, Error: err.Error()}, nil
 	}
@@ -54,14 +56,14 @@ func remoteCreate(client *remote.Client, doctype string, doc map[string]any) (*R
 }
 
 // remoteUpdate updates an existing document via HTTP
-func remoteUpdate(client *remote.Client, doctype, name string, doc map[string]any) (*RemoteResult, error) {
+func remoteUpdate(ctx context.Context, client *remote.Client, doctype, name string, doc map[string]any) (*RemoteResult, error) {
 	// Convert to map[string]any
 	docIface := make(map[string]any)
 	for k, v := range doc {
 		docIface[k] = v
 	}
 
-	data, err := client.UpdateDoc(doctype, name, docIface)
+	data, err := client.UpdateDoc(ctx, doctype, name, docIface)
 	if err != nil {
 		return &RemoteResult{Success: false, Error: err.Error()}, nil
 	}
@@ -69,8 +71,8 @@ func remoteUpdate(client *remote.Client, doctype, name string, doc map[string]an
 }
 
 // remoteDelete deletes a document via HTTP
-func remoteDelete(client *remote.Client, doctype, name string) (*RemoteResult, error) {
-	err := client.DeleteDoc(doctype, name)
+func remoteDelete(ctx context.Context, client *remote.Client, doctype, name string) (*RemoteResult, error) {
+	err := client.DeleteDoc(ctx, doctype, name)
 	if err != nil {
 		return &RemoteResult{Success: false, Error: err.Error()}, nil
 	}
@@ -78,14 +80,14 @@ func remoteDelete(client *remote.Client, doctype, name string) (*RemoteResult, e
 }
 
 // remoteCall invokes a whitelisted method via HTTP
-func remoteCall(client *remote.Client, method string, args map[string]any) (*RemoteResult, error) {
+func remoteCall(ctx context.Context, client *remote.Client, method string, args map[string]any) (*RemoteResult, error) {
 	// Convert to map[string]any
 	argsIface := make(map[string]any)
 	for k, v := range args {
 		argsIface[k] = v
 	}
 
-	data, err := client.CallMethod(method, argsIface)
+	data, err := client.CallMethod(ctx, method, argsIface)
 	if err != nil {
 		return &RemoteResult{Success: false, Error: err.Error()}, nil
 	}

@@ -50,7 +50,7 @@ func runPost(cmd *cobra.Command, args []string) error {
 		}
 
 		client := remote.NewClient(apiURL, key, secret)
-		result, err := remoteCreate(client, doctype, doc)
+		result, err := remoteCreate(cmd.Context(), client, doctype, doc)
 		if err != nil {
 			return err
 		}

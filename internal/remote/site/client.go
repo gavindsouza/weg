@@ -10,6 +10,7 @@ package site
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -98,58 +99,83 @@ type DocListResponse struct {
 	Data []map[string]any `json:"data"`
 }
 
-// request makes an authenticated request to the Frappe API
-func (c *Client) request(method, endpoint string, body any) (respBody []byte, err error) {
-	var reqBody io.Reader
-	if body != nil {
-		jsonBody, marshalErr := json.Marshal(body)
-		if marshalErr != nil {
-			return nil, fmt.Errorf("failed to marshal request body: %w", marshalErr)
-		}
-		reqBody = bytes.NewBuffer(jsonBody)
-	}
+// requestAttempts is how many times a body-less request is tried when it
+// times out. The wait before attempt n+1 is n seconds.
+const requestAttempts = 3
 
-	reqURL := c.BaseURL + endpoint
-	req, err := http.NewRequest(method, reqURL, reqBody)
+// request makes an authenticated request to the Frappe API. ctx ends the
+// request and any wait between retries.
+func (c *Client) request(ctx context.Context, method, endpoint string, body any) (respBody []byte, err error) {
+	req, err := c.newRequest(ctx, method, endpoint, body)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
+		return nil, err
 	}
-
-	// Set headers
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-
-	// API key authentication
-	if c.APIKey != "" && c.APISecret != "" {
-		req.Header.Set("Authorization", fmt.Sprintf("token %s:%s", c.APIKey, c.APISecret))
-	}
-
-	// Retry transient timeouts. Only safe to retry when there's no body to
-	// re-send (GETs) — reqBody would already be drained on a second attempt.
-	// ponytail: fixed 3 attempts / linear backoff, tune if flaky sites appear.
-	var resp *http.Response
-	for attempt := 1; ; attempt++ {
-		resp, err = c.HTTPClient.Do(req)
-		if err == nil || body != nil || attempt >= 3 || !isTimeout(err) {
-			break
-		}
-		time.Sleep(time.Duration(attempt) * time.Second)
-	}
+	resp, err := c.send(ctx, req, body == nil)
 	if err != nil {
-		return nil, fmt.Errorf("request failed: %w", err)
+		return nil, err
 	}
 	defer func() {
 		if cerr := resp.Body.Close(); cerr != nil && err == nil {
 			err = fmt.Errorf("failed to close response: %w", cerr)
 		}
 	}()
+	return readResponse(resp)
+}
 
-	respBody, err = io.ReadAll(resp.Body)
+// newRequest builds the request with its JSON body, headers and API key.
+func (c *Client) newRequest(ctx context.Context, method, endpoint string, body any) (*http.Request, error) {
+	var reqBody io.Reader
+	if body != nil {
+		jsonBody, err := json.Marshal(body)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal request body: %w", err)
+		}
+		reqBody = bytes.NewBuffer(jsonBody)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+endpoint, reqBody)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if c.APIKey != "" && c.APISecret != "" {
+		req.Header.Set("Authorization", fmt.Sprintf("token %s:%s", c.APIKey, c.APISecret))
+	}
+	return req, nil
+}
+
+// send sends req, retrying transient timeouts. A retry is only safe when
+// there is no body to re-send (GETs): the body would already be drained on
+// a second attempt. The wait between attempts grows linearly and ends early
+// when ctx is cancelled.
+func (c *Client) send(ctx context.Context, req *http.Request, retryable bool) (*http.Response, error) {
+	for attempt := 1; ; attempt++ {
+		resp, err := c.HTTPClient.Do(req)
+		if err == nil {
+			return resp, nil
+		}
+		if !retryable || attempt >= requestAttempts || !isTimeout(err) {
+			return nil, fmt.Errorf("request failed: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("request failed: %w", errors.Join(err, ctx.Err()))
+		case <-time.After(time.Duration(attempt) * time.Second):
+		}
+	}
+}
+
+// readResponse reads the response body, turning an error status into an
+// APIError that carries Frappe's exception text when there is one.
+func readResponse(resp *http.Response) ([]byte, error) {
+	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response: %w", err)
 	}
 
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode >= http.StatusBadRequest {
 		msg := string(respBody)
 		var apiResp APIResponse
 		if json.Unmarshal(respBody, &apiResp) == nil && apiResp.Exc != "" {
@@ -169,16 +195,16 @@ func isTimeout(err error) bool {
 }
 
 // Ping tests the connection to the Frappe site
-func (c *Client) Ping() error {
-	_, err := c.request("GET", "/api/method/frappe.ping", nil)
+func (c *Client) Ping(ctx context.Context) error {
+	_, err := c.request(ctx, http.MethodGet, "/api/method/frappe.ping", nil)
 	return err
 }
 
 // GetDoc retrieves a single document
-func (c *Client) GetDoc(doctype, name string) (map[string]any, error) {
+func (c *Client) GetDoc(ctx context.Context, doctype, name string) (map[string]any, error) {
 	endpoint := fmt.Sprintf("/api/resource/%s/%s", url.PathEscape(doctype), url.PathEscape(name))
 
-	respBody, err := c.request("GET", endpoint, nil)
+	respBody, err := c.request(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +220,9 @@ func (c *Client) GetDoc(doctype, name string) (map[string]any, error) {
 }
 
 // GetList retrieves a list of documents
-func (c *Client) GetList(doctype string, filters map[string]any, fields []string, limit int) ([]map[string]any, error) {
+func (c *Client) GetList(
+	ctx context.Context, doctype string, filters map[string]any, fields []string, limit int,
+) ([]map[string]any, error) {
 	endpoint := fmt.Sprintf("/api/resource/%s", url.PathEscape(doctype))
 
 	// Build query parameters
@@ -210,7 +238,7 @@ func (c *Client) GetList(doctype string, filters map[string]any, fields []string
 		endpoint += "?" + params.Encode()
 	}
 
-	respBody, err := c.request("GET", endpoint, nil)
+	respBody, err := c.request(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +275,9 @@ func listParams(filters map[string]any, fields []string) (url.Values, error) {
 }
 
 // GetAll retrieves all documents of a type (handles pagination)
-func (c *Client) GetAll(doctype string, filters map[string]any, fields []string) ([]map[string]any, error) {
+func (c *Client) GetAll(
+	ctx context.Context, doctype string, filters map[string]any, fields []string,
+) ([]map[string]any, error) {
 	var allDocs []map[string]any
 	pageSize := 100
 	offset := 0
@@ -264,7 +294,7 @@ func (c *Client) GetAll(doctype string, filters map[string]any, fields []string)
 
 		endpoint += "?" + params.Encode()
 
-		respBody, err := c.request("GET", endpoint, nil)
+		respBody, err := c.request(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -298,7 +328,7 @@ type ListQuery struct {
 
 // GetListPage fetches one page of doctype's list and returns the raw
 // response body for the caller to decode.
-func (c *Client) GetListPage(doctype string, q ListQuery) ([]byte, error) {
+func (c *Client) GetListPage(ctx context.Context, doctype string, q ListQuery) ([]byte, error) {
 	filters, err := json.Marshal(q.Filters)
 	if err != nil {
 		return nil, fmt.Errorf("encode filters: %w", err)
@@ -313,11 +343,11 @@ func (c *Client) GetListPage(doctype string, q ListQuery) ([]byte, error) {
 	params.Set("order_by", q.OrderBy)
 	params.Set("limit_page_length", strconv.Itoa(q.Length))
 	params.Set("limit_start", strconv.Itoa(q.Start))
-	return c.request("GET", "/api/resource/"+url.PathEscape(doctype)+"?"+params.Encode(), nil)
+	return c.request(ctx, http.MethodGet, "/api/resource/"+url.PathEscape(doctype)+"?"+params.Encode(), nil)
 }
 
 // CallMethod calls a whitelisted Frappe method
-func (c *Client) CallMethod(method string, args map[string]any) (any, error) {
+func (c *Client) CallMethod(ctx context.Context, method string, args map[string]any) (any, error) {
 	endpoint := fmt.Sprintf("/api/method/%s", method)
 
 	// Frappe requires a body for POST requests; use empty object if no args
@@ -326,7 +356,7 @@ func (c *Client) CallMethod(method string, args map[string]any) (any, error) {
 		body = map[string]any{}
 	}
 
-	respBody, err := c.request("POST", endpoint, body)
+	respBody, err := c.request(ctx, http.MethodPost, endpoint, body)
 	if err != nil {
 		return nil, err
 	}
@@ -340,10 +370,10 @@ func (c *Client) CallMethod(method string, args map[string]any) (any, error) {
 }
 
 // InsertDoc creates a new document
-func (c *Client) InsertDoc(doctype string, doc map[string]any) (map[string]any, error) {
+func (c *Client) InsertDoc(ctx context.Context, doctype string, doc map[string]any) (map[string]any, error) {
 	endpoint := fmt.Sprintf("/api/resource/%s", url.PathEscape(doctype))
 
-	respBody, err := c.request("POST", endpoint, doc)
+	respBody, err := c.request(ctx, http.MethodPost, endpoint, doc)
 	if err != nil {
 		return nil, err
 	}
@@ -359,10 +389,10 @@ func (c *Client) InsertDoc(doctype string, doc map[string]any) (map[string]any, 
 }
 
 // UpdateDoc updates an existing document
-func (c *Client) UpdateDoc(doctype, name string, doc map[string]any) (map[string]any, error) {
+func (c *Client) UpdateDoc(ctx context.Context, doctype, name string, doc map[string]any) (map[string]any, error) {
 	endpoint := fmt.Sprintf("/api/resource/%s/%s", url.PathEscape(doctype), url.PathEscape(name))
 
-	respBody, err := c.request("PUT", endpoint, doc)
+	respBody, err := c.request(ctx, http.MethodPut, endpoint, doc)
 	if err != nil {
 		return nil, err
 	}
@@ -378,21 +408,21 @@ func (c *Client) UpdateDoc(doctype, name string, doc map[string]any) (map[string
 }
 
 // DeleteDoc deletes a document
-func (c *Client) DeleteDoc(doctype, name string) error {
+func (c *Client) DeleteDoc(ctx context.Context, doctype, name string) error {
 	endpoint := fmt.Sprintf("/api/resource/%s/%s", url.PathEscape(doctype), url.PathEscape(name))
-	_, err := c.request("DELETE", endpoint, nil)
+	_, err := c.request(ctx, http.MethodDelete, endpoint, nil)
 	return err
 }
 
 // GetInstalledApps retrieves the list of installed apps
-func (c *Client) GetInstalledApps() ([]map[string]any, error) {
-	result, err := c.CallMethod("frappe.client.get_list", map[string]any{
+func (c *Client) GetInstalledApps(ctx context.Context) ([]map[string]any, error) {
+	result, err := c.CallMethod(ctx, "frappe.client.get_list", map[string]any{
 		"doctype": "Installed Application",
 		"fields":  []string{"app_name", "app_version", "git_branch"},
 	})
 	if err != nil {
 		// Fallback: try Module Def to infer apps
-		return c.GetAll("Module Def", nil, []string{"name", "app_name", "module_name"})
+		return c.GetAll(ctx, "Module Def", nil, []string{"name", "app_name", "module_name"})
 	}
 
 	if apps, ok := result.([]any); ok {
@@ -409,13 +439,13 @@ func (c *Client) GetInstalledApps() ([]map[string]any, error) {
 }
 
 // GetModules retrieves all Module Def records
-func (c *Client) GetModules() ([]map[string]any, error) {
-	return c.GetAll("Module Def", nil, []string{"name", "app_name", "module_name"})
+func (c *Client) GetModules(ctx context.Context) ([]map[string]any, error) {
+	return c.GetAll(ctx, "Module Def", nil, []string{"name", "app_name", "module_name"})
 }
 
 // GetFrappeVersion retrieves the Frappe version
-func (c *Client) GetFrappeVersion() (string, error) {
-	result, err := c.CallMethod("frappe.utils.change_log.get_versions", nil)
+func (c *Client) GetFrappeVersion(ctx context.Context) (string, error) {
+	result, err := c.CallMethod(ctx, "frappe.utils.change_log.get_versions", nil)
 	if err != nil {
 		return "", err
 	}
@@ -457,7 +487,7 @@ type UserInfo struct {
 }
 
 // GetUsers retrieves user information for a list of emails/usernames
-func (c *Client) GetUsers(emails []string) (map[string]UserInfo, error) {
+func (c *Client) GetUsers(ctx context.Context, emails []string) (map[string]UserInfo, error) {
 	if len(emails) == 0 {
 		return make(map[string]UserInfo), nil
 	}
@@ -476,7 +506,7 @@ func (c *Client) GetUsers(emails []string) (map[string]UserInfo, error) {
 	filters := map[string]any{
 		"name": []any{"in", uniqueEmails},
 	}
-	docs, err := c.GetAll("User", filters, []string{"name", "full_name", "email"})
+	docs, err := c.GetAll(ctx, "User", filters, []string{"name", "full_name", "email"})
 	if err != nil {
 		return nil, err
 	}
@@ -514,7 +544,7 @@ func (c *Client) GetUsers(emails []string) (map[string]UserInfo, error) {
 
 // GetDocTypeModules retrieves the module for each specified DocType
 // Returns a map of doctype name -> module name
-func (c *Client) GetDocTypeModules(doctypes []string) (map[string]string, error) {
+func (c *Client) GetDocTypeModules(ctx context.Context, doctypes []string) (map[string]string, error) {
 	if len(doctypes) == 0 {
 		return make(map[string]string), nil
 	}
@@ -533,7 +563,7 @@ func (c *Client) GetDocTypeModules(doctypes []string) (map[string]string, error)
 	filters := map[string]any{
 		"name": []any{"in", uniqueDocTypes},
 	}
-	docs, err := c.GetAll("DocType", filters, []string{"name", "module"})
+	docs, err := c.GetAll(ctx, "DocType", filters, []string{"name", "module"})
 	if err != nil {
 		return nil, err
 	}

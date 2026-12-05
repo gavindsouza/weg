@@ -127,7 +127,7 @@ func TestFetcherFetchAll(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 
 	fetcher := NewFetcher(client, config)
-	result, err := fetcher.FetchAll()
+	result, err := fetcher.FetchAll(t.Context())
 	if err != nil {
 		t.Fatalf("FetchAll failed: %v", err)
 	}
@@ -348,7 +348,7 @@ func TestFetchCustomFieldsGroupsByDocType(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchCustomFields()
+	entities, err := fetcher.fetchCustomFields(t.Context())
 	if err != nil {
 		t.Fatalf("fetchCustomFields failed: %v", err)
 	}
@@ -393,7 +393,7 @@ func TestFetchPropertySettersGroupsByDocType(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchPropertySetters()
+	entities, err := fetcher.fetchPropertySetters(t.Context())
 	if err != nil {
 		t.Fatalf("fetchPropertySetters failed: %v", err)
 	}
@@ -457,7 +457,7 @@ func TestFetchClientScripts(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchClientScripts()
+	entities, err := fetcher.fetchClientScripts(t.Context())
 	if err != nil {
 		t.Fatalf("fetchClientScripts failed: %v", err)
 	}
@@ -516,7 +516,7 @@ func TestFetchServerScripts(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchServerScripts()
+	entities, err := fetcher.fetchServerScripts(t.Context())
 	if err != nil {
 		t.Fatalf("fetchServerScripts failed: %v", err)
 	}
@@ -574,7 +574,7 @@ func TestFetchReportsWithChildTable(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchReports()
+	entities, err := fetcher.fetchReports(t.Context())
 	if err != nil {
 		t.Fatalf("fetchReports failed: %v", err)
 	}

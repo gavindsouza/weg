@@ -9,6 +9,7 @@ the fetch's word: each record is asked for by name.
 package history
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,8 +42,8 @@ type siteCheck struct {
 	probes map[recordKey]RecordProbe
 }
 
-func (c *siteCheck) ask(k recordKey) RecordProbe {
-	doc, err := c.client.GetDoc(k.doctype, k.name)
+func (c *siteCheck) ask(ctx context.Context, k recordKey) RecordProbe {
+	doc, err := c.client.GetDoc(ctx, k.doctype, k.name)
 	switch {
 	case err == nil && doc != nil:
 		return RecordProbe{Doc: doc}
@@ -55,7 +56,7 @@ func (c *siteCheck) ask(k recordKey) RecordProbe {
 }
 
 // prefetch asks for every record in keys not asked yet, a few at a time.
-func (c *siteCheck) prefetch(keys []recordKey) {
+func (c *siteCheck) prefetch(ctx context.Context, keys []recordKey) {
 	var todo []recordKey
 	seen := make(map[recordKey]bool)
 	for _, k := range keys {
@@ -71,7 +72,7 @@ func (c *siteCheck) prefetch(keys []recordKey) {
 		go func() {
 			defer wg.Done()
 			for k := range work {
-				p := c.ask(k)
+				p := c.ask(ctx, k)
 				c.mu.Lock()
 				c.probes[k] = p
 				c.mu.Unlock()
@@ -85,13 +86,13 @@ func (c *siteCheck) prefetch(keys []recordKey) {
 	wg.Wait()
 }
 
-func (c *siteCheck) get(doctype, name string) RecordProbe {
+func (c *siteCheck) get(ctx context.Context, doctype, name string) RecordProbe {
 	k := recordKey{doctype, name}
 	c.mu.Lock()
 	p, ok := c.probes[k]
 	c.mu.Unlock()
 	if !ok {
-		p = c.ask(k)
+		p = c.ask(ctx, k)
 		c.mu.Lock()
 		c.probes[k] = p
 		c.mu.Unlock()
@@ -104,7 +105,7 @@ func (c *siteCheck) get(doctype, name string) RecordProbe {
 // belongs to, read with GetDoc. A record whose module cannot be read is an
 // error, never the fetch's catch-all module "_", which says nothing about
 // where the record belongs.
-func (c *siteCheck) placement(et site.EntityType, name string, doc map[string]any) (string, error) {
+func (c *siteCheck) placement(ctx context.Context, et site.EntityType, name string, doc map[string]any) (string, error) {
 	module, ref := "", ""
 	switch et {
 	case site.EntityDocType:
@@ -131,7 +132,7 @@ func (c *siteCheck) placement(et site.EntityType, name string, doc map[string]an
 		return "", fmt.Errorf("no export layout for %s", et)
 	}
 	if ref != "" {
-		p := c.get("DocType", ref)
+		p := c.get(ctx, "DocType", ref)
 		switch {
 		case p.Err != nil:
 			return "", fmt.Errorf("could not read DocType %q (%v)", ref, p.Err)
@@ -215,7 +216,7 @@ type StalePlan struct {
 // fetch does not export now is replayed only when GetDoc confirms the
 // record is gone, so a record restored or created again since, which the
 // fetch missed, is never removed.
-func (f *Fetcher) PlanStale(result *site.FetchResult, ev StaleEvidence) *StalePlan {
+func (f *Fetcher) PlanStale(ctx context.Context, result *site.FetchResult, ev StaleEvidence) *StalePlan {
 	plan := &StalePlan{}
 	check := &siteCheck{client: f.Client, probes: make(map[recordKey]RecordProbe)}
 	cfg := f.Config
@@ -318,7 +319,7 @@ func (f *Fetcher) PlanStale(result *site.FetchResult, ev StaleEvidence) *StalePl
 		}
 		files = append(files, rowsFile{p, et, target, missing})
 	}
-	check.prefetch(keys)
+	check.prefetch(ctx, keys)
 
 	// The window's deletions: the newest per record, and which the replay
 	// may apply.
@@ -382,7 +383,7 @@ func (f *Fetcher) PlanStale(result *site.FetchResult, ev StaleEvidence) *StalePl
 	for _, d := range docs {
 		doctype := entityTypeDoctype(d.et)
 		unit := entityKey(d.et, d.name)
-		probe := check.get(doctype, d.name)
+		probe := check.get(ctx, doctype, d.name)
 		held, off := hold(d.et, d.path), isUnsynced(d.path)
 		switch {
 		case probe.Gone && deletedBy(unit) != "":
@@ -407,7 +408,7 @@ func (f *Fetcher) PlanStale(result *site.FetchResult, ev StaleEvidence) *StalePl
 			}
 		case exportedAt[unit] != "":
 			to := exportedAt[unit]
-			want, err := check.placement(d.et, d.name, probe.Doc)
+			want, err := check.placement(ctx, d.et, d.name, probe.Doc)
 			switch {
 			case err != nil:
 				plan.keep(d.path, fmt.Sprintf("the fetch exports %s %q at %s, but its placement could not be confirmed: %v", doctype, d.name, to, err))
@@ -432,7 +433,7 @@ func (f *Fetcher) PlanStale(result *site.FetchResult, ev StaleEvidence) *StalePl
 		for _, row := range rf.missing {
 			n := getString(row, "name")
 			unit := entityKey(rf.et, n)
-			probe := check.get(doctype, n)
+			probe := check.get(ctx, doctype, n)
 			reason := ""
 			switch {
 			case probe.Gone && deletedBy(unit) != "":
@@ -466,7 +467,7 @@ func (f *Fetcher) PlanStale(result *site.FetchResult, ev StaleEvidence) *StalePl
 				plan.keep(rf.path, "kept a row: "+w)
 			}
 		case e != nil:
-			want, err := check.placement(rf.et, rf.target, nil)
+			want, err := check.placement(ctx, rf.et, rf.target, nil)
 			switch {
 			case err != nil:
 				plan.keep(rf.path, fmt.Sprintf("the fetch exports the %s rows of %s at %s, but their placement could not be confirmed: %v", doctype, rf.target, e.FilePath, err))

@@ -72,7 +72,7 @@ func TestClientPing(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "test-key", "test-secret")
-	if err := client.Ping(); err != nil {
+	if err := client.Ping(t.Context()); err != nil {
 		t.Errorf("Ping failed: %v", err)
 	}
 }
@@ -87,7 +87,7 @@ func TestClientPingError(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "bad-key", "bad-secret")
-	err := client.Ping()
+	err := client.Ping(t.Context())
 	if err == nil {
 		t.Error("expected Ping to fail with bad credentials")
 	}
@@ -119,7 +119,7 @@ func TestClientGetDoc(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "key", "secret")
-	doc, err := client.GetDoc("Custom Field", "User-test_field")
+	doc, err := client.GetDoc(t.Context(), "Custom Field", "User-test_field")
 	if err != nil {
 		t.Fatalf("GetDoc failed: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestClientGetList(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "key", "secret")
-	docs, err := client.GetList("Client Script", map[string]any{
+	docs, err := client.GetList(t.Context(), "Client Script", map[string]any{
 		"enabled": 1,
 	}, []string{"name", "dt"}, 10)
 	if err != nil {
@@ -202,7 +202,7 @@ func TestClientGetAll(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "key", "secret")
-	docs, err := client.GetAll("DocType", nil, []string{"*"})
+	docs, err := client.GetAll(t.Context(), "DocType", nil, []string{"*"})
 	if err != nil {
 		t.Fatalf("GetAll failed: %v", err)
 	}
@@ -240,7 +240,7 @@ func TestClientCallMethod(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "key", "secret")
-	result, err := client.CallMethod("frappe.utils.change_log.get_versions", nil)
+	result, err := client.CallMethod(t.Context(), "frappe.utils.change_log.get_versions", nil)
 	if err != nil {
 		t.Fatalf("CallMethod failed: %v", err)
 	}
@@ -289,7 +289,7 @@ func TestClientInsertDoc(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "key", "secret")
-	doc, err := client.InsertDoc("Custom Field", map[string]any{
+	doc, err := client.InsertDoc(t.Context(), "Custom Field", map[string]any{
 		"dt":        "User",
 		"fieldname": "new_field",
 		"fieldtype": "Data",
@@ -327,7 +327,7 @@ func TestClientUpdateDoc(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "key", "secret")
-	doc, err := client.UpdateDoc("Custom Field", "User-test_field", map[string]any{
+	doc, err := client.UpdateDoc(t.Context(), "Custom Field", "User-test_field", map[string]any{
 		"label": "Updated Label",
 	})
 	if err != nil {
@@ -358,7 +358,7 @@ func TestClientDeleteDoc(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "key", "secret")
-	err := client.DeleteDoc("Custom Field", "User-test_field")
+	err := client.DeleteDoc(t.Context(), "Custom Field", "User-test_field")
 	if err != nil {
 		t.Errorf("DeleteDoc failed: %v", err)
 	}
@@ -381,7 +381,7 @@ func TestClientGetFrappeVersion(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "key", "secret")
-	version, err := client.GetFrappeVersion()
+	version, err := client.GetFrappeVersion(t.Context())
 	if err != nil {
 		t.Fatalf("GetFrappeVersion failed: %v", err)
 	}
@@ -406,7 +406,7 @@ func TestClientGetInstalledApps(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "key", "secret")
-	apps, err := client.GetInstalledApps()
+	apps, err := client.GetInstalledApps(t.Context())
 	if err != nil {
 		t.Fatalf("GetInstalledApps failed: %v", err)
 	}
@@ -435,7 +435,7 @@ func TestClientGetModules(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "key", "secret")
-	modules, err := client.GetModules()
+	modules, err := client.GetModules(t.Context())
 	if err != nil {
 		t.Fatalf("GetModules failed: %v", err)
 	}
@@ -457,7 +457,7 @@ func TestClientAPIError(t *testing.T) {
 	defer server.Close()
 
 	client := NewClient(server.URL, "key", "secret")
-	_, err := client.GetDoc("DocType", "Test")
+	_, err := client.GetDoc(t.Context(), "DocType", "Test")
 	if err == nil {
 		t.Error("expected error for 500 response")
 	}
@@ -478,7 +478,7 @@ func TestIsNotFound(t *testing.T) {
 
 	client := NewClient(server.URL, "key", "secret")
 
-	_, err := client.GetDoc("Server Script", "missing")
+	_, err := client.GetDoc(t.Context(), "Server Script", "missing")
 	if err == nil {
 		t.Fatal("expected error for missing doc")
 	}
@@ -486,7 +486,7 @@ func TestIsNotFound(t *testing.T) {
 		t.Errorf("expected IsNotFound to be true for 404, got: %v", err)
 	}
 
-	_, err = client.GetDoc("Server Script", "boom")
+	_, err = client.GetDoc(t.Context(), "Server Script", "boom")
 	if err == nil {
 		t.Fatal("expected error for server failure")
 	}
@@ -508,7 +508,7 @@ func TestGetListPageQuery(t *testing.T) {
 	filters := []any{[]any{"Deleted Document", "deleted_doctype", "in", []string{"Client Script"}}}
 	fields := []string{"name", "owner"}
 	client := NewClient(server.URL, "key", "secret")
-	body, err := client.GetListPage("Deleted Document", ListQuery{
+	body, err := client.GetListPage(t.Context(), "Deleted Document", ListQuery{
 		Filters: filters,
 		Fields:  fields,
 		OrderBy: "creation asc, name asc",
@@ -544,7 +544,7 @@ func TestGetListPageQuery(t *testing.T) {
 
 func TestGetListPageRejectsUnencodableFilters(t *testing.T) {
 	client := NewClient("http://127.0.0.1:0", "key", "secret")
-	if _, err := client.GetListPage("Version", ListQuery{Filters: func() {}}); err == nil {
+	if _, err := client.GetListPage(t.Context(), "Version", ListQuery{Filters: func() {}}); err == nil {
 		t.Fatal("expected an encode error for a filter JSON cannot hold")
 	}
 }

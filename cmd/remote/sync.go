@@ -82,7 +82,7 @@ func runSync(cobraCmd *cobra.Command, args []string) error {
 	// Connect
 	output.Infof("Connecting to %s...\n", config.Site.URL)
 	client := remote.NewClientFromConfig(config, creds)
-	if err := client.Ping(); err != nil {
+	if err := client.Ping(cobraCmd.Context()); err != nil {
 		return fmt.Errorf("failed to connect: %w", err)
 	}
 	output.Print("Connected")
@@ -146,7 +146,7 @@ func runSync(cobraCmd *cobra.Command, args []string) error {
 	// Step 3: Pull remote changes (to get any other changes from remote)
 	output.Print("\n[3/3] Pulling remote changes...")
 	fetcher := history.NewFetcher(client, config)
-	result, err := fetcher.FetchAll()
+	result, err := fetcher.FetchAll(cobraCmd.Context())
 	if err != nil {
 		return fmt.Errorf("failed to fetch: %w", err)
 	}

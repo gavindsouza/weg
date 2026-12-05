@@ -8,6 +8,7 @@ current fetch no longer produces, removed only when the site confirms it.
 package history
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -39,7 +40,7 @@ func buildDeletionFilters(doctypes []string, window HistoryWindow) []any {
 // Deleted set: Docname is the deleted document, Owner the user who deleted
 // it and Creation when. Frappe writes no Version on delete, so these rows
 // are the only record of who removed a document.
-func (f *Fetcher) FetchDeletions(window HistoryWindow) ([]site.VersionRecord, error) {
+func (f *Fetcher) FetchDeletions(ctx context.Context, window HistoryWindow) ([]site.VersionRecord, error) {
 	doctypes := f.enabledVersionedDoctypes()
 	if len(doctypes) == 0 {
 		return nil, nil
@@ -48,7 +49,7 @@ func (f *Fetcher) FetchDeletions(window HistoryWindow) ([]site.VersionRecord, er
 
 	var recs []site.VersionRecord
 	for offset := 0; ; offset += versionPageSize {
-		body, err := f.Client.GetListPage("Deleted Document", site.ListQuery{
+		body, err := f.Client.GetListPage(ctx, "Deleted Document", site.ListQuery{
 			Filters: filters,
 			Fields:  deletedDocumentFields,
 			OrderBy: "creation asc, name asc",

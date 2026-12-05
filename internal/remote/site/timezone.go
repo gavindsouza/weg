@@ -7,6 +7,7 @@ The site's time zone, which Frappe's naive datetimes are expressed in.
 package site
 
 import (
+	"context"
 	"fmt"
 	"strings"
 )
@@ -21,8 +22,8 @@ import (
 // is filled with the system zone, or Asia/Kolkata, at save time). So for an
 // API user it returns that user's zone, not the site's, and a stale one would
 // shift the version window silently.
-func (c *Client) GetSystemTimeZone() (string, error) {
-	msg, err := c.CallMethod("frappe.client.get_single_value", map[string]any{
+func (c *Client) GetSystemTimeZone(ctx context.Context) (string, error) {
+	msg, err := c.CallMethod(ctx, "frappe.client.get_single_value", map[string]any{
 		"doctype": "System Settings",
 		"field":   "time_zone",
 	})
