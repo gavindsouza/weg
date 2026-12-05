@@ -12,7 +12,6 @@ Examples:
   weg doctor -v    # Run with verbose output
 
 Exits non-zero if any check fails, so it can gate scripts and CI.
-For system-level compatibility checks, see 'weg self doctor'.
 
 Usage:
   weg doctor [flags]

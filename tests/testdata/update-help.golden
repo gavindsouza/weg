@@ -9,8 +9,6 @@ Examples:
   weg update --pull       # Only pull, skip dependency install
   weg update --no-build   # Skip asset rebuild
 
-To update weg itself, see 'weg self update'.
-
 Usage:
   weg update [app...] [flags]
 

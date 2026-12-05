@@ -18,7 +18,6 @@ Getting Started:
   bootstrap   Migrate an existing project into weg management
   init        Initialize weg in a directory
   new         Create a new Frappe app
-  scaffold    Scaffold development tooling into your project
 
 Daily Development:
   build       Build assets and frontend
