@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -122,25 +121,6 @@ const (
 	StatusNew                              // New file in workspace (no source)
 	StatusSourceModified                   // Source JSON modified, workspace has no local edits
 )
-
-func (s FileStatus) String() string {
-	switch s {
-	case StatusSynced:
-		return "synced"
-	case StatusModified:
-		return "modified"
-	case StatusConflict:
-		return "conflict"
-	case StatusStale:
-		return "stale"
-	case StatusNew:
-		return "new"
-	case StatusSourceModified:
-		return "source-modified"
-	default:
-		return "unknown"
-	}
-}
 
 // GetFileStatus determines the sync status of a workspace file.
 //
@@ -254,26 +234,4 @@ func GetCodeFieldForEntity(entityType, field string) *CodeField {
 		}
 	}
 	return nil
-}
-
-// GetCodeFieldsForEntity returns all code fields for an entity type
-func GetCodeFieldsForEntity(entityType string) []CodeField {
-	var fields []CodeField
-	for _, cf := range CodeFields {
-		if cf.EntityType == entityType {
-			fields = append(fields, cf)
-		}
-	}
-	return fields
-}
-
-// SanitizeFileName converts an entity name to a valid filename
-func SanitizeFileName(name string) string {
-	// Replace problematic characters
-	name = strings.ReplaceAll(name, ":", "_")
-	name = strings.ReplaceAll(name, "/", "_")
-	name = strings.ReplaceAll(name, "\\", "_")
-	name = strings.ReplaceAll(name, " ", "_")
-	name = strings.ToLower(name)
-	return name
 }

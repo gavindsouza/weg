@@ -11,49 +11,6 @@ import (
 	"time"
 )
 
-func TestFileStatusString(t *testing.T) {
-	tests := []struct {
-		status FileStatus
-		want   string
-	}{
-		{StatusSynced, "synced"},
-		{StatusModified, "modified"},
-		{StatusConflict, "conflict"},
-		{StatusStale, "stale"},
-		{StatusNew, "new"},
-		{FileStatus(99), "unknown"},
-	}
-
-	for _, tt := range tests {
-		got := tt.status.String()
-		if got != tt.want {
-			t.Errorf("FileStatus(%d).String() = %q, want %q", tt.status, got, tt.want)
-		}
-	}
-}
-
-func TestSanitizeFileName(t *testing.T) {
-	tests := []struct {
-		input string
-		want  string
-	}{
-		{"simple", "simple"},
-		{"File Name", "file_name"},
-		{"path/to/file", "path_to_file"},
-		{"path:value", "path_value"},
-		{"path\\windows", "path_windows"},
-		{"MixedCase", "mixedcase"},
-		{"Multiple  Spaces", "multiple__spaces"},
-	}
-
-	for _, tt := range tests {
-		got := SanitizeFileName(tt.input)
-		if got != tt.want {
-			t.Errorf("SanitizeFileName(%q) = %q, want %q", tt.input, got, tt.want)
-		}
-	}
-}
-
 func TestGetCodeFieldForEntity(t *testing.T) {
 	tests := []struct {
 		entityType string
@@ -83,26 +40,6 @@ func TestGetCodeFieldForEntity(t *testing.T) {
 			} else if cf.Extension != tt.wantExt {
 				t.Errorf("GetCodeFieldForEntity(%q, %q).Extension = %q, want %q", tt.entityType, tt.field, cf.Extension, tt.wantExt)
 			}
-		}
-	}
-}
-
-func TestGetCodeFieldsForEntity(t *testing.T) {
-	tests := []struct {
-		entityType string
-		wantCount  int
-	}{
-		{"server_script", 1},
-		{"client_script", 1},
-		{"report", 3},       // report_script, javascript, query
-		{"print_format", 2}, // html, css
-		{"unknown_type", 0},
-	}
-
-	for _, tt := range tests {
-		fields := GetCodeFieldsForEntity(tt.entityType)
-		if len(fields) != tt.wantCount {
-			t.Errorf("GetCodeFieldsForEntity(%q) returned %d fields, want %d", tt.entityType, len(fields), tt.wantCount)
 		}
 	}
 }
