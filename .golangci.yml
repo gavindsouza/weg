@@ -224,7 +224,6 @@ linters:
     paths:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
       - ^internal/remote/
-      - ^internal/workspace/
       - ^internal/config/
       - ^cmd/remote/
       - ^cmd/api/
@@ -305,7 +304,6 @@ formatters:
     paths:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
       - ^internal/remote/
-      - ^internal/workspace/
       - ^internal/config/
       - ^cmd/remote/
       - ^cmd/api/

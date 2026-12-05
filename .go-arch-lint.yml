@@ -80,6 +80,9 @@ components:
   history:
     in: internal/remote/history
 
+  workspace:
+    in: internal/remote/workspace
+
   pull:
     in: internal/remote/pull
 
@@ -93,8 +96,6 @@ components:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
       - internal/remote
       - internal/remote/**
-      - internal/workspace
-      - internal/workspace/**
       - internal/config
       - internal/config/**
       - cmd/remote
@@ -210,6 +211,11 @@ deps:
       - site
       - gitx
       - export
+  workspace:
+    mayDependOn:
+      - errs
+      - fsutil
+      - export
   pull:
     mayDependOn:
       - errs
@@ -222,7 +228,7 @@ deps:
       - gitx
       - export
       - history
-      - legacy
+      - workspace
   # The bridge: the one strict component that may reach legacy code. It
   # mounts the legacy command tree until phase 13 drains it.
   cli:

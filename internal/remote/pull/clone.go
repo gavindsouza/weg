@@ -22,8 +22,8 @@ import (
 	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/workspace"
 	"github.com/gavindsouza/weg/internal/run"
-	"github.com/gavindsouza/weg/internal/workspace"
 )
 
 // CloneOptions holds the clone command's flags. Events receives the clone's

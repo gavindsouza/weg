@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/gavindsouza/weg/internal/workspace"
+	"github.com/gavindsouza/weg/internal/remote/workspace"
 )
 
 // RefreshWorkspaceAfterPull reconciles weg_workspace/ after entity JSONs were

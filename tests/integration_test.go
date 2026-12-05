@@ -15,7 +15,7 @@ import (
 
 	"github.com/gavindsouza/weg/internal/remote/export"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
-	"github.com/gavindsouza/weg/internal/workspace"
+	"github.com/gavindsouza/weg/internal/remote/workspace"
 )
 
 // Note: state package has State, AppState, SiteState types
