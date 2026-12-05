@@ -11,10 +11,6 @@
 #
 # Entries may only ever be removed. Adding one fails the gate comparison.
 
-# Phase 2: the atomic write moves into the strict fsutil package.
-internal/fsutil/atomic.go       2  atomic write reused by the new fsutil package
-internal/fsutil/atomic_test.go  2  tests for the atomic write, moved with it
-
 # Phase 4: workspace discovery and remote sync move behind the new layers.
 internal/remote/     4  remote pull and push engine, rebuilt on the run and fsutil layers
 internal/workspace/  4  workspace discovery, replaced by the new workspace package

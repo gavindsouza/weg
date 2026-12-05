@@ -34,6 +34,9 @@ components:
   errs:
     in: internal/errs
 
+  fsutil:
+    in: internal/fsutil
+
   # go-arch-lint maps whole packages. A legacy.txt directory entry becomes
   # the directory and its subtree. A legacy file inside a package that also
   # holds strict code is not listed: golangci-lint and deadcode exempt it,
@@ -42,7 +45,6 @@ components:
   legacy:
     in:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
-      - internal/fsutil
       - internal/remote
       - internal/remote/**
       - internal/workspace
@@ -95,6 +97,9 @@ components:
       # END GENERATED legacy paths
 
 deps:
+  fsutil:
+    mayDependOn:
+      - errs
   legacy:
     anyProjectDeps: true
   # main imports the legacy command tree until the bridge replaces it.

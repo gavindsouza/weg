@@ -161,6 +161,10 @@ linters:
       # from any other package must be wrapped with context.
       ignore-package-globs:
         - github.com/gavindsouza/weg/*
+    gosec:
+      config:
+        # Project directories are created 0755 as before.
+        G301: "0755"
     staticcheck:
       checks:
         - all
@@ -179,6 +183,11 @@ linters:
         linters:
           - gosec
         text: G304|G306
+      # These packages exist to read user-named files.
+      - path: ^internal/(fsutil|files/)
+        linters:
+          - gosec
+        text: G304
       # iostreams owns the standard streams, printing and the exit path.
       - path: ^internal/iostreams/
         linters:
@@ -201,8 +210,6 @@ linters:
         text: file writes go through
     paths:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
-      - ^internal/fsutil/atomic\.go$
-      - ^internal/fsutil/atomic_test\.go$
       - ^internal/remote/
       - ^internal/workspace/
       - ^internal/config/
@@ -285,8 +292,6 @@ formatters:
   exclusions:
     paths:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
-      - ^internal/fsutil/atomic\.go$
-      - ^internal/fsutil/atomic_test\.go$
       - ^internal/remote/
       - ^internal/workspace/
       - ^internal/config/
