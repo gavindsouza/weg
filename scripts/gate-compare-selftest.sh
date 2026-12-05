@@ -72,6 +72,21 @@ case_component_added() {
 	EOF
 	yq -i '.components.zz.in = "internal/zz"' .go-arch-lint.yml
 }
+# bridge_component adds a component zz for package directory $1 that lists
+# legacy, which only packages on the legacy list may do.
+bridge_component() {
+	mkdir -p "$1"
+	printf 'package zz\n' >"$1/zz.go"
+	cat >>.go-arch-lint.yml <<-'EOF'
+		  zz:
+		    mayDependOn:
+		      - errs
+		      - legacy
+	EOF
+	ZZ_IN="$1" yq -i '.components.zz.in = strenv(ZZ_IN)' .go-arch-lint.yml
+}
+case_bridge_strict() { bridge_component internal/zz; }
+case_bridge_legacy_pkg() { bridge_component internal/apps/zz; }
 
 cases=(
 	"funlen_unlisted|1|linters\.enable no longer lists funlen"
@@ -92,6 +107,8 @@ cases=(
 	"funlen_lowered|0|no gate loosened"
 	"nolint_reason|0|no gate loosened"
 	"component_added|0|no gate loosened"
+	"bridge_strict|1|component zz may not depend on legacy: internal/zz is not on the legacy list"
+	"bridge_legacy_pkg|0|no gate loosened"
 )
 
 printf '%-18s %-6s %-6s %s\n' case want got result

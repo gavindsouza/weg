@@ -14,7 +14,10 @@
 # not exist. A Go file outside every component fails the check, so new code
 # cannot land unmapped.
 #
-# Only the bridge (internal/cli) may ever list legacy in mayDependOn.
+# Only the bridge (internal/cli), and a component whose packages are all on
+# legacy.txt, may list legacy in mayDependOn; scripts/legacy.sh check
+# enforces it, and a component drops legacy in the change that takes its
+# packages off the list.
 # Vendor imports are confined by depguard in .golangci.yml, not here.
 version: 3
 workdir: .
