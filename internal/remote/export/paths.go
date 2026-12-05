@@ -5,7 +5,11 @@ Export file paths: built from site-controlled names, so every path is made of
 safe segments and checked to stay inside the export directory before weg
 writes or removes it.
 */
-package history
+
+// Package export holds an export's on-disk layout: file paths built from site
+// names, the checks that keep them inside the export, and the writes of entity
+// files.
+package export
 
 import (
 	"fmt"
@@ -15,12 +19,12 @@ import (
 	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
-// pathSegment turns a module or document name into a single path segment:
+// Segment turns a module or document name into a single path segment:
 // snake_cased, with path separators replaced and leading dots escaped, so a
 // name such as "../../x" or ".git" cannot climb out of its directory or land
 // in a hidden one. An empty name becomes "_", the catch-all module.
-func pathSegment(name string) string {
-	s := strings.NewReplacer("/", "_", "\\", "_", "\x00", "_").Replace(toSnakeCase(name))
+func Segment(name string) string {
+	s := strings.NewReplacer("/", "_", "\\", "_", "\x00", "_").Replace(SnakeCase(name))
 	if trimmed := strings.TrimLeft(s, "."); len(trimmed) != len(s) {
 		s = strings.Repeat("_", len(s)-len(trimmed)) + trimmed
 	}
@@ -30,10 +34,10 @@ func pathSegment(name string) string {
 	return s
 }
 
-// buildFilePath constructs the file path for an entity: <module>/<type>/<name>.json,
+// FilePath constructs the file path for an entity: <module>/<type>/<name>.json,
 // or <module>/<type>/<name>/<name>.json for DocTypes and Reports.
-func buildFilePath(entityType site.EntityType, name, module string) string {
-	mod, file := pathSegment(module), pathSegment(name)
+func FilePath(entityType site.EntityType, name, module string) string {
+	mod, file := Segment(module), Segment(name)
 	switch entityType {
 	case site.EntityDocType, site.EntityReport:
 		return filepath.Join(mod, string(entityType), file, file+".json")

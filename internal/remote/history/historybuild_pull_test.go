@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
@@ -421,6 +422,36 @@ func TestEntityTypeOfPath(t *testing.T) {
 		got, ok := entityTypeOfPath(tt.path)
 		if got != tt.want || ok != tt.ok {
 			t.Errorf("entityTypeOfPath(%q) = %q, %v; want %q, %v", tt.path, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+// A site-controlled name or module cannot place a file outside its
+// <module>/<type>/ directory.
+func TestBuildFilePathContainsNames(t *testing.T) {
+	tests := []struct {
+		et           site.EntityType
+		name, module string
+		want         string
+	}{
+		{site.EntityServerScript, "Calc", "Projects", "projects/server_script/calc.json"},
+		{site.EntityDocType, "Gift Card", "Custom", "custom/doctype/gift_card/gift_card.json"},
+		{site.EntityServerScript, "../../../victim", "Projects", "projects/server_script/___.._.._victim.json"},
+		{site.EntityReport, "..", "Projects", "projects/report/__/__.json"},
+		{site.EntityPrintFormat, "Invoice", "../..", "___../print_format/invoice.json"},
+		{site.EntityClientScript, "x", ".git", "_git/client_script/x.json"},
+		{site.EntityPrintFormat, "Sales/Purchase", "Accounts", "accounts/print_format/sales_purchase.json"},
+	}
+	for _, tt := range tests {
+		got := export.FilePath(tt.et, tt.name, tt.module)
+		if got != tt.want {
+			t.Errorf("FilePath(%s, %q, %q) = %q, want %q", tt.et, tt.name, tt.module, got, tt.want)
+		}
+		if err := export.CheckExportPath(got); err != nil {
+			t.Errorf("FilePath(%s, %q, %q) = %q is refused: %v", tt.et, tt.name, tt.module, got, err)
+		}
+		if _, ok := entityTypeOfPath(got); !ok {
+			t.Errorf("FilePath(%s, %q, %q) = %q is not recognised as an export file", tt.et, tt.name, tt.module, got)
 		}
 	}
 }

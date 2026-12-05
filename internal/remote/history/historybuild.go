@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
@@ -671,7 +672,7 @@ func (h *historyIndex) path(ref unitRef) string {
 		return p
 	}
 	// ponytail: unresolved module for vanished entities lands under _/.
-	return buildFilePath(ref.et, ref.docname, "_")
+	return export.FilePath(ref.et, ref.docname, "_")
 }
 
 func (h *historyIndex) module(ref unitRef) string {

@@ -8,6 +8,7 @@ package history
 import (
 	"fmt"
 
+	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
@@ -212,7 +213,7 @@ func (f *Fetcher) FetchAll() (*site.FetchResult, error) {
 
 	// Paths come from site-controlled names: refuse the whole fetch rather
 	// than write (or later remove) anything outside the export.
-	if err := CheckEntityPaths(result.Entities); err != nil {
+	if err := export.CheckEntityPaths(result.Entities); err != nil {
 		return nil, err
 	}
 	result.Incomplete = f.incomplete
@@ -254,7 +255,7 @@ func (f *Fetcher) fetchCustomDocTypes() ([]site.Entity, error) {
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(site.EntityDocType, name, module),
+			FilePath: export.FilePath(site.EntityDocType, name, module),
 		})
 	}
 
@@ -306,7 +307,7 @@ func (f *Fetcher) fetchCustomFields() ([]site.Entity, error) {
 			Name:     dt,
 			Module:   module,
 			Data:     combined,
-			FilePath: buildFilePath(site.EntityCustomField, dt, module),
+			FilePath: export.FilePath(site.EntityCustomField, dt, module),
 		})
 	}
 
@@ -355,7 +356,7 @@ func (f *Fetcher) fetchPropertySetters() ([]site.Entity, error) {
 			Name:     dt,
 			Module:   module,
 			Data:     combined,
-			FilePath: buildFilePath(site.EntityPropertySetter, dt, module),
+			FilePath: export.FilePath(site.EntityPropertySetter, dt, module),
 		})
 	}
 
@@ -401,7 +402,7 @@ func (f *Fetcher) fetchClientScripts() ([]site.Entity, error) {
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(site.EntityClientScript, name, module),
+			FilePath: export.FilePath(site.EntityClientScript, name, module),
 		})
 	}
 
@@ -461,7 +462,7 @@ func (f *Fetcher) fetchServerScripts() ([]site.Entity, error) {
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(site.EntityServerScript, name, module),
+			FilePath: export.FilePath(site.EntityServerScript, name, module),
 		})
 	}
 
@@ -508,7 +509,7 @@ func (f *Fetcher) fetchReports() ([]site.Entity, error) {
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(site.EntityReport, name, module),
+			FilePath: export.FilePath(site.EntityReport, name, module),
 		})
 	}
 
@@ -555,7 +556,7 @@ func (f *Fetcher) fetchPrintFormats() ([]site.Entity, error) {
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(site.EntityPrintFormat, name, module),
+			FilePath: export.FilePath(site.EntityPrintFormat, name, module),
 		})
 	}
 
@@ -600,7 +601,7 @@ func (f *Fetcher) fetchWorkflows() ([]site.Entity, error) {
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(site.EntityWorkflow, name, module),
+			FilePath: export.FilePath(site.EntityWorkflow, name, module),
 		})
 	}
 
@@ -645,7 +646,7 @@ func (f *Fetcher) fetchNotifications() ([]site.Entity, error) {
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(site.EntityNotification, name, module),
+			FilePath: export.FilePath(site.EntityNotification, name, module),
 		})
 	}
 
@@ -680,7 +681,7 @@ func (f *Fetcher) fetchLetterHeads() ([]site.Entity, error) {
 			Name:     name,
 			Module:   module,
 			Data:     fullDoc,
-			FilePath: buildFilePath(site.EntityLetterHead, name, module),
+			FilePath: export.FilePath(site.EntityLetterHead, name, module),
 		})
 	}
 

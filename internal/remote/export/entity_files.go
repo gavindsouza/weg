@@ -3,7 +3,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 Writing fetched entities to their files in an export.
 */
-package history
+package export
 
 import (
 	"encoding/json"
@@ -43,18 +43,8 @@ func WriteEntity(baseDir string, entity site.Entity) error {
 	return nil
 }
 
-// getString extracts a string value from a map
-func getString(m map[string]any, key string) string {
-	if v, ok := m[key]; ok {
-		if s, ok := v.(string); ok {
-			return s
-		}
-	}
-	return ""
-}
-
-// toSnakeCase converts a string to snake_case
-func toSnakeCase(s string) string {
+// SnakeCase converts a string to snake_case
+func SnakeCase(s string) string {
 	// Simple conversion: lowercase and replace spaces with underscores
 	s = strings.ToLower(s)
 	s = strings.ReplaceAll(s, " ", "_")

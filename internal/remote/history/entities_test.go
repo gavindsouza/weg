@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
@@ -179,7 +180,7 @@ func TestWriteEntity(t *testing.T) {
 		FilePath: "custom/client_script/test_script.json",
 	}
 
-	if err := WriteEntity(tmpDir, entity); err != nil {
+	if err := export.WriteEntity(tmpDir, entity); err != nil {
 		t.Fatalf("WriteEntity failed: %v", err)
 	}
 
@@ -220,7 +221,7 @@ func TestWriteEntityCreatesDirectories(t *testing.T) {
 		FilePath: "custom/report/my_report/my_report.json",
 	}
 
-	if err := WriteEntity(tmpDir, entity); err != nil {
+	if err := export.WriteEntity(tmpDir, entity); err != nil {
 		t.Fatalf("WriteEntity failed: %v", err)
 	}
 
@@ -246,9 +247,9 @@ func TestToSnakeCase(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		result := toSnakeCase(tt.input)
+		result := export.SnakeCase(tt.input)
 		if result != tt.expected {
-			t.Errorf("toSnakeCase(%s) = %s, expected %s", tt.input, result, tt.expected)
+			t.Errorf("SnakeCase(%s) = %s, expected %s", tt.input, result, tt.expected)
 		}
 	}
 }
@@ -614,7 +615,7 @@ func TestEntityFilePaths(t *testing.T) {
 
 	for _, tt := range tests {
 		// Simulate filepath construction as done in fetchers
-		result := filepath.Join(toSnakeCase(tt.module), string(tt.entityType), toSnakeCase(tt.name)+".json")
+		result := filepath.Join(export.SnakeCase(tt.module), string(tt.entityType), export.SnakeCase(tt.name)+".json")
 		if result != tt.expected {
 			t.Errorf("filepath for %s/%s = %s, expected %s", tt.module, tt.name, result, tt.expected)
 		}

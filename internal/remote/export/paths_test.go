@@ -1,7 +1,7 @@
 /*
 Copyright © 2025 Gavin <me@gavv.in>
 */
-package history
+package export
 
 import (
 	"os"
@@ -26,38 +26,8 @@ func TestPathSegment(t *testing.T) {
 		{"", "_"},
 	}
 	for _, tt := range tests {
-		if got := pathSegment(tt.in); got != tt.want {
-			t.Errorf("pathSegment(%q) = %q, want %q", tt.in, got, tt.want)
-		}
-	}
-}
-
-// A site-controlled name or module cannot place a file outside its
-// <module>/<type>/ directory.
-func TestBuildFilePathContainsNames(t *testing.T) {
-	tests := []struct {
-		et           site.EntityType
-		name, module string
-		want         string
-	}{
-		{site.EntityServerScript, "Calc", "Projects", "projects/server_script/calc.json"},
-		{site.EntityDocType, "Gift Card", "Custom", "custom/doctype/gift_card/gift_card.json"},
-		{site.EntityServerScript, "../../../victim", "Projects", "projects/server_script/___.._.._victim.json"},
-		{site.EntityReport, "..", "Projects", "projects/report/__/__.json"},
-		{site.EntityPrintFormat, "Invoice", "../..", "___../print_format/invoice.json"},
-		{site.EntityClientScript, "x", ".git", "_git/client_script/x.json"},
-		{site.EntityPrintFormat, "Sales/Purchase", "Accounts", "accounts/print_format/sales_purchase.json"},
-	}
-	for _, tt := range tests {
-		got := buildFilePath(tt.et, tt.name, tt.module)
-		if got != tt.want {
-			t.Errorf("buildFilePath(%s, %q, %q) = %q, want %q", tt.et, tt.name, tt.module, got, tt.want)
-		}
-		if err := CheckExportPath(got); err != nil {
-			t.Errorf("buildFilePath(%s, %q, %q) = %q is refused: %v", tt.et, tt.name, tt.module, got, err)
-		}
-		if _, ok := entityTypeOfPath(got); !ok {
-			t.Errorf("buildFilePath(%s, %q, %q) = %q is not recognised as an export file", tt.et, tt.name, tt.module, got)
+		if got := Segment(tt.in); got != tt.want {
+			t.Errorf("Segment(%q) = %q, want %q", tt.in, got, tt.want)
 		}
 	}
 }

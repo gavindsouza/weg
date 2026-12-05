@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
@@ -139,10 +140,10 @@ func (c *siteCheck) placement(et site.EntityType, name string, doc map[string]an
 		}
 		module = getString(p.Doc, "module")
 	}
-	if module == "" || pathSegment(module) == "_" {
+	if module == "" || export.Segment(module) == "_" {
 		return "", errors.New("the site gives it no module")
 	}
-	return buildFilePath(et, name, module), nil
+	return export.FilePath(et, name, module), nil
 }
 
 // Removal is a committed export file the site confirmed should go, and why.
@@ -239,7 +240,7 @@ func (f *Fetcher) PlanStale(result *site.FetchResult, ev StaleEvidence) *StalePl
 	unsynced := make(map[string]bool)
 	for name, info := range cfg.Modules {
 		if !info.Sync {
-			unsynced[pathSegment(name)] = true
+			unsynced[export.Segment(name)] = true
 		}
 	}
 
@@ -264,7 +265,7 @@ func (f *Fetcher) PlanStale(result *site.FetchResult, ev StaleEvidence) *StalePl
 	}
 	sort.Strings(paths)
 	for _, p := range paths {
-		if CheckExportPath(p) != nil {
+		if export.CheckExportPath(p) != nil {
 			continue
 		}
 		et, ok := entityTypeOfPath(p)

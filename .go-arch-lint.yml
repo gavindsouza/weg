@@ -71,6 +71,9 @@ components:
   gitx:
     in: internal/remote/gitx
 
+  export:
+    in: internal/remote/export
+
   history:
     in: internal/remote/history
 
@@ -188,6 +191,11 @@ deps:
       - run
       - result
       - legacy
+  export:
+    mayDependOn:
+      - errs
+      - fsutil
+      - site
   history:
     mayDependOn:
       - errs
@@ -198,6 +206,7 @@ deps:
       - result
       - site
       - gitx
+      - export
   pull:
     mayDependOn:
       - errs
@@ -208,6 +217,7 @@ deps:
       - result
       - site
       - gitx
+      - export
       - history
       - legacy
   # The bridge: the one strict component that may reach legacy code. It

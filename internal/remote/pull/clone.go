@@ -23,6 +23,7 @@ import (
 
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/output"
+	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
@@ -493,7 +494,7 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	touchExport := func() {
 		for _, e := range result.Entities {
 			// A refused path is never written, so there is nothing to restore.
-			if history.CheckExportPath(e.FilePath) == nil {
+			if export.CheckExportPath(e.FilePath) == nil {
 				touched[e.FilePath] = true
 			}
 		}
@@ -665,7 +666,7 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 			if et, ok := history.EntityTypeOfPath(p); ok && len(result.Incomplete[et]) > 0 {
 				continue
 			}
-			if err := history.CheckExportPath(p); err != nil {
+			if err := export.CheckExportPath(p); err != nil {
 				return err
 			}
 			touched[p] = true
@@ -703,7 +704,7 @@ func applyReplayedCommit(dir string, c history.ReconstructedCommit, touched map[
 		return false, nil
 	}
 	for _, p := range paths {
-		if err := history.CheckExportPath(p); err != nil {
+		if err := export.CheckExportPath(p); err != nil {
 			return false, err
 		}
 	}
@@ -740,7 +741,7 @@ func applyReplayedCommit(dir string, c history.ReconstructedCommit, touched map[
 func removeExportFiles(dir string, planned []history.Removal, touched map[string]bool) error {
 	var removals []history.Removal
 	for _, r := range planned {
-		if err := history.CheckExportPath(r.Path); err != nil {
+		if err := export.CheckExportPath(r.Path); err != nil {
 			return err
 		}
 		if _, err := os.Lstat(filepath.Join(dir, r.Path)); err == nil {
@@ -1133,7 +1134,7 @@ func writeAllEntities(dirName string, entities []remote.Entity, modulesFile stri
 	var failed []string
 	mods := make(map[string]bool)
 	for _, entity := range entities {
-		if err := history.WriteEntity(dirName, entity); err != nil {
+		if err := export.WriteEntity(dirName, entity); err != nil {
 			output.Errorf("Failed to write %s: %v", entity.Name, err)
 			failed = append(failed, entity.Name)
 			continue
@@ -1159,10 +1160,10 @@ func writeAllEntities(dirName string, entities []remote.Entity, modulesFile stri
 }
 
 // writeFileContent writes JSON content to a file path through
-// history.WriteEntity, so a replayed file matches the exported one byte for
+// export.WriteEntity, so a replayed file matches the exported one byte for
 // byte and passes the same path check.
 func writeFileContent(baseDir, filePath string, content map[string]any) error {
-	return history.WriteEntity(baseDir, remote.Entity{FilePath: filePath, Data: content})
+	return export.WriteEntity(baseDir, remote.Entity{FilePath: filePath, Data: content})
 }
 
 // formatGitDate formats a replayed commit's time for git --date, keeping
