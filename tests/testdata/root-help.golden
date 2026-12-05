@@ -16,10 +16,8 @@ Usage:
 
 Getting Started:
   bootstrap   Migrate an existing project into weg management
-  create      Create a new Frappe bench with Devbox
   init        Initialize weg in a directory
   new         Create a new Frappe app
-  run         Clone and run a Frappe app instantly
   scaffold    Scaffold development tooling into your project
 
 Daily Development:
@@ -51,7 +49,6 @@ Apps:
   app         Manage Frappe apps
   remove      Remove an app from the project
   update      Update apps to latest versions
-  upgrade     Upgrade Frappe to next version
 
 Deployment:
   bench       Run bench commands

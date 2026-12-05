@@ -127,7 +127,6 @@ func runList(cmd *cobra.Command, args []string) error {
 	if len(uniqueBenches) == 0 {
 		output.Print("No weg-managed benches found.")
 		output.Print("\nCreate one with:")
-		output.Print("  weg create <name>     # Create traditional bench")
 		output.Print("  weg init              # Initialize in current directory")
 		return nil
 	}

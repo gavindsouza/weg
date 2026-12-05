@@ -31,9 +31,8 @@ Examples:
   weg new ./apps/my-app        # Create at specific path
   weg new my-app --version 15  # Specify Frappe version
 
-When to use which: 'weg new' creates a brand-new app; use 'weg create' for
-a new bench, 'weg init' for an existing project, and 'weg run' to try out
-an existing app.`,
+When to use which: 'weg new' creates a brand-new app; use 'weg init' for an
+existing project.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: runNew,
 }

@@ -159,10 +159,10 @@ func init() {
 		id   string
 		cmds []*cobra.Command
 	}{
-		{groupGettingStarted, []*cobra.Command{newCmd, createCmd, initCmd, bootstrapCmd, runCmd, scaffoldCmd}},
+		{groupGettingStarted, []*cobra.Command{newCmd, initCmd, bootstrapCmd, scaffoldCmd}},
 		{groupDailyDev, []*cobra.Command{startCmd, stopCmd, restartCmd, statusCmd, syncCmd, testCmd, build.BuildCmd, log.LogCmd, doctorCmd}},
 		{groupSiteData, []*cobra.Command{site.SiteCmd, db.DbCmd, doc.DocCmd, doctype.DoctypeCmd, user.UserCmd, fixtures.FixturesCmd, cache.CacheCmd, scheduler.SchedulerCmd, api.ApiCmd, pyCmd, execCmd}},
-		{groupApps, []*cobra.Command{addCmd, removeCmd, app.AppCmd, updateCmd, upgradeCmd}},
+		{groupApps, []*cobra.Command{addCmd, removeCmd, app.AppCmd, updateCmd}},
 		{groupDeployment, []*cobra.Command{remote.RemoteCmd, benchCmd}},
 		{groupWegItself, []*cobra.Command{selfCmd, versionCmd, convertCmd}},
 	} {

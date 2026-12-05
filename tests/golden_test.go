@@ -102,12 +102,9 @@ func TestGolden_Help(t *testing.T) {
 		{"doctor-help", []string{"doctor"}},
 		{"version-help", []string{"version"}},
 		{"new-help", []string{"new"}},
-		{"create-help", []string{"create"}},
 		{"init-help", []string{"init"}},
-		{"run-help", []string{"run"}},
 		{"convert-help", []string{"convert"}},
 		{"update-help", []string{"update"}},
-		{"upgrade-help", []string{"upgrade"}},
 	}
 
 	for _, tc := range cases {
