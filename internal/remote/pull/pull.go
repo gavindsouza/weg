@@ -1,6 +1,7 @@
 /*
 Copyright © 2025 Gavin <me@gavv.in>
 */
+
 package pull
 
 import (
@@ -40,62 +41,101 @@ type DryRun struct {
 func Pull(ctx context.Context, opts PullOptions) (*DryRun, error) {
 	e := newEngine(opts.Events)
 	e.git = gitx.New(opts.Runner)
-	// Check if we're in a remote site directory
-	if !remote.IsRemoteSite(".") {
-		return nil, errs.Usage(errs.CodeNoProject, `remote clone ".weg/site.toml" not found`)
+	config, creds, err := loadExport()
+	if err != nil {
+		return nil, err
 	}
+	client, err := e.connectExport(ctx, config, creds)
+	if err != nil {
+		return nil, err
+	}
+	f, err := e.fetchSite(ctx, client, config)
+	if err != nil {
+		return nil, err
+	}
+	if opts.DryRun {
+		return e.dryRun(ctx, f)
+	}
+	return nil, e.apply(ctx, opts, config, f)
+}
 
-	// Load config and credentials
+// loadExport reads the site.toml and credentials of the export in the
+// current directory.
+func loadExport() (*remote.SiteConfig, *remote.Credentials, error) {
+	if !remote.IsRemoteSite(".") {
+		return nil, nil, errs.Usage(errs.CodeNoProject, `remote clone ".weg/site.toml" not found`)
+	}
 	config, err := remote.LoadSiteConfig(".")
 	if err != nil {
-		return nil, errs.Failure(errs.CodeConfig, "failed to read site.toml", err)
+		return nil, nil, errs.Failure(errs.CodeConfig, "failed to read site.toml", err)
 	}
-
 	creds, err := remote.LoadCredentials(".")
 	if err != nil {
-		return nil, errs.Failure(errs.CodeConfig, "failed to read credentials", err)
+		return nil, nil, errs.Failure(errs.CodeConfig, "failed to read credentials", err)
 	}
+	return config, creds, nil
+}
 
-	// Connect
+// connectExport checks that the export's site answers with its credentials.
+func (e *engine) connectExport(
+	ctx context.Context, config *remote.SiteConfig, creds *remote.Credentials,
+) (*remote.Client, error) {
 	e.note("Connecting to %s...\n", config.Site.URL)
 	client := remote.NewClientFromConfig(config, creds)
 	if err := client.Ping(ctx); err != nil {
 		return nil, fmt.Errorf("failed to connect: %w", err)
 	}
 	e.step("Connected")
+	return client, nil
+}
 
-	// Fetch entities. The sync time is taken before the fetch, so a site
-	// change made while it runs is picked up again by the next pull rather
-	// than missed; Versions newer than it are left to the next pull too.
+// fetched is the site's current state as a pull fetched it.
+type fetched struct {
+	fetcher  *history.Fetcher
+	result   *remote.FetchResult
+	syncedAt time.Time
+}
+
+// fetchSite fetches the site's current entities. The sync time is taken
+// before the fetch, so a site change made while it runs is picked up again
+// by the next pull rather than missed; Versions newer than it are left to
+// the next pull too.
+func (e *engine) fetchSite(ctx context.Context, client *remote.Client, config *remote.SiteConfig) (*fetched, error) {
 	e.step("Fetching customizations...")
-	syncedAt := time.Now()
-	fetcher := history.NewFetcher(client, config)
-	result, err := fetcher.FetchAll(ctx)
+	f := &fetched{syncedAt: time.Now(), fetcher: history.NewFetcher(client, config)}
+	result, err := f.fetcher.FetchAll(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch: %w", err)
 	}
+	f.result = result
+	return f, nil
+}
 
-	if opts.DryRun {
-		committed, err := export.ReadCommittedFiles(ctx, e.git, ".")
-		if err != nil {
-			return nil, err
-		}
-		plan := e.planStaleExport(ctx, committed, result, fetcher, readLocalState(ctx, e.git, "."), nil)
-		return &DryRun{Entities: result.Entities, Removals: plan.Removals}, nil
+// dryRun plans what a pull would write and remove, changing nothing.
+func (e *engine) dryRun(ctx context.Context, f *fetched) (*DryRun, error) {
+	committed, err := export.ReadCommittedFiles(ctx, e.git, ".")
+	if err != nil {
+		return nil, err
 	}
+	plan := e.planStaleExport(ctx, committed, f.result, f.fetcher, readLocalState(ctx, e.git, "."), nil)
+	return &DryRun{Entities: f.result.Entities, Removals: plan.Removals}, nil
+}
 
-	// A custom commit message only makes sense for a single snapshot commit.
+// apply writes and commits what the pull fetched, as one snapshot commit or
+// replayed from the version history, then moves the push baseline.
+func (e *engine) apply(ctx context.Context, opts PullOptions, config *remote.SiteConfig, f *fetched) error {
 	startHead, clean := e.git.Head(ctx, "."), exportClean(ctx, e.git, ".")
-	snapshotOnly := opts.NoHistory || opts.Message != ""
-	if snapshotOnly {
-		err = e.pullSnapshot(ctx, config, fetcher, result, syncedAt, opts.Message)
+	// A custom commit message only makes sense for a single snapshot commit.
+	var err error
+	if opts.NoHistory || opts.Message != "" {
+		err = e.pullSnapshot(ctx, config, f.fetcher, f.result, f.syncedAt, opts.Message)
 	} else {
-		err = e.pullWithHistory(ctx, config, fetcher, result, syncedAt)
+		err = e.pullWithHistory(ctx, config, f.fetcher, f.result, f.syncedAt)
 	}
 	// The commits are made by now, interrupted or not, so the baseline
 	// follows them even after a Ctrl-C.
 	e.advancePushBaseline(context.WithoutCancel(ctx), ".", startHead, clean)
-	return nil, err
+	return err
 }
 
 // exportClean reports whether the export has no uncommitted changes.
@@ -137,7 +177,8 @@ func (e *engine) advancePushBaseline(ctx context.Context, dir, startHead string,
 		}
 	}
 	if len(removed) > 0 {
-		e.warn("This pull removed %d files the site no longer has, but local changes are unpushed, so 'weg remote push' will list them as deletions; skip those when it asks:", len(removed))
+		e.warn("This pull removed %d files the site no longer has, but local changes are unpushed, "+
+			"so 'weg remote push' will list them as deletions; skip those when it asks:", len(removed))
 		for _, p := range removed {
 			e.warn("  - %s", p)
 		}
@@ -147,7 +188,10 @@ func (e *engine) advancePushBaseline(ctx context.Context, dir, startHead string,
 // pullSnapshot writes the current entity state and records it as a single git
 // commit (the --no-history path, and the pre-history default behavior). An
 // empty message commits with one naming the site and the time.
-func (e *engine) pullSnapshot(ctx context.Context, config *remote.SiteConfig, fetcher *history.Fetcher, result *remote.FetchResult, syncedAt time.Time, message string) error {
+func (e *engine) pullSnapshot(
+	ctx context.Context, config *remote.SiteConfig, fetcher *history.Fetcher,
+	result *remote.FetchResult, syncedAt time.Time, message string,
+) error {
 	local := readLocalState(ctx, e.git, ".")
 	committed, err := export.ReadCommittedFiles(ctx, e.git, ".")
 	if err != nil {
@@ -206,7 +250,10 @@ func (e *engine) pullSnapshot(ctx context.Context, config *remote.SiteConfig, fe
 // reconciles the current state into a final snapshot commit. last_sync is
 // written only right before that commit (and lands in it), so a failed pull
 // re-fetches the same window on the next run.
-func (e *engine) pullWithHistory(ctx context.Context, config *remote.SiteConfig, fetcher *history.Fetcher, result *remote.FetchResult, syncedAt time.Time) error {
+func (e *engine) pullWithHistory(
+	ctx context.Context, config *remote.SiteConfig, fetcher *history.Fetcher,
+	result *remote.FetchResult, syncedAt time.Time,
+) error {
 	return e.reconstructHistory(ctx, historyRun{
 		dir:           ".",
 		siteURL:       config.Site.URL,
