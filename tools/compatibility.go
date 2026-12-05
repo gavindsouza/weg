@@ -107,17 +107,6 @@ var frappe = Frappe{
 	},
 }
 
-// GetDependencies returns dependencies for a given Frappe version
-func GetDependencies(version string) ([]Dependency, error) {
-	for _, v := range frappe.Versions {
-		matched, _ := regexp.MatchString(v.VersionPattern, version)
-		if matched {
-			return v.Dependencies, nil
-		}
-	}
-	return nil, fmt.Errorf("version %s not found", version)
-}
-
 // GetFrappeVersion returns the full FrappeVersion config for a version string
 func GetFrappeVersion(version string) (*FrappeVersion, error) {
 	for i, v := range frappe.Versions {
@@ -127,44 +116,6 @@ func GetFrappeVersion(version string) (*FrappeVersion, error) {
 		}
 	}
 	return nil, fmt.Errorf("version %s not found", version)
-}
-
-// GetDependenciesForDB returns dependencies with the specified database
-func GetDependenciesForDB(version, database string) ([]Dependency, error) {
-	fv, err := GetFrappeVersion(version)
-	if err != nil {
-		return nil, err
-	}
-
-	// Check if database is supported
-	supported := false
-	for _, db := range fv.SupportedDBs {
-		if db == database {
-			supported = true
-			break
-		}
-	}
-	if !supported {
-		return nil, fmt.Errorf("database %s not supported for Frappe %s (supported: %v)", database, version, fv.SupportedDBs)
-	}
-
-	// Copy dependencies and replace mariadb if needed
-	deps := make([]Dependency, 0, len(fv.Dependencies))
-	for _, dep := range fv.Dependencies {
-		if dep.Name == "mariadb" && database != "mariadb" {
-			switch database {
-			case "postgres":
-				deps = append(deps, Dependency{Name: "postgresql", Version: "15"})
-			case "sqlite":
-				// SQLite is built into Python, no extra dep needed
-				continue
-			}
-		} else {
-			deps = append(deps, dep)
-		}
-	}
-
-	return deps, nil
 }
 
 // IsDatabaseSupported checks if a database is supported for a Frappe version
@@ -185,16 +136,6 @@ func IsDatabaseSupported(version, database string) bool {
 		}
 	}
 	return false
-}
-
-// GetSupportedVersions returns all supported Frappe version strings
-func GetSupportedVersions() []string {
-	return []string{"13", "14", "15", "16", "develop"}
-}
-
-// GetSupportedDatabases returns all supported databases
-func GetSupportedDatabases() []string {
-	return []string{"mariadb", "postgres", "sqlite"}
 }
 
 // NormalizeFrappeVersion converts version shortcuts to full version patterns

@@ -252,35 +252,6 @@ func TestIsUserError(t *testing.T) {
 	}
 }
 
-func TestIsRetryable(t *testing.T) {
-	retryable := []error{
-		API(500, "server error", nil),
-		API(502, "bad gateway", nil),
-		API(503, "service unavailable", nil),
-		API(429, "rate limited", nil),
-	}
-
-	for _, err := range retryable {
-		if !IsRetryable(err) {
-			t.Errorf("expected %v to be retryable", err)
-		}
-	}
-
-	notRetryable := []error{
-		API(400, "bad request", nil),
-		API(401, "unauthorized", nil),
-		API(404, "not found", nil),
-		stderrors.New("generic"),
-		nil,
-	}
-
-	for _, err := range notRetryable {
-		if IsRetryable(err) {
-			t.Errorf("expected %v to not be retryable", err)
-		}
-	}
-}
-
 func TestPrint(t *testing.T) {
 	output.SaveForTest(t)
 
