@@ -50,6 +50,12 @@ components:
   result:
     in: internal/result
 
+  cmdutil:
+    in: internal/cli/cmdutil
+
+  cli:
+    in: internal/cli
+
   # go-arch-lint maps whole packages. A legacy.txt directory entry becomes
   # the directory and its subtree. A legacy file inside a package that also
   # holds strict code is not listed: golangci-lint and deadcode exempt it,
@@ -126,9 +132,28 @@ deps:
     mayDependOn:
       - errs
       - iostreams
+  cmdutil:
+    mayDependOn:
+      - errs
+      - iostreams
+      - run
+      - compat
+      - result
+      - fsutil
+  # The bridge: the one strict component that may reach legacy code. It
+  # mounts the legacy command tree until phase 13 drains it.
+  cli:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - run
+      - compat
+      - result
+      - fsutil
+      - legacy
   legacy:
     anyProjectDeps: true
-  # main imports the legacy command tree until the bridge replaces it.
   main:
     mayDependOn:
-      - legacy
+      - cli

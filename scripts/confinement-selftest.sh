@@ -93,7 +93,7 @@ awk '{ print } /^components:$/ {
 mv .go-arch-lint.yml.new .go-arch-lint.yml
 arch="$(go-arch-lint check --output-color=false 2>&1)" || fail "go-arch-lint rejects the mapped copy:"$'\n'"$arch"
 
-write "$pkg/legacy.go" '	"github.com/gavindsouza/weg/cmd"' 'var _ = cmd.Execute'
+write "$pkg/legacy.go" '	"github.com/gavindsouza/weg/cmd"' 'var _ = cmd.Root'
 if arch="$(go-arch-lint check --output-color=false 2>&1)"; then
 	fail "go-arch-lint accepted a strict package importing legacy code"
 fi

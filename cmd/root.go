@@ -8,7 +8,6 @@ import (
 	"os"
 
 	internalconfig "github.com/gavindsouza/weg/internal/config"
-	"github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/prompt"
 
@@ -102,13 +101,8 @@ Learn more at https://github.com/gavindsouza/weg`,
 	},
 }
 
-// Execute adds all child commands to the root command and sets flags appropriately.
-func Execute() {
-	err := rootCmd.Execute()
-	if err != nil {
-		os.Exit(errors.ExitCode(err))
-	}
-}
+// Root returns the legacy root command for the internal/cli bridge.
+func Root() *cobra.Command { return rootCmd }
 
 func init() {
 	// Global persistent flags
