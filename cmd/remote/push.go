@@ -14,6 +14,7 @@ import (
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/prompt"
+	"github.com/gavindsouza/weg/internal/remote/pull"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/spf13/cobra"
 )
@@ -402,7 +403,7 @@ func findDeletedEntities(baseDir string, includeUncommitted bool) ([]localEntity
 	// deletion), so they do not count.
 	var live map[string]bool
 	if len(deletedFiles) > 0 {
-		if committed, err := readCommittedFiles(baseDir); err == nil {
+		if committed, err := pull.ReadCommittedFiles(baseDir); err == nil {
 			for _, f := range deletedFiles {
 				delete(committed, f)
 			}

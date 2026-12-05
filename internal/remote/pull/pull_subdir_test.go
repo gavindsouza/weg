@@ -1,7 +1,7 @@
 /*
 Copyright © 2025 Gavin <me@gavv.in>
 */
-package remote
+package pull
 
 import (
 	"os"
