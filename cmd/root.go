@@ -16,16 +16,11 @@ import (
 	"github.com/gavindsouza/weg/cmd/app"
 	"github.com/gavindsouza/weg/cmd/build"
 	"github.com/gavindsouza/weg/cmd/cache"
-	"github.com/gavindsouza/weg/cmd/cloud"
-	"github.com/gavindsouza/weg/cmd/config"
 	"github.com/gavindsouza/weg/cmd/db"
 	"github.com/gavindsouza/weg/cmd/doc"
-	"github.com/gavindsouza/weg/cmd/docker"
 	"github.com/gavindsouza/weg/cmd/doctype"
 	"github.com/gavindsouza/weg/cmd/fixtures"
-	"github.com/gavindsouza/weg/cmd/image"
 	"github.com/gavindsouza/weg/cmd/log"
-	wegmcp "github.com/gavindsouza/weg/cmd/mcp"
 	"github.com/gavindsouza/weg/cmd/remote"
 	"github.com/gavindsouza/weg/cmd/scheduler"
 	"github.com/gavindsouza/weg/cmd/site"
@@ -141,21 +136,15 @@ func init() {
 	// Note: benchCmd is registered in cmd/bench.go (passthrough to bench CLI)
 	rootCmd.AddCommand(build.BuildCmd)
 	rootCmd.AddCommand(cache.CacheCmd)
-	rootCmd.AddCommand(cloud.CloudCmd)
-	rootCmd.AddCommand(config.ConfigCmd)
 	rootCmd.AddCommand(db.DbCmd)
 	rootCmd.AddCommand(doc.DocCmd)
-	rootCmd.AddCommand(docker.DockerCmd)
 	rootCmd.AddCommand(doctype.DoctypeCmd)
 	rootCmd.AddCommand(fixtures.FixturesCmd)
-	rootCmd.AddCommand(image.ImageCmd)
 	rootCmd.AddCommand(log.LogCmd)
 	rootCmd.AddCommand(remote.RemoteCmd)
 	rootCmd.AddCommand(scheduler.SchedulerCmd)
 	rootCmd.AddCommand(site.SiteCmd)
 	rootCmd.AddCommand(user.UserCmd)
-	wegmcp.Version = Version
-	rootCmd.AddCommand(wegmcp.McpCmd)
 	rootCmd.AddCommand(workspace.WorkspaceCmd)
 
 	// Group commands in the root help output
@@ -176,8 +165,8 @@ func init() {
 		{groupDailyDev, []*cobra.Command{startCmd, stopCmd, restartCmd, statusCmd, syncCmd, testCmd, build.BuildCmd, log.LogCmd, doctorCmd}},
 		{groupSiteData, []*cobra.Command{site.SiteCmd, db.DbCmd, doc.DocCmd, doctype.DoctypeCmd, user.UserCmd, fixtures.FixturesCmd, cache.CacheCmd, scheduler.SchedulerCmd, api.ApiCmd, pyCmd, execCmd}},
 		{groupApps, []*cobra.Command{addCmd, removeCmd, app.AppCmd, updateCmd, upgradeCmd}},
-		{groupDeployment, []*cobra.Command{docker.DockerCmd, image.ImageCmd, cloud.CloudCmd, remote.RemoteCmd, benchCmd}},
-		{groupWegItself, []*cobra.Command{selfCmd, config.ConfigCmd, wegmcp.McpCmd, workspace.WorkspaceCmd, versionCmd, convertCmd}},
+		{groupDeployment, []*cobra.Command{remote.RemoteCmd, benchCmd}},
+		{groupWegItself, []*cobra.Command{selfCmd, workspace.WorkspaceCmd, versionCmd, convertCmd}},
 	} {
 		for _, c := range gc.cmds {
 			c.GroupID = gc.id

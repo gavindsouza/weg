@@ -55,15 +55,10 @@ Apps:
 
 Deployment:
   bench       Run bench commands
-  cloud       Frappe Cloud operations
-  docker      Docker Compose operations
-  image       Build and manage container images
   remote      Work with remote Frappe sites
 
 Weg Itself:
-  config      View and modify weg configuration
   convert     Convert between app-centric and bench-centric modes
-  mcp         MCP server for AI assistant integration
   self        Manage weg itself and its dependencies
   version     Show version information
   workspace   Manage expanded code workspace
