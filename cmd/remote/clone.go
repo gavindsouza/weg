@@ -24,6 +24,7 @@ import (
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/remote"
+	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/workspace"
 	"github.com/schollz/progressbar/v3"
 	"github.com/spf13/cobra"
@@ -461,14 +462,14 @@ func commitFinal(run historyRun, author, msg string) error {
 		restore = r
 	}
 	err := func() error {
-		if err := runGit(run.dir, "add", "-A", "--", "."); err != nil {
+		if err := gitx.Run(run.dir, "add", "-A", "--", "."); err != nil {
 			return err
 		}
-		staged, err := gitHasStaged(run.dir, ".")
+		staged, err := gitx.HasStaged(run.dir, ".")
 		if err != nil || !staged {
 			return err
 		}
-		return gitCommitAuthored(run.dir, author, "", msg, ".")
+		return gitx.CommitAuthored(run.dir, author, "", msg, ".")
 	}()
 	if err != nil {
 		restore()
@@ -498,7 +499,7 @@ func reconstructHistory(ctx context.Context, run historyRun) error {
 
 	startHead := ""
 	if run.fromCommitted {
-		startHead = gitHead(run.dir)
+		startHead = gitx.Head(run.dir)
 	}
 	touched := make(map[string]bool)
 	err := replayHistory(ctx, run, touched)
@@ -506,7 +507,7 @@ func reconstructHistory(ctx context.Context, run historyRun) error {
 	if err == nil || startHead == "" || errors.As(err, &fallback) {
 		return err
 	}
-	if len(touched) == 0 && gitHead(run.dir) == startHead {
+	if len(touched) == 0 && gitx.Head(run.dir) == startHead {
 		return err // stopped before writing anything
 	}
 	if rbErr := restoreExport(run.dir, startHead, touched); rbErr != nil {
@@ -710,7 +711,7 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 				return err
 			}
 			touched[p] = true
-			if err := runGit(dirName, "rm", "-q", "-f", "--ignore-unmatch", "--", p); err != nil {
+			if err := gitx.Run(dirName, "rm", "-q", "-f", "--ignore-unmatch", "--", p); err != nil {
 				return err
 			}
 		}
@@ -752,7 +753,7 @@ func applyReplayedCommit(dir string, c remote.ReconstructedCommit, touched map[s
 		for _, p := range c.Removed {
 			touched[p] = true
 		}
-		if err := runGit(dir, append([]string{"rm", "-q", "-f", "--ignore-unmatch", "--"}, c.Removed...)...); err != nil {
+		if err := gitx.Run(dir, append([]string{"rm", "-q", "-f", "--ignore-unmatch", "--"}, c.Removed...)...); err != nil {
 			return false, err
 		}
 	}
@@ -761,15 +762,15 @@ func applyReplayedCommit(dir string, c remote.ReconstructedCommit, touched map[s
 		if err := writeFileContent(dir, c.FilePath, c.Content); err != nil {
 			return false, err
 		}
-		if err := runGit(dir, "add", "--", c.FilePath); err != nil {
+		if err := gitx.Run(dir, "add", "--", c.FilePath); err != nil {
 			return false, err
 		}
 	}
-	staged, err := gitHasStaged(dir, paths...)
+	staged, err := gitx.HasStaged(dir, paths...)
 	if err != nil || !staged {
 		return false, err
 	}
-	if err := gitCommitAuthored(dir, c.Author, formatGitDate(c.When), c.Message, paths...); err != nil {
+	if err := gitx.CommitAuthored(dir, c.Author, formatGitDate(c.When), c.Message, paths...); err != nil {
 		return false, fmt.Errorf("commit %s (%s): %w", strings.Join(paths, ", "), c.VersionName, err)
 	}
 	return true, nil
@@ -800,7 +801,7 @@ func removeExportFiles(dir string, planned []remote.Removal, touched map[string]
 			touched[p] = true
 		}
 	}
-	if err := runGitPaths(dir, paths, "rm", "-q", "-f", "--ignore-unmatch"); err != nil {
+	if err := gitx.RunPaths(dir, paths, "rm", "-q", "-f", "--ignore-unmatch"); err != nil {
 		return err
 	}
 	output.Printf("Removed %d files the site no longer has:", len(removals))
@@ -857,13 +858,13 @@ type localState struct {
 // local work then cannot be told apart.
 func readLocalState(dir string) localState {
 	st := localState{changed: make(map[string]bool)}
-	if gitHead(dir) == "" {
+	if gitx.Head(dir) == "" {
 		return st
 	}
 	revs := [][]string{{"HEAD"}}
 	if data, err := os.ReadFile(filepath.Join(dir, ".weg", "last_push_commit")); err == nil {
 		if base := strings.TrimSpace(string(data)); base != "" {
-			if gitCmd(dir, "rev-parse", "--verify", "--quiet", base+"^{commit}").Run() != nil {
+			if gitx.Command(dir, "rev-parse", "--verify", "--quiet", base+"^{commit}").Run() != nil {
 				st.err = fmt.Errorf("the push baseline %s in .weg/last_push_commit is not a commit here", base)
 				return st
 			}
@@ -873,7 +874,7 @@ func readLocalState(dir string) localState {
 	}
 	for _, r := range revs {
 		args := append(append([]string{"diff", "--name-only", "-z", "--relative"}, r...), "--", ".")
-		out, err := gitCmd(dir, args...).Output()
+		out, err := gitx.Command(dir, args...).Output()
 		if err != nil {
 			st.err = wegerrors.Operation("git diff", "could not list local changes", err)
 			return st
@@ -936,12 +937,12 @@ func snapshotAfterHistoryFailure(run historyRun, local localState, committed map
 // kept. Those paths were already overwritten with site content by the pull,
 // so restoring them loses nothing that was not lost already.
 func restoreExport(dir, startHead string, touched map[string]bool) error {
-	if gitHead(dir) != startHead {
-		if err := runGit(dir, "reset", "-q", "--soft", startHead); err != nil {
+	if gitx.Head(dir) != startHead {
+		if err := gitx.Run(dir, "reset", "-q", "--soft", startHead); err != nil {
 			return err
 		}
 	}
-	out, err := gitCmd(dir, "ls-tree", "-r", "-z", "--name-only", startHead).Output()
+	out, err := gitx.Command(dir, "ls-tree", "-r", "-z", "--name-only", startHead).Output()
 	if err != nil {
 		return wegerrors.Operation("git ls-tree", "could not list "+startHead, err)
 	}
@@ -963,12 +964,12 @@ func restoreExport(dir, startHead string, touched map[string]bool) error {
 	sort.Strings(restore)
 	sort.Strings(remove)
 	if len(restore) > 0 {
-		if err := runGitPaths(dir, restore, "checkout", "-q", startHead); err != nil {
+		if err := gitx.RunPaths(dir, restore, "checkout", "-q", startHead); err != nil {
 			return err
 		}
 	}
 	if len(remove) > 0 {
-		if err := runGitPaths(dir, remove, "rm", "-q", "--cached", "--ignore-unmatch"); err != nil {
+		if err := gitx.RunPaths(dir, remove, "rm", "-q", "--cached", "--ignore-unmatch"); err != nil {
 			return err
 		}
 		for _, p := range remove {
@@ -1028,106 +1029,6 @@ func resetForResume(dir string) error {
 	return nil
 }
 
-// gitCmd builds a git command in dir. Pathspecs are literal: entity paths
-// may contain glob characters ("sales_[old].json") that must not match
-// other files.
-func gitCmd(dir string, args ...string) *exec.Cmd {
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_LITERAL_PATHSPECS=1")
-	return cmd
-}
-
-// runGit runs a git command in dir, returning git's output in the error.
-func runGit(dir string, args ...string) error {
-	if out, err := gitCmd(dir, args...).CombinedOutput(); err != nil {
-		return wegerrors.Operation("git "+args[0], strings.TrimSpace(string(out)), err)
-	}
-	return nil
-}
-
-// runGitPaths runs a git command that takes the given paths (relative to
-// dir) as pathspecs, passed on stdin so any number of them fits. It runs
-// from the top of the work tree with dir's prefix on each path: in a
-// subdirectory, some commands (git rm) add the current directory as a
-// pathspec of their own and then refuse --pathspec-from-file.
-func runGitPaths(dir string, paths []string, args ...string) error {
-	out, err := gitCmd(dir, "rev-parse", "--show-toplevel", "--show-prefix").Output()
-	if err != nil {
-		return wegerrors.Operation("git rev-parse", "could not locate the work tree of "+dir, err)
-	}
-	// --show-prefix prints an empty line at the top of the work tree.
-	lines := strings.SplitN(strings.TrimRight(string(out), "\n"), "\n", 2)
-	top, prefix := lines[0], ""
-	if len(lines) == 2 {
-		prefix = lines[1]
-	}
-	full := make([]string, len(paths))
-	for i, p := range paths {
-		full[i] = prefix + filepath.ToSlash(p)
-	}
-	args = append(args, "--pathspec-from-file=-", "--pathspec-file-nul")
-	cmd := gitCmd(top, args...)
-	cmd.Stdin = strings.NewReader(strings.Join(full, "\x00"))
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return wegerrors.Operation("git "+args[0], strings.TrimSpace(string(out)), err)
-	}
-	return nil
-}
-
-// gitHead returns the commit HEAD points at, or "" for an unborn branch.
-func gitHead(dir string) string {
-	out, err := gitCmd(dir, "rev-parse", "--verify", "--quiet", "HEAD^{commit}").Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
-}
-
-// gitHasStaged reports whether the index has staged changes (limited to
-// paths, when given).
-func gitHasStaged(dir string, paths ...string) (bool, error) {
-	args := []string{"diff", "--cached", "--quiet"}
-	if len(paths) > 0 {
-		args = append(append(args, "--"), paths...)
-	}
-	err := gitCmd(dir, args...).Run()
-	if err == nil {
-		return false, nil
-	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
-		return true, nil
-	}
-	return false, wegerrors.Operation("git diff", "could not check staged changes", err)
-}
-
-// gitCommitAuthored commits staged changes (only paths, when given) with an
-// optional author and date (any format git accepts; the committer date is set
-// to match). Hooks are skipped: these commits record the site's state, and a
-// workspace-collapse hook must not rewrite them.
-func gitCommitAuthored(dir, author, date, msg string, paths ...string) error {
-	args := []string{"commit", "--quiet", "--no-verify"}
-	if author != "" {
-		args = append(args, "--author", author)
-	}
-	if date != "" {
-		args = append(args, "--date", date)
-	}
-	args = append(args, "-m", msg)
-	if len(paths) > 0 {
-		args = append(append(args, "--only", "--"), paths...)
-	}
-	cmd := gitCmd(dir, args...)
-	if date != "" {
-		cmd.Env = append(cmd.Env, "GIT_COMMITTER_DATE="+date)
-	}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return wegerrors.Operation("git commit", strings.TrimSpace(string(out)), err)
-	}
-	return nil
-}
-
 // readCommittedFiles returns the JSON files committed at HEAD under dir (path
 // relative to dir -> content), outside .weg/ and the workspace. An unborn HEAD
 // yields an empty map. Reading HEAD rather than the working tree keeps
@@ -1138,10 +1039,10 @@ func gitCommitAuthored(dir, author, date, msg string, paths ...string) error {
 // the entity file paths see them.
 func readCommittedFiles(dir string) (map[string][]byte, error) {
 	files := make(map[string][]byte)
-	if gitHead(dir) == "" {
+	if gitx.Head(dir) == "" {
 		return files, nil
 	}
-	ls := gitCmd(dir, "ls-tree", "-r", "-z", "HEAD")
+	ls := gitx.Command(dir, "ls-tree", "-r", "-z", "HEAD")
 	out, err := ls.Output()
 	if err != nil {
 		return nil, wegerrors.Operation("git ls-tree", "could not list HEAD", err)
@@ -1163,7 +1064,7 @@ func readCommittedFiles(dir string) (map[string][]byte, error) {
 		return files, nil
 	}
 
-	cat := gitCmd(dir, "cat-file", "--batch")
+	cat := gitx.Command(dir, "cat-file", "--batch")
 	cat.Stdin = &batch
 	blobs, err := cat.Output()
 	if err != nil {

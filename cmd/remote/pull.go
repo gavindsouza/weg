@@ -15,6 +15,7 @@ import (
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/remote"
+	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/spf13/cobra"
 )
 
@@ -164,7 +165,7 @@ func runPull(cobraCmd *cobra.Command, args []string) error {
 	}
 
 	// A custom commit message only makes sense for a single snapshot commit.
-	startHead, clean := gitHead("."), exportClean(".")
+	startHead, clean := gitx.Head("."), exportClean(".")
 	snapshotOnly := pullNoHistory || pullMessage != ""
 	if snapshotOnly {
 		err = pullSnapshot(config, fetcher, result, syncedAt)
@@ -177,7 +178,7 @@ func runPull(cobraCmd *cobra.Command, args []string) error {
 
 // exportClean reports whether the export has no uncommitted changes.
 func exportClean(dir string) bool {
-	out, err := gitCmd(dir, "status", "--porcelain", "--", ".").Output()
+	out, err := gitx.Command(dir, "status", "--porcelain", "--", ".").Output()
 	return err == nil && len(out) == 0
 }
 
@@ -189,7 +190,7 @@ func exportClean(dir string) bool {
 // of the document on the site. Otherwise it stays, and any file the pull
 // removed is named, since the next push lists it as a deletion.
 func advancePushBaseline(dir, startHead string, clean bool) {
-	head := gitHead(dir)
+	head := gitx.Head(dir)
 	if startHead == "" || head == "" || head == startHead {
 		return
 	}
@@ -204,7 +205,7 @@ func advancePushBaseline(dir, startHead string, clean bool) {
 		}
 		return
 	}
-	out, err := gitCmd(dir, "diff", "--name-only", "-z", "--relative", "--diff-filter=D", startHead, head, "--", ".").Output()
+	out, err := gitx.Command(dir, "diff", "--name-only", "-z", "--relative", "--diff-filter=D", startHead, head, "--", ".").Output()
 	if err != nil {
 		return
 	}
