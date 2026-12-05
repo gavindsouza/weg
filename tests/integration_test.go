@@ -98,7 +98,7 @@ func TestWorkspaceExpandCollapseWorkflow(t *testing.T) {
 	}
 
 	// Step 2: Add a tracked file
-	workspacePath := filepath.Join(workspace.WorkspaceDir, "server_scripts", "test_script.py")
+	workspacePath := filepath.Join(export.WorkspaceDir, "server_scripts", "test_script.py")
 	wsState.Files[workspacePath] = workspace.FileState{
 		Source:         "entities/Server Script/test_script.json",
 		Field:          "script",

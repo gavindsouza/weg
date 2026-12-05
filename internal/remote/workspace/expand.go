@@ -1,8 +1,10 @@
 /*
 Copyright © 2025 Gavin <me@gavv.in>
 
-Expand code from JSON files into workspace.
+Writing workspace files: the generated header and the entity type a source
+JSON path belongs to.
 */
+
 package workspace
 
 import (

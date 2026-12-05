@@ -345,9 +345,13 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 		}
 	}
 
-	// Initialize workspace
+	// Initialize workspace. It runs after the last commit, so .gitignore and
+	// .pre-commit-config.yaml stay untracked until the first pull.
 	e.step("Initializing workspace...")
-	e.initWorkspace(dirName)
+	if err := workspace.Init(dirName); err != nil {
+		e.warn("Workspace setup incomplete: %v", err)
+	}
+	e.step("Workspace initialized")
 
 	// Everything in HEAD came from the site, so record it as the push baseline.
 	// Without this, the first `weg remote push` diffs against the root commit
@@ -952,65 +956,6 @@ func entityPathSet(entities []remote.Entity) map[string]bool {
 		set[e.FilePath] = true
 	}
 	return set
-}
-
-// initWorkspace sets up the workspace directory with gitignore and pre-commit hooks
-func (e *engine) initWorkspace(baseDir string) {
-	// Create workspace directory
-	workspaceDir := filepath.Join(baseDir, workspace.WorkspaceDir)
-	os.MkdirAll(workspaceDir, 0755)
-
-	// Add to gitignore
-	gitignorePath := filepath.Join(baseDir, ".gitignore")
-	content := ""
-	if data, err := os.ReadFile(gitignorePath); err == nil {
-		content = string(data)
-	}
-
-	// Add workspace to gitignore if not present
-	if !strings.Contains(content, workspace.WorkspaceDir) {
-		f, err := os.OpenFile(gitignorePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
-		if err == nil {
-			defer f.Close()
-			if content != "" && content[len(content)-1] != '\n' {
-				f.WriteString("\n")
-			}
-			f.WriteString("\n# Expanded workspace for code editing\n")
-			f.WriteString(workspace.WorkspaceDir + "/\n")
-		}
-	}
-
-	// Create pre-commit config if it doesn't exist
-	precommitPath := filepath.Join(baseDir, ".pre-commit-config.yaml")
-	if _, err := os.Stat(precommitPath); os.IsNotExist(err) {
-		precommitConfig := `# Pre-commit hooks for weg workspace
-# Install with: pre-commit install
-
-repos:
-  # Collapse workspace before commit
-  - repo: local
-    hooks:
-      - id: weg-workspace-collapse
-        name: Collapse weg workspace
-        entry: weg workspace collapse
-        language: system
-        pass_filenames: false
-        files: ^weg_workspace/
-
-  # Python linting with ruff
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.4.4
-    hooks:
-      - id: ruff
-        files: ^weg_workspace/.*\.py$
-        args: [--fix]
-      - id: ruff-format
-        files: ^weg_workspace/.*\.py$
-`
-		os.WriteFile(precommitPath, []byte(precommitConfig), 0644)
-	}
-
-	e.step("Workspace initialized")
 }
 
 // savePushBaseline records the HEAD of the export at dir as its push

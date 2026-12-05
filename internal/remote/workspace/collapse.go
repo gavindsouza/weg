@@ -1,8 +1,9 @@
 /*
 Copyright © 2025 Gavin <me@gavv.in>
 
-Collapse workspace files back into JSON.
+Reading workspace files back: the generated header is not part of the code.
 */
+
 package workspace
 
 import (

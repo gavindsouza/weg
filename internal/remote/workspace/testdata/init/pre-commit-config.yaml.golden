@@ -1,0 +1,23 @@
+# Pre-commit hooks for weg workspace
+# Install with: pre-commit install
+
+repos:
+  # Collapse workspace before commit
+  - repo: local
+    hooks:
+      - id: weg-workspace-collapse
+        name: Collapse weg workspace
+        entry: weg workspace collapse
+        language: system
+        pass_filenames: false
+        files: ^weg_workspace/
+
+  # Python linting with ruff
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.4.4
+    hooks:
+      - id: ruff
+        files: ^weg_workspace/.*\.py$
+        args: [--fix]
+      - id: ruff-format
+        files: ^weg_workspace/.*\.py$

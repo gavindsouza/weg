@@ -1,26 +1,29 @@
 /*
 Copyright © 2025 Gavin <me@gavv.in>
 
-Workspace management for expanded code editing.
+Workspace state: which expanded files exist and the sync point each one
+was last agreed at.
 */
+
+// Package workspace keeps an export's expanded workspace, the editable copies
+// of code fields under weg_workspace/, in step with the entity JSONs that
+// clone and pull write. It sets the workspace up after a clone and refreshes
+// it after a pull rewrites the JSONs.
 package workspace
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
-)
 
-const (
-	// WorkspaceDir is the directory name for expanded code
-	WorkspaceDir = "weg_workspace"
-
-	// StateFile is the workspace state tracking file
-	StateFile = ".weg/workspace_state.json"
+	"github.com/gavindsouza/weg/internal/fsutil"
+	"github.com/gavindsouza/weg/internal/remote/export"
 )
 
 // CodeField represents a field in a JSON entity that contains code
@@ -50,7 +53,7 @@ type FileState struct {
 	ExpandedAt     time.Time `json:"expanded_at"`         // When the file was expanded
 	SourceMtime    time.Time `json:"source_mtime"`        // Source file mtime at expansion
 	WorkspaceMtime time.Time `json:"workspace_mtime"`     // Workspace file mtime at expansion
-	BaseHash       string    `json:"base_hash,omitempty"` // Hash of the code content at the last expand/collapse sync point
+	BaseHash       string    `json:"base_hash,omitempty"` // Hash of the code at the last expand/collapse sync point
 }
 
 // HashContent returns the hex-encoded SHA-256 of a code snippet. It is the
@@ -67,11 +70,11 @@ type WorkspaceState struct {
 
 // LoadState loads the workspace state from disk
 func LoadState(baseDir string) (*WorkspaceState, error) {
-	statePath := filepath.Join(baseDir, StateFile)
+	statePath := filepath.Join(baseDir, export.WorkspaceStateFile)
 
-	data, err := os.ReadFile(statePath)
+	data, err := os.ReadFile(filepath.Clean(statePath))
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, fs.ErrNotExist) {
 			return &WorkspaceState{Files: make(map[string]FileState)}, nil
 		}
 		return nil, fmt.Errorf("failed to read state file: %w", err)
@@ -91,19 +94,15 @@ func LoadState(baseDir string) (*WorkspaceState, error) {
 
 // Save saves the workspace state to disk
 func (s *WorkspaceState) Save(baseDir string) error {
-	statePath := filepath.Join(baseDir, StateFile)
-
-	// Ensure .weg directory exists
-	if err := os.MkdirAll(filepath.Dir(statePath), 0755); err != nil {
-		return fmt.Errorf("failed to create .weg directory: %w", err)
-	}
+	statePath := filepath.Join(baseDir, export.WorkspaceStateFile)
 
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal state: %w", err)
 	}
 
-	if err := os.WriteFile(statePath, data, 0644); err != nil {
+	// AtomicWrite creates the .weg directory when it is missing.
+	if err := fsutil.AtomicWrite(statePath, data, 0o644); err != nil {
 		return fmt.Errorf("failed to write state file: %w", err)
 	}
 
@@ -135,68 +134,78 @@ func GetFileStatus(baseDir, workspacePath string, state FileState) (FileStatus, 
 	sourcePath := filepath.Join(baseDir, state.Source)
 	fullWorkspacePath := filepath.Join(baseDir, workspacePath)
 
-	// Check if source exists
-	sourceInfo, sourceErr := os.Stat(sourcePath)
-	if os.IsNotExist(sourceErr) {
+	sourceInfo, err := os.Stat(sourcePath)
+	if errors.Is(err, fs.ErrNotExist) {
 		return StatusStale, nil
 	}
-	if sourceErr != nil {
-		return StatusSynced, sourceErr
+	if err != nil {
+		return StatusSynced, fmt.Errorf("stat source %s: %w", state.Source, err)
 	}
 
-	// Check if workspace file exists
-	workspaceInfo, workspaceErr := os.Stat(fullWorkspacePath)
-	if os.IsNotExist(workspaceErr) {
+	workspaceInfo, err := os.Stat(fullWorkspacePath)
+	if errors.Is(err, fs.ErrNotExist) {
 		return StatusNew, nil
 	}
-	if workspaceErr != nil {
-		return StatusSynced, workspaceErr
+	if err != nil {
+		return StatusSynced, fmt.Errorf("stat workspace file %s: %w", workspacePath, err)
 	}
 
-	// Content comparison
 	sourceCode, srcOK := readSourceField(sourcePath, state.Field)
 	workspaceCode, wsOK := readWorkspaceCode(fullWorkspacePath)
 	contentKnown := srcOK && wsOK
 
 	if contentKnown {
-		if sourceCode == workspaceCode {
-			// Byte-identical content is never a conflict, no matter how
-			// stale the recorded hashes/mtimes are.
-			return StatusSynced, nil
-		}
-		if state.BaseHash != "" {
-			workspaceClean := HashContent(workspaceCode) == state.BaseHash
-			sourceClean := HashContent(sourceCode) == state.BaseHash
-			switch {
-			case workspaceClean && !sourceClean:
-				return StatusSourceModified, nil
-			case sourceClean && !workspaceClean:
-				return StatusModified, nil
-			default:
-				// Both sides diverged from the recorded base.
-				return StatusConflict, nil
-			}
+		if status, decided := contentStatus(sourceCode, workspaceCode, state.BaseHash); decided {
+			return status, nil
 		}
 	}
+	return mtimeStatus(sourceInfo, workspaceInfo, state, contentKnown), nil
+}
 
-	// Legacy fallback: no recorded base hash (or unreadable content), so
-	// fall back to mtime heuristics.
+// contentStatus compares the code on both sides. Byte-identical content is
+// never a conflict, no matter how stale the recorded hashes or mtimes are.
+// When the contents differ, the recorded base hash tells which side moved;
+// without one, decided is false and the mtimes must decide.
+func contentStatus(sourceCode, workspaceCode, baseHash string) (status FileStatus, decided bool) {
+	if sourceCode == workspaceCode {
+		return StatusSynced, true
+	}
+	if baseHash == "" {
+		return StatusSynced, false
+	}
+	workspaceClean := HashContent(workspaceCode) == baseHash
+	sourceClean := HashContent(sourceCode) == baseHash
+	switch {
+	case workspaceClean && !sourceClean:
+		return StatusSourceModified, true
+	case sourceClean && !workspaceClean:
+		return StatusModified, true
+	default:
+		// Both sides diverged from the recorded base.
+		return StatusConflict, true
+	}
+}
+
+// mtimeStatus is the legacy fallback for state entries without a recorded
+// base hash, or content that could not be read: it compares the mtimes with
+// the ones recorded at the last sync point.
+func mtimeStatus(sourceInfo, workspaceInfo fs.FileInfo, state FileState, contentKnown bool) FileStatus {
 	sourceModified := sourceInfo.ModTime().After(state.SourceMtime.Add(time.Second))
 	workspaceModified := workspaceInfo.ModTime().After(state.WorkspaceMtime.Add(time.Second))
 
 	switch {
 	case sourceModified && workspaceModified:
-		return StatusConflict, nil
+		return StatusConflict
 	case workspaceModified:
-		return StatusModified, nil
+		return StatusModified
 	case sourceModified:
-		return StatusSourceModified, nil
+		return StatusSourceModified
 	case contentKnown:
 		// Contents differ but neither mtime moved: ambiguous, require an
 		// explicit choice rather than silently overwriting either side.
-		return StatusConflict, nil
+		return StatusConflict
 	default:
-		return StatusSynced, nil
+		return StatusSynced
 	}
 }
 
@@ -204,7 +213,7 @@ func GetFileStatus(baseDir, workspacePath string, state FileState) (FileStatus, 
 // A missing field reads as empty content; unreadable or invalid JSON returns
 // ok=false.
 func readSourceField(sourcePath, field string) (code string, ok bool) {
-	data, err := os.ReadFile(sourcePath)
+	data, err := os.ReadFile(filepath.Clean(sourcePath))
 	if err != nil {
 		return "", false
 	}
@@ -219,7 +228,7 @@ func readSourceField(sourcePath, field string) (code string, ok bool) {
 // readWorkspaceCode reads a workspace file and strips the generated header,
 // returning the bare code content.
 func readWorkspaceCode(fullWorkspacePath string) (code string, ok bool) {
-	data, err := os.ReadFile(fullWorkspacePath)
+	data, err := os.ReadFile(filepath.Clean(fullWorkspacePath))
 	if err != nil {
 		return "", false
 	}

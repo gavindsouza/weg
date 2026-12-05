@@ -3,6 +3,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 Refresh workspace files from their source JSONs.
 */
+
 package workspace
 
 import (
@@ -10,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/gavindsouza/weg/internal/fsutil"
 )
 
 // RefreshResult contains the results of a workspace refresh
@@ -62,9 +65,10 @@ func RefreshFromSource(baseDir string) (*RefreshResult, error) {
 			result.Refreshed = append(result.Refreshed, workspacePath)
 		case StatusConflict:
 			result.Conflicts = append(result.Conflicts, workspacePath)
+		case StatusModified, StatusStale, StatusNew:
+			// StatusModified: local edits pending, JSON side unchanged — leave
+			// them for the next collapse. StatusStale/StatusNew: leave alone.
 		}
-		// StatusModified: local edits pending, JSON side unchanged — leave
-		// them for the next collapse. StatusStale/StatusNew: leave alone.
 	}
 
 	if stateDirty {
@@ -87,11 +91,9 @@ func refreshWorkspaceFile(baseDir, workspacePath string, fs *FileState) error {
 
 	header := generateHeader(languageForFile(workspacePath, fs), fs.Source, fs.Field)
 	fullWorkspacePath := filepath.Join(baseDir, workspacePath)
-	if err := os.MkdirAll(filepath.Dir(fullWorkspacePath), 0755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(fullWorkspacePath, []byte(header+code), 0644); err != nil {
-		return err
+	// AtomicWrite creates the file's directory when it is missing.
+	if err := fsutil.AtomicWrite(fullWorkspacePath, []byte(header+code), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", workspacePath, err)
 	}
 
 	fs.ExpandedAt = time.Now()

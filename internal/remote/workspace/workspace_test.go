@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/gavindsouza/weg/internal/remote/export"
 )
 
 func TestGetCodeFieldForEntity(t *testing.T) {
@@ -68,7 +70,7 @@ func TestLoadState_Existing(t *testing.T) {
 
 	// Create .weg directory and state file
 	wegDir := filepath.Join(tmpDir, ".weg")
-	if err := os.MkdirAll(wegDir, 0755); err != nil {
+	if err := os.MkdirAll(wegDir, 0o755); err != nil {
 		t.Fatalf("Failed to create .weg dir: %v", err)
 	}
 
@@ -89,7 +91,7 @@ func TestLoadState_Existing(t *testing.T) {
 	}
 
 	statePath := filepath.Join(wegDir, "workspace_state.json")
-	if err := os.WriteFile(statePath, data, 0644); err != nil {
+	if err = os.WriteFile(statePath, data, 0o644); err != nil {
 		t.Fatalf("Failed to write state file: %v", err)
 	}
 
@@ -111,12 +113,12 @@ func TestLoadState_InvalidJSON(t *testing.T) {
 
 	// Create .weg directory with invalid JSON
 	wegDir := filepath.Join(tmpDir, ".weg")
-	if err := os.MkdirAll(wegDir, 0755); err != nil {
+	if err := os.MkdirAll(wegDir, 0o755); err != nil {
 		t.Fatalf("Failed to create .weg dir: %v", err)
 	}
 
 	statePath := filepath.Join(wegDir, "workspace_state.json")
-	if err := os.WriteFile(statePath, []byte("{invalid json}"), 0644); err != nil {
+	if err := os.WriteFile(statePath, []byte("{invalid json}"), 0o644); err != nil {
 		t.Fatalf("Failed to write state file: %v", err)
 	}
 
@@ -169,13 +171,13 @@ func TestGetFileStatus_SourceDeleted(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Create workspace file but no source
-	workspaceDir := filepath.Join(tmpDir, WorkspaceDir, "server_scripts")
-	if err := os.MkdirAll(workspaceDir, 0755); err != nil {
+	workspaceDir := filepath.Join(tmpDir, export.WorkspaceDir, "server_scripts")
+	if err := os.MkdirAll(workspaceDir, 0o755); err != nil {
 		t.Fatalf("Failed to create workspace dir: %v", err)
 	}
-	workspacePath := filepath.Join(WorkspaceDir, "server_scripts", "test.py")
+	workspacePath := filepath.Join(export.WorkspaceDir, "server_scripts", "test.py")
 	fullPath := filepath.Join(tmpDir, workspacePath)
-	if err := os.WriteFile(fullPath, []byte("# test"), 0644); err != nil {
+	if err := os.WriteFile(fullPath, []byte("# test"), 0o644); err != nil {
 		t.Fatalf("Failed to create workspace file: %v", err)
 	}
 
@@ -200,22 +202,22 @@ func TestGetFileStatus_Synced(t *testing.T) {
 
 	// Create source file
 	entitiesDir := filepath.Join(tmpDir, "entities")
-	if err := os.MkdirAll(entitiesDir, 0755); err != nil {
+	if err := os.MkdirAll(entitiesDir, 0o755); err != nil {
 		t.Fatalf("Failed to create entities dir: %v", err)
 	}
 	sourcePath := filepath.Join(entitiesDir, "test.json")
-	if err := os.WriteFile(sourcePath, []byte(`{"script": "# test"}`), 0644); err != nil {
+	if err := os.WriteFile(sourcePath, []byte(`{"script": "# test"}`), 0o644); err != nil {
 		t.Fatalf("Failed to create source file: %v", err)
 	}
 
 	// Create workspace file
-	workspaceDir := filepath.Join(tmpDir, WorkspaceDir, "server_scripts")
-	if err := os.MkdirAll(workspaceDir, 0755); err != nil {
+	workspaceDir := filepath.Join(tmpDir, export.WorkspaceDir, "server_scripts")
+	if err := os.MkdirAll(workspaceDir, 0o755); err != nil {
 		t.Fatalf("Failed to create workspace dir: %v", err)
 	}
-	workspacePath := filepath.Join(WorkspaceDir, "server_scripts", "test.py")
+	workspacePath := filepath.Join(export.WorkspaceDir, "server_scripts", "test.py")
 	fullPath := filepath.Join(tmpDir, workspacePath)
-	if err := os.WriteFile(fullPath, []byte("# test"), 0644); err != nil {
+	if err := os.WriteFile(fullPath, []byte("# test"), 0o644); err != nil {
 		t.Fatalf("Failed to create workspace file: %v", err)
 	}
 
@@ -245,22 +247,22 @@ func TestGetFileStatus_Modified(t *testing.T) {
 
 	// Create source file
 	entitiesDir := filepath.Join(tmpDir, "entities")
-	if err := os.MkdirAll(entitiesDir, 0755); err != nil {
+	if err := os.MkdirAll(entitiesDir, 0o755); err != nil {
 		t.Fatalf("Failed to create entities dir: %v", err)
 	}
 	sourcePath := filepath.Join(entitiesDir, "test.json")
-	if err := os.WriteFile(sourcePath, []byte(`{"script": "# test"}`), 0644); err != nil {
+	if err := os.WriteFile(sourcePath, []byte(`{"script": "# test"}`), 0o644); err != nil {
 		t.Fatalf("Failed to create source file: %v", err)
 	}
 
 	// Create workspace file
-	workspaceDir := filepath.Join(tmpDir, WorkspaceDir, "server_scripts")
-	if err := os.MkdirAll(workspaceDir, 0755); err != nil {
+	workspaceDir := filepath.Join(tmpDir, export.WorkspaceDir, "server_scripts")
+	if err := os.MkdirAll(workspaceDir, 0o755); err != nil {
 		t.Fatalf("Failed to create workspace dir: %v", err)
 	}
-	workspacePath := filepath.Join(WorkspaceDir, "server_scripts", "test.py")
+	workspacePath := filepath.Join(export.WorkspaceDir, "server_scripts", "test.py")
 	fullPath := filepath.Join(tmpDir, workspacePath)
-	if err := os.WriteFile(fullPath, []byte("# test modified"), 0644); err != nil {
+	if err := os.WriteFile(fullPath, []byte("# test modified"), 0o644); err != nil {
 		t.Fatalf("Failed to create workspace file: %v", err)
 	}
 
@@ -287,13 +289,13 @@ func TestGetFileStatus_Modified(t *testing.T) {
 
 func TestCodeFieldConstants(t *testing.T) {
 	// Verify WorkspaceDir constant
-	if WorkspaceDir != "weg_workspace" {
-		t.Errorf("WorkspaceDir = %q, want %q", WorkspaceDir, "weg_workspace")
+	if export.WorkspaceDir != "weg_workspace" {
+		t.Errorf("WorkspaceDir = %q, want %q", export.WorkspaceDir, "weg_workspace")
 	}
 
 	// Verify StateFile constant
-	if StateFile != ".weg/workspace_state.json" {
-		t.Errorf("StateFile = %q, want %q", StateFile, ".weg/workspace_state.json")
+	if export.WorkspaceStateFile != ".weg/workspace_state.json" {
+		t.Errorf("WorkspaceStateFile = %q, want %q", export.WorkspaceStateFile, ".weg/workspace_state.json")
 	}
 
 	// Verify CodeFields is not empty

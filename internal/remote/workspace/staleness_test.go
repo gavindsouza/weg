@@ -19,6 +19,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/gavindsouza/weg/internal/remote/export"
 )
 
 // scriptFixture is a server_script entity with its expanded workspace file.
@@ -37,16 +39,16 @@ func newScriptFixture(t *testing.T, baseDir, name, jsonCode, wsCode, baseHash st
 	t.Helper()
 
 	jsonRel := filepath.Join("custom", "server_script", name+".json")
-	wsRel := filepath.Join(WorkspaceDir, "server_scripts", name+".py")
+	wsRel := filepath.Join(export.WorkspaceDir, "server_scripts", name+".py")
 
 	writeScriptJSON(t, baseDir, jsonRel, name, jsonCode)
 
 	fullWs := filepath.Join(baseDir, wsRel)
-	if err := os.MkdirAll(filepath.Dir(fullWs), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(fullWs), 0o755); err != nil {
 		t.Fatalf("mkdir workspace: %v", err)
 	}
 	header := generateHeader("python", jsonRel, "script")
-	if err := os.WriteFile(fullWs, []byte(header+wsCode), 0644); err != nil {
+	if err := os.WriteFile(fullWs, []byte(header+wsCode), 0o644); err != nil {
 		t.Fatalf("write workspace file: %v", err)
 	}
 
@@ -69,14 +71,14 @@ func newScriptFixture(t *testing.T, baseDir, name, jsonCode, wsCode, baseHash st
 func writeScriptJSON(t *testing.T, baseDir, jsonRel, name, code string) {
 	t.Helper()
 	fullJSON := filepath.Join(baseDir, jsonRel)
-	if err := os.MkdirAll(filepath.Dir(fullJSON), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(fullJSON), 0o755); err != nil {
 		t.Fatalf("mkdir source: %v", err)
 	}
 	data, err := json.MarshalIndent(map[string]any{"name": name, "script": code}, "", "  ")
 	if err != nil {
 		t.Fatalf("marshal source: %v", err)
 	}
-	if err := os.WriteFile(fullJSON, data, 0644); err != nil {
+	if err := os.WriteFile(fullJSON, data, 0o644); err != nil {
 		t.Fatalf("write source: %v", err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/workspace"
 )
 
@@ -16,10 +17,9 @@ import (
 // are re-expanded from the updated JSONs; files with local edits are left
 // untouched (real conflicts are reported). A missing workspace is a no-op.
 //
-// It lives with pull rather than in a remote/workspace package because it is
-// only the caller's side of the refresh: it reports the result of
-// internal/workspace, which is the code that becomes remote/workspace when
-// phase 4 replaces it.
+// It lives with pull rather than in remote/workspace because it is only the
+// caller's side of the refresh: it reports what workspace.RefreshFromSource
+// did through the pull's events.
 //
 // events receives what the refresh reports; nil discards it.
 func RefreshWorkspaceAfterPull(dirName string, events Sink) {
@@ -28,7 +28,7 @@ func RefreshWorkspaceAfterPull(dirName string, events Sink) {
 
 // refreshWorkspace is RefreshWorkspaceAfterPull reporting through e.
 func (e *engine) refreshWorkspace(dirName string) {
-	if _, err := os.Stat(filepath.Join(dirName, workspace.WorkspaceDir)); err != nil {
+	if _, err := os.Stat(filepath.Join(dirName, export.WorkspaceDir)); err != nil {
 		return // no workspace in this clone
 	}
 
