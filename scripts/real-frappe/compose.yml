@@ -1,0 +1,63 @@
+# A disposable Frappe site for scripts/real-frappe.sh, in the layout of
+# frappe_docker's pwd.yml. Nothing is reachable from the host: the script
+# talks to the site from inside the backend container.
+#
+# The site is named localhost because Frappe picks the site from the Host
+# header and weg keeps plain http only for hosts that contain localhost.
+#
+# FRAPPE_IMAGE and MARIADB_IMAGE are set by the script for the Frappe major
+# under test.
+services:
+  db:
+    image: ${MARIADB_IMAGE:?}
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 5s
+      retries: 30
+    # Frappe v16 needs snapshot isolation off on MariaDB 11.8, where it is on
+    # by default. MariaDB 10.6 has had the option, off by default, since
+    # 10.6.18, so for v15 the flag changes nothing.
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --innodb-snapshot-isolation=OFF
+    environment:
+      MYSQL_ROOT_PASSWORD: admin
+      MARIADB_ROOT_PASSWORD: admin
+    volumes: [db:/var/lib/mysql]
+
+  redis:
+    image: redis:6.2-alpine
+
+  setup:
+    image: ${FRAPPE_IMAGE:?}
+    depends_on:
+      db: {condition: service_healthy}
+    entrypoint: [bash, -c]
+    command:
+      - >
+        set -e;
+        ls -1 apps > sites/apps.txt;
+        bench set-config -g db_host db;
+        bench set-config -gp db_port 3306;
+        bench set-config -g redis_cache redis://redis:6379;
+        bench set-config -g redis_queue redis://redis:6379;
+        bench set-config -g redis_socketio redis://redis:6379;
+        bench set-config -gp server_script_enabled 1;
+        wait-for-it -t 120 redis:6379;
+        bench new-site --mariadb-user-host-login-scope='%' --admin-password=admin
+        --db-root-username=root --db-root-password=admin --set-default localhost;
+        bench --site localhost execute frappe.db.set_single_value
+        --args "['System Settings','time_zone','Asia/Kolkata']"
+    volumes: [sites:/home/frappe/frappe-bench/sites]
+
+  backend:
+    image: ${FRAPPE_IMAGE:?}
+    depends_on:
+      setup: {condition: service_completed_successfully}
+    volumes: [sites:/home/frappe/frappe-bench/sites]
+
+volumes:
+  db:
+  sites:

@@ -1,0 +1,254 @@
+#!/usr/bin/env bash
+# Runs weg remote clone and remote pull against a real Frappe site in a
+# disposable docker compose project, and checks the exported files and the
+# git history they produce.
+#
+# Usage: scripts/real-frappe.sh <15|16> [weg-binary]
+#
+# Without a binary it builds one with CGO off, so run it in the dev shell:
+#   nix develop -c scripts/real-frappe.sh 16
+# The binary runs inside the Frappe container, so it must be static.
+#
+# The project is named wegv2-rf<version>-<random> and has no published
+# ports. On exit it is removed with its volumes, and so is every image it
+# had to pull; images that were present before are left alone.
+set -euo pipefail
+
+usage() {
+	sed -n '6,10s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
+	exit 2
+}
+
+[[ $# -ge 1 && $# -le 2 ]] || usage
+version="$1"
+case "$version" in
+15)
+	frappe_image=frappe/erpnext:v15.128.0
+	mariadb_image=mariadb:10.6
+	;;
+16)
+	frappe_image=frappe/erpnext:v16.62.0
+	mariadb_image=mariadb:11.8
+	;;
+*) usage ;;
+esac
+redis_image=redis:6.2-alpine
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+binary=""
+if [[ $# -eq 2 ]]; then
+	binary="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+	[[ -x "$binary" ]] || { echo "real-frappe: $2 is not an executable file" >&2; exit 2; }
+fi
+cd "$root"
+
+compose=scripts/real-frappe/compose.yml
+project="wegv2-rf${version}-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+export FRAPPE_IMAGE="$frappe_image" MARIADB_IMAGE="$mariadb_image"
+
+dc() {
+	docker compose -p "$project" -f "$compose" "$@"
+}
+
+if docker compose ls -a -q | grep -qx "$project" ||
+	[[ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$project")" ]] ||
+	[[ -n "$(docker volume ls -q --filter "label=com.docker.compose.project=$project")" ]]; then
+	echo "real-frappe: docker compose project $project already exists; refusing to touch it" >&2
+	exit 1
+fi
+
+missing=()
+for image in "$frappe_image" "$mariadb_image" "$redis_image"; do
+	docker image inspect "$image" >/dev/null 2>&1 || missing+=("$image")
+done
+
+tmp="$(mktemp -d)"
+cleaned=""
+cleanup() {
+	local rc=$?
+	[[ -z "$cleaned" ]] || return 0
+	cleaned=1
+	trap - EXIT INT TERM
+	if [[ $rc -ne 0 ]]; then
+		echo "real-frappe: failed (exit $rc); last service logs:" >&2
+		dc logs --no-color --tail 40 setup backend >&2 || true
+	fi
+	dc down -v --remove-orphans >&2 || true
+	# Remove by tag only: an image that shares its ID with another tag is
+	# then just untagged.
+	local image
+	for image in "${missing[@]}"; do
+		docker image rm "$image" >&2 || true
+	done
+	rm -rf "$tmp"
+	exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if [[ -z "$binary" ]]; then
+	CGO_ENABLED=0 go build -o "$tmp/weg" .
+	binary="$tmp/weg"
+fi
+
+checks=0
+pass() {
+	checks=$((checks + 1))
+	printf 'ok   %s\n' "$*"
+}
+fail() {
+	printf 'FAIL %s\n' "$*" >&2
+	exit 1
+}
+# expect <label> <want> <got>
+expect() {
+	[[ "$3" == "$2" ]] || fail "$1: want '$2', got '$3'"
+	pass "$1: $2"
+}
+
+echo "real-frappe: starting $project ($frappe_image, $mariadb_image)" >&2
+dc up -d --quiet-pull >&2
+
+# Python is the bench's, so the poll needs nothing the image may lack.
+ping='
+import sys, time, urllib.request
+deadline = time.time() + 180
+last = "no answer"
+while True:
+    try:
+        req = urllib.request.Request("http://localhost:8000/api/method/ping", headers={"Host": "localhost"})
+        if b"pong" in urllib.request.urlopen(req, timeout=5).read():
+            sys.exit(0)
+    except Exception as err:
+        last = err
+    if time.time() > deadline:
+        sys.exit(f"site did not answer ping within 180s: {last}")
+    time.sleep(2)
+'
+dc exec -T backend /home/frappe/frappe-bench/env/bin/python -c "$ping"
+pass "site answers ping"
+
+if ! git_version="$(dc exec -T backend git --version)"; then
+	fail "git is not installed in $frappe_image; weg needs it inside the container"
+fi
+pass "backend has $git_version"
+
+bench_version="$(dc exec -T backend bench version | awk '$1 == "frappe" { print $2 }')"
+[[ -n "$bench_version" ]] || fail "could not read the frappe version from bench version"
+
+dc cp "$binary" backend:/tmp/weg >&2
+dc cp scripts/real-frappe/site.py backend:/tmp/site.py >&2
+dc exec -T backend mkdir -p /tmp/e2e
+
+# in_e2e runs a command in the backend as the image user, in /tmp/e2e, with
+# a fixed git identity and no global git config.
+in_e2e() {
+	dc exec -T -w /tmp/e2e \
+		-e GIT_CONFIG_GLOBAL=/dev/null \
+		-e GIT_AUTHOR_NAME=e2e -e GIT_AUTHOR_EMAIL=e2e@example.invalid \
+		-e GIT_COMMITTER_NAME=e2e -e GIT_COMMITTER_EMAIL=e2e@example.invalid \
+		"$@"
+}
+in_export() {
+	dc exec -T -w /tmp/e2e/export -e GIT_CONFIG_GLOBAL=/dev/null \
+		-e GIT_AUTHOR_NAME=e2e -e GIT_AUTHOR_EMAIL=e2e@example.invalid \
+		-e GIT_COMMITTER_NAME=e2e -e GIT_COMMITTER_EMAIL=e2e@example.invalid \
+		backend "$@"
+}
+# site <token> <command> [args]: runs site.py with that API token.
+site() {
+	local token="$1"
+	shift
+	in_e2e -e "WEG_TOKEN=$token" backend /home/frappe/frappe-bench/env/bin/python /tmp/site.py "$@"
+}
+
+keys="$(in_e2e backend /home/frappe/frappe-bench/env/bin/python /tmp/site.py setup)"
+admin="$(jq -r .admin <<<"$keys")"
+dev="$(jq -r .dev <<<"$keys")"
+pass "API keys for Administrator and dev@example.com"
+
+# A Server Script is filed under its own module; a Client Script under the
+# module of the DocType it targets, and ToDo is in Desk.
+greet=custom/server_script/weg_greet.json
+hello=desk/client_script/weg_hello.json
+dev_email=dev@example.com
+
+set_greet() {
+	site "$dev" update "Server Script" "Weg Greet" "{\"script\": \"frappe.response['message'] = $1\"}" >/dev/null
+}
+# commits <range> <path>: author emails of the commits in range touching path.
+commits() {
+	in_export git log --format=%ae "$1" -- "$2"
+}
+count() {
+	if [[ -z "$1" ]]; then echo 0; else wc -l <<<"$1" | tr -d ' '; fi
+}
+clean_tree() {
+	expect "$1: clean working tree" "" "$(in_export git status --porcelain)"
+}
+status() {
+	expect "$1: working tree" "$2" "$(in_export git status --porcelain | tr '\n' ' ' | sed 's/ $//')"
+}
+greet_holds() {
+	if in_export grep -qF "frappe.response['message'] = $2" "$greet"; then
+		pass "$1: $greet holds = $2"
+	else
+		fail "$1: $greet does not hold = $2: $(in_export cat "$greet" || true)"
+	fi
+}
+
+# Clone: a Server Script inserted and edited once before the clone. v15 and
+# v16 write no Version on insert, so the history holds the edit only.
+site "$dev" insert "Server Script" '{"name": "Weg Greet", "script_type": "API", "api_method": "weg_greet", "module": "Custom", "script": "frappe.response['"'"'message'"'"'] = 1"}' >/dev/null
+set_greet 2
+expect "site holds one Version for Weg Greet" 1 "$(site "$dev" versions "Server Script" "Weg Greet")"
+
+in_e2e backend /tmp/weg remote clone http://localhost:8000 export \
+	--api-key "${admin%%:*}" --api-secret "${admin#*:}" --non-interactive ||
+	fail "clone: weg remote clone exited $?"
+pass "clone: exit 0"
+greet_holds clone 2
+in_export test -f .weg/site.toml || fail "clone: .weg/site.toml is missing"
+pass "clone: .weg/site.toml exists"
+# The clone writes the workspace's .gitignore and .pre-commit-config.yaml
+# after its last commit, so they stay untracked until the first pull's
+# reconcile commit stages them. Pinned here so a change to it is noticed.
+status clone "?? .gitignore ?? .pre-commit-config.yaml"
+# The clone starts the document from the replayed state, not from its
+# creation: one commit for the edit, by its author.
+clone_commits="$(commits HEAD "$greet")"
+expect "clone: commits touching $greet" 1 "$(count "$clone_commits")"
+expect "clone: author of the $greet commit" "$dev_email" "$clone_commits"
+head="$(in_export git rev-parse HEAD)"
+
+# First pull: one edit.
+sleep 1
+set_greet 3
+in_export /tmp/weg remote pull || fail "pull 1: weg remote pull exited $?"
+pass "pull 1: exit 0"
+greet_holds "pull 1" 3
+pulled="$(commits "$head..HEAD" "$greet")"
+expect "pull 1: new commits touching $greet" 1 "$(count "$pulled")"
+expect "pull 1: author of the $greet commit" "$dev_email" "$pulled"
+clean_tree "pull 1"
+head="$(in_export git rev-parse HEAD)"
+
+# Second pull: two edits and a new Client Script.
+sleep 1
+set_greet 4
+set_greet 5
+site "$dev" insert "Client Script" '{"name": "Weg Hello", "dt": "ToDo", "view": "Form", "enabled": 1, "module": "Custom", "script": "// hello"}' >/dev/null
+in_export /tmp/weg remote pull || fail "pull 2: weg remote pull exited $?"
+pass "pull 2: exit 0"
+greet_holds "pull 2" 5
+pulled="$(commits "$head..HEAD" "$greet")"
+expect "pull 2: new commits touching $greet" 2 "$(count "$pulled")"
+expect "pull 2: authors of the $greet commits" "$dev_email $dev_email" "$(tr '\n' ' ' <<<"$pulled" | sed 's/ $//')"
+added="$(in_export git log --diff-filter=A --format=%ae HEAD -- "$hello")"
+expect "pull 2: commits adding $hello" 1 "$(count "$added")"
+in_export grep -qF '// hello' "$hello" || fail "pull 2: $hello does not hold the script"
+pass "pull 2: $hello holds the script"
+clean_tree "pull 2"
+
+echo "real-frappe v$version (frappe $bench_version): PASS ($checks checks)"
