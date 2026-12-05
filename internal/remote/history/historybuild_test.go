@@ -2,10 +2,10 @@ package history
 
 import (
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
+	"github.com/gavindsouza/weg/internal/fsutil"
 	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
@@ -29,7 +29,7 @@ func writeVersionJSONL(t *testing.T, tmpDir, doctype string, recs ...site.Versio
 		b.Write(line)
 		b.WriteByte('\n')
 	}
-	if err := os.WriteFile(versionJSONLPath(tmpDir, doctype), []byte(b.String()), 0o644); err != nil {
+	if err := fsutil.AtomicWrite(versionJSONLPath(tmpDir, doctype), []byte(b.String()), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
 }

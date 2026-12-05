@@ -1,11 +1,21 @@
 package history
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/gavindsouza/weg/internal/fsutil"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // buildVersionFilters gates the incremental pull: a zero window fetches the
@@ -142,7 +152,7 @@ func TestPrepareVersionCache(t *testing.T) {
 				t.Fatal(err)
 			}
 			staged := filepath.Join(dir, "server_script.jsonl")
-			os.WriteFile(staged, []byte("{}\n"), 0o644)
+			writeFixture(t, staged, "{}\n")
 
 			if err := prepareVersionCache(dir, tt.next); err != nil {
 				t.Fatal(err)
@@ -156,8 +166,10 @@ func TestPrepareVersionCache(t *testing.T) {
 
 	// A cache without a marker (older weg) is never resumed.
 	dir := filepath.Join(t.TempDir(), "versions")
-	os.MkdirAll(dir, 0o755)
-	os.WriteFile(filepath.Join(dir, "x.jsonl"), []byte("{}\n"), 0o644)
+	if err := fsutil.MkdirAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, filepath.Join(dir, "x.jsonl"), "{}\n")
 	if err := prepareVersionCache(dir, w); err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +182,7 @@ func TestTruncateJSONL(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "v.jsonl")
 	// 3 complete lines + a partial trailing line (crash mid-write).
-	os.WriteFile(path, []byte("a\nb\nc\npar"), 0o644)
+	writeFixture(t, path, "a\nb\nc\npar")
 
 	// Cursor acknowledged only 2 records → realign to 2 lines.
 	if err := truncateJSONL(path, 2); err != nil {
@@ -192,7 +204,7 @@ func TestTruncateJSONL_NoopCases(t *testing.T) {
 
 	// Cursor >= lines present: keep everything.
 	path := filepath.Join(dir, "v.jsonl")
-	os.WriteFile(path, []byte("a\nb\n"), 0o644)
+	writeFixture(t, path, "a\nb\n")
 	if err := truncateJSONL(path, 5); err != nil {
 		t.Fatal(err)
 	}
@@ -230,9 +242,7 @@ func TestReadCursor_TornWriteResumesFromZero(t *testing.T) {
 	for name, contents := range cases {
 		t.Run(name, func(t *testing.T) {
 			cursorPath := filepath.Join(dir, name+".cursor")
-			if err := os.WriteFile(cursorPath, []byte(contents), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			writeFixture(t, cursorPath, contents)
 			if got := readCursor(cursorPath); got != 0 {
 				t.Fatalf("readCursor(%q) = %d, want 0", contents, got)
 			}
@@ -243,9 +253,7 @@ func TestReadCursor_TornWriteResumesFromZero(t *testing.T) {
 	// staged: truncateJSONL(path, 0) empties the JSONL so the refetch
 	// starts from a clean slate (cursor never lags behind data on disk).
 	jsonlPath := filepath.Join(dir, "v.jsonl")
-	if err := os.WriteFile(jsonlPath, []byte("{\"name\":\"a\"}\n{\"name\":\"b\"}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, jsonlPath, "{\"name\":\"a\"}\n{\"name\":\"b\"}\n")
 	if err := truncateJSONL(jsonlPath, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -284,5 +292,135 @@ func TestSlugifyDoctype(t *testing.T) {
 		if got := slugifyDoctype(in); got != want {
 			t.Fatalf("slugify(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// writeFixture stages a file the way a fetch left it.
+func writeFixture(t *testing.T, path, content string) {
+	t.Helper()
+	if err := fsutil.AtomicWrite(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeJSON answers a fake site request with v as JSON. It runs on the
+// server's goroutine, so a failure is reported with t.Error.
+func writeJSON(t *testing.T, w http.ResponseWriter, v any) {
+	t.Helper()
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		t.Error(err)
+	}
+}
+
+// versionSite serves total Server Script Version rows in creation order and
+// none for any other doctype, and records each page's start.
+func versionSite(t *testing.T, total int, starts *[]int) *Fetcher {
+	t.Helper()
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		start, _ := strconv.Atoi(q.Get("limit_start"))
+		size, _ := strconv.Atoi(q.Get("limit_page_length"))
+		var rows []site.VersionRecord
+		if strings.Contains(q.Get("filters"), `"Server Script"`) {
+			mu.Lock()
+			*starts = append(*starts, start)
+			mu.Unlock()
+			for i := start; i < total && i < start+size; i++ {
+				rows = append(rows, site.VersionRecord{
+					Name: fmt.Sprintf("v%03d", i), RefDoctype: "Server Script", Docname: "S",
+					Creation: fmt.Sprintf("2026-10-20 10:%02d:%02d.000000", i/60, i%60),
+				})
+			}
+		}
+		writeJSON(t, w, map[string]any{"data": rows})
+	}))
+	t.Cleanup(srv.Close)
+	return NewFetcher(site.NewClient(srv.URL, "k", "s"), site.NewSiteConfig(srv.URL, "test"))
+}
+
+// stagedNames reads the record names of a staged stream, in order.
+func stagedNames(t *testing.T, path string) []string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		var rec site.VersionRecord
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("staged line %q: %v", line, err)
+		}
+		names = append(names, rec.Name)
+	}
+	return names
+}
+
+// A fetch stages every page, one JSON object per line, moves the cursor
+// after each page and reports the running count; a doctype with no records
+// still gets an empty stream for the replay to read.
+func TestFetchDoctypeVersionsStagesPages(t *testing.T) {
+	var starts []int
+	f := versionSite(t, 230, &starts)
+	dir := t.TempDir()
+	var counts []int
+	progress := func(_ string, n int) { counts = append(counts, n) }
+
+	if err := f.fetchDoctypeVersions(t.Context(), dir, "Server Script", HistoryWindow{}, progress); err != nil {
+		t.Fatal(err)
+	}
+	names := stagedNames(t, versionJSONLPath(dir, "Server Script"))
+	if len(names) != 230 || names[0] != "v000" || names[229] != "v229" {
+		t.Fatalf("staged %d records (%v ... ), want v000 to v229", len(names), names[:min(3, len(names))])
+	}
+	if got := readCursor(versionCursorPath(dir, "Server Script")); got != 230 {
+		t.Errorf("cursor = %d, want 230", got)
+	}
+	if fmt.Sprint(starts) != "[0 100 200]" || fmt.Sprint(counts) != "[100 200 230]" {
+		t.Errorf("page starts = %v, progress = %v; want [0 100 200], [100 200 230]", starts, counts)
+	}
+
+	if err := f.fetchDoctypeVersions(t.Context(), dir, "Report", HistoryWindow{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(versionJSONLPath(dir, "Report")); err != nil || len(data) != 0 {
+		t.Errorf("empty stream = %q, %v; want an empty file", data, err)
+	}
+}
+
+// A resumed fetch drops the lines its cursor never acknowledged and asks
+// only for the records after the cursor.
+func TestFetchDoctypeVersionsResumesFromCursor(t *testing.T) {
+	var starts []int
+	f := versionSite(t, 230, &starts)
+	dir := t.TempDir()
+	var staged strings.Builder
+	for i := range 100 {
+		fmt.Fprintf(&staged, `{"name":"v%03d"}`+"\n", i)
+	}
+	staged.WriteString(`{"name":"torn`)
+	writeFixture(t, versionJSONLPath(dir, "Server Script"), staged.String())
+	if err := writeCursor(versionCursorPath(dir, "Server Script"), 100); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.fetchDoctypeVersions(t.Context(), dir, "Server Script", HistoryWindow{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(starts) != "[100 200]" {
+		t.Errorf("page starts = %v, want [100 200]", starts)
+	}
+	names := stagedNames(t, versionJSONLPath(dir, "Server Script"))
+	for i, n := range names {
+		if want := fmt.Sprintf("v%03d", i); n != want {
+			t.Fatalf("record %d = %s, want %s", i, n, want)
+		}
+	}
+	if len(names) != 230 {
+		t.Errorf("staged %d records, want 230", len(names))
 	}
 }

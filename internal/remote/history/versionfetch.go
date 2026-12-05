@@ -11,7 +11,7 @@ resumes from the cursor instead of refetching.
 package history
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -109,7 +109,9 @@ func parseFrappeTime(s string, loc *time.Location) (time.Time, bool) {
 // window restricts the fetch to Version records created inside it; the zero
 // window fetches the full history (clone). A cache staged for a different
 // lower bound or time zone is discarded rather than resumed.
-func (f *Fetcher) FetchVersionsToDisk(ctx context.Context, tmpDir string, window HistoryWindow, progress func(doctype string, total int)) error {
+func (f *Fetcher) FetchVersionsToDisk(
+	ctx context.Context, tmpDir string, window HistoryWindow, progress func(doctype string, total int),
+) error {
 	if err := prepareVersionCache(tmpDir, window); err != nil {
 		return err
 	}
@@ -142,12 +144,12 @@ func (f *Fetcher) FetchVersionsToDisk(ctx context.Context, tmpDir string, window
 func prepareVersionCache(tmpDir string, window HistoryWindow) error {
 	markerPath := filepath.Join(tmpDir, windowMarkerFile)
 	want := window.marker()
-	if got, err := os.ReadFile(markerPath); err != nil || string(got) != want {
-		if err := os.RemoveAll(tmpDir); err != nil {
+	if got, err := os.ReadFile(filepath.Clean(markerPath)); err != nil || string(got) != want {
+		if err := fsutil.RemoveAll(tmpDir); err != nil {
 			return fmt.Errorf("reset version cache: %w", err)
 		}
 	}
-	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+	if err := fsutil.MkdirAll(tmpDir); err != nil {
 		return err
 	}
 	return fsutil.AtomicWrite(markerPath, []byte(want), 0o644)
@@ -157,11 +159,16 @@ func prepareVersionCache(tmpDir string, window HistoryWindow) error {
 func versionJSONLPath(tmpDir, doctype string) string {
 	return filepath.Join(tmpDir, slugifyDoctype(doctype)+".jsonl")
 }
+
 func versionCursorPath(tmpDir, doctype string) string {
 	return filepath.Join(tmpDir, slugifyDoctype(doctype)+".cursor")
 }
 
-func (f *Fetcher) fetchDoctypeVersions(ctx context.Context, tmpDir, doctype string, window HistoryWindow, progress func(string, int)) error {
+// fetchDoctypeVersions stages one doctype's Version records, a page at a
+// time, resuming after the records its cursor acknowledges.
+func (f *Fetcher) fetchDoctypeVersions(
+	ctx context.Context, tmpDir, doctype string, window HistoryWindow, progress func(string, int),
+) error {
 	jsonlPath := versionJSONLPath(tmpDir, doctype)
 	cursorPath := versionCursorPath(tmpDir, doctype)
 
@@ -171,36 +178,20 @@ func (f *Fetcher) fetchDoctypeVersions(ctx context.Context, tmpDir, doctype stri
 	if err := truncateJSONL(jsonlPath, offset); err != nil {
 		return fmt.Errorf("%s: resume truncate: %w", doctype, err)
 	}
-
-	file, err := os.OpenFile(jsonlPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return err
+	// The replay reads every doctype's stream, so it exists even when no page
+	// comes back.
+	if err := fsutil.AppendSync(jsonlPath, nil, 0o644); err != nil {
+		return fmt.Errorf("%s: %w", doctype, err)
 	}
-	defer file.Close()
 
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil // another fetcher failed; its error carries the cause
-		}
+	// A cancelled ctx means another fetcher failed; its error carries the cause.
+	for ctx.Err() == nil {
 		page, err := f.getVersionPage(ctx, doctype, offset, window)
 		if err != nil {
 			return fmt.Errorf("%s: %w", doctype, err)
 		}
-
-		w := bufio.NewWriter(file)
-		for _, rec := range page {
-			line, err := json.Marshal(rec)
-			if err != nil {
-				return fmt.Errorf("%s: marshal record: %w", doctype, err)
-			}
-			w.Write(line)
-			w.WriteByte('\n')
-		}
-		if err := w.Flush(); err != nil {
-			return fmt.Errorf("%s: write: %w", doctype, err)
-		}
-		if err := file.Sync(); err != nil {
-			return fmt.Errorf("%s: sync: %w", doctype, err)
+		if err := appendVersionPage(jsonlPath, page); err != nil {
+			return fmt.Errorf("%s: %w", doctype, err)
 		}
 
 		offset += len(page)
@@ -216,6 +207,25 @@ func (f *Fetcher) fetchDoctypeVersions(ctx context.Context, tmpDir, doctype stri
 			return nil
 		}
 	}
+	return nil
+}
+
+// appendVersionPage appends one page of records to the stream at path, one
+// JSON object per line, and syncs it before the caller moves the cursor.
+func appendVersionPage(path string, page []site.VersionRecord) error {
+	var buf bytes.Buffer
+	for _, rec := range page {
+		line, err := json.Marshal(rec)
+		if err != nil {
+			return fmt.Errorf("marshal record: %w", err)
+		}
+		buf.Write(line)
+		buf.WriteByte('\n')
+	}
+	if err := fsutil.AppendSync(path, buf.Bytes(), 0o644); err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
+	return nil
 }
 
 // buildVersionFilters builds the Frappe filter list for a doctype's Version
@@ -236,7 +246,9 @@ func buildVersionFilters(doctype string, window HistoryWindow) []any {
 
 // getVersionPage fetches one page of Version rows for a doctype, ordered oldest
 // first so the on-disk stream is sorted for the k-way merge.
-func (f *Fetcher) getVersionPage(ctx context.Context, doctype string, offset int, window HistoryWindow) ([]site.VersionRecord, error) {
+func (f *Fetcher) getVersionPage(
+	ctx context.Context, doctype string, offset int, window HistoryWindow,
+) ([]site.VersionRecord, error) {
 	body, err := f.Client.GetListPage(ctx, "Version", site.ListQuery{
 		Filters: buildVersionFilters(doctype, window),
 		Fields:  versionFetchFields,
@@ -264,7 +276,7 @@ func slugifyDoctype(doctype string) string {
 
 // readCursor returns the record count recorded for a stream, 0 if absent/invalid.
 func readCursor(path string) int {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return 0
 	}
@@ -284,12 +296,12 @@ func writeCursor(path string, n int) error {
 // truncateJSONL keeps the first n complete lines of path and drops the rest.
 // Missing file with n==0 is a no-op. Used on resume to realign JSONL to cursor.
 func truncateJSONL(path string, n int) error {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
 		}
-		return err
+		return fmt.Errorf("read %s: %w", path, err)
 	}
 
 	offset, count := 0, 0
@@ -305,7 +317,7 @@ func truncateJSONL(path string, n int) error {
 	if offset == len(data) {
 		return nil
 	}
-	return os.WriteFile(path, data[:offset], 0o644)
+	return fsutil.AtomicWrite(path, data[:offset], 0o644)
 }
 
 func indexByteFrom(b []byte, c byte, from int) int {
