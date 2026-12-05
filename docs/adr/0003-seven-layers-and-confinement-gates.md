@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by 0019
 date: 2026-12-03
 decision-makers: repository owner
 ---
@@ -7,6 +7,8 @@ decision-makers: repository owner
 # Seven layers and confinement gates
 
 Source: rebuild proposal, architecture: layers, packages and gates.
+
+[0019](0019-place-the-export-layout-below-history.md) replaces the layer list with eight layers that put `remote/export` below `remote/history`; the confinement gates below stand.
 
 ## Context and Problem Statement
 

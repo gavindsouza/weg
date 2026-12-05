@@ -4,9 +4,12 @@
 #   1  run, result
 #   2  project, creds, files/*
 #   3  frappe, remote/site, remote/gitx
-#   4  remote/{export,history,workspace}, services, toolchain, selfupdate
-#   5  remote/pull, remote/push, env
-#   6  cli/cmdutil, cli/*
+#   4  remote/export, services, toolchain, selfupdate
+#   5  remote/history, remote/workspace
+#   6  remote/pull, remote/push, env
+#   7  cli/cmdutil, cli/*
+#
+# docs/adr/0019 records why export sits below history.
 #
 # A component depends only on components in lower layers; within layer 0,
 # only on errs. Each component is added by the change that creates its

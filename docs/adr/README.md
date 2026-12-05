@@ -6,7 +6,7 @@ Decisions are recorded as MADR 4.0.0 files in this directory. To add one, copy `
 | --- | --- |
 | [Record decisions in MADR](0001-record-decisions-in-madr.md) | accepted |
 | [Rebuild in place behind a legacy list](0002-rebuild-in-place-behind-a-legacy-list.md) | accepted |
-| [Seven layers and confinement gates](0003-seven-layers-and-confinement-gates.md) | accepted |
+| [Seven layers and confinement gates](0003-seven-layers-and-confinement-gates.md) | superseded by 0019 |
 | [Compare gate files against the base branch](0004-gate-files-compared-against-the-base-branch.md) | accepted |
 | [One check command with Nix-provided tools](0005-one-check-command-with-nix-provided-tools.md) | accepted |
 | [Output and exit code contract](0006-output-and-exit-code-contract.md) | accepted |
@@ -22,3 +22,4 @@ Decisions are recorded as MADR 4.0.0 files in this directory. To add one, copy `
 | [Starting and stopping process-compose: unix socket, own process group, guarded fallbacks](0016-process-compose-on-a-unix-socket.md) | proposed |
 | [Detecting a usable keyring, and falling back to the 0600 file](0017-detect-a-usable-keyring.md) | accepted |
 | [Release provenance: GoReleaser, one attestation over the checksums, and what `self update` checks](0018-attest-release-checksums.md) | accepted |
+| [Place the export layout below the history engine](0019-place-the-export-layout-below-history.md) | accepted |

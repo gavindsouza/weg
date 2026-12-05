@@ -17,9 +17,11 @@ Lower layers never import higher ones; `go-arch-lint` enforces it.
 | 1 | `run`, `result` |
 | 2 | `project`, `creds`, `files/*` |
 | 3 | `frappe`, `remote/site`, `remote/gitx` |
-| 4 | `remote/{export,history,workspace}`, `services`, `toolchain`, `selfupdate` |
-| 5 | `remote/pull`, `remote/push`, `env` |
-| 6 | `cli/cmdutil`, `cli/*` |
+| 4 | `remote/export`, `services`, `toolchain`, `selfupdate` |
+| 5 | `remote/history`, `remote/workspace` |
+| 6 | `remote/pull`, `remote/push`, `env` |
+| 7 | `cli/cmdutil`, `cli/*` |
+| test | `_test.go` files only |
 
 Side effects live only in their packages: `os/exec` in `run`; standard streams, `fmt.Print*` and `os.Exit` in `iostreams` and `main`; file writes in `fsutil` and the file writers; cobra in `internal/cli`; YAML, TOML and `net/http` in their owners. `depguard` and `forbidigo` enforce it.
 
