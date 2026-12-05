@@ -76,7 +76,7 @@ weg -C ~/projects/myapp status
 name = "my-project"
 
 [frappe]
-version = "15"                 # "14", "15", "16", or a branch like "version-15"
+version = "15"                 # "15", "16", or a branch like "version-15"
 database = "mariadb"           # mariadb, postgres, sqlite
 
 [apps.erpnext]
@@ -113,7 +113,7 @@ SLACK_SIGNING_SECRET = "dev-dummy"
 
 ```toml
 [tool.weg.compatibility]
-frappe = ["14", "15", "16"]    # Versions this app supports
+frappe = ["15", "16"]          # Versions this app supports
 databases = ["mariadb", "postgres"]
 
 [tool.weg.dev]

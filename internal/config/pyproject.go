@@ -32,7 +32,7 @@ type AppProcessConfig struct {
 
 // CompatibilityConfig defines which Frappe versions and databases the app supports
 type CompatibilityConfig struct {
-	Frappe    []string `toml:"frappe"`    // e.g., ["14", "15", "16"]
+	Frappe    []string `toml:"frappe"`    // e.g., ["15", "16"]
 	Databases []string `toml:"databases"` // e.g., ["mariadb", "postgres", "sqlite"]
 }
 
@@ -194,10 +194,10 @@ func CollectAppServices(appsDir string) (packages []string, processes map[string
 // ValidateAppConfig validates the app configuration
 func ValidateAppConfig(config *AppConfig) error {
 	// Validate Frappe versions
-	validVersions := map[string]bool{"13": true, "14": true, "15": true, "16": true, "develop": true}
+	validVersions := map[string]bool{"15": true, "16": true, "develop": true}
 	for _, v := range config.Compatibility.Frappe {
 		if !validVersions[v] {
-			return fmt.Errorf("invalid Frappe version %q: must be one of 14, 15, 16, develop", v)
+			return fmt.Errorf("invalid Frappe version %q: must be one of 15, 16, develop", v)
 		}
 	}
 

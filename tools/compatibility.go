@@ -30,36 +30,6 @@ type Frappe struct {
 var frappe = Frappe{
 	Versions: []FrappeVersion{
 		{
-			Version:        "13.x.x",
-			VersionPattern: `^(v?13\.|version-13(-.*)?)`,
-			SupportedDBs:   []string{"mariadb", "postgres"},
-			PythonVersion:  "3.9",
-			NodeVersion:    "14",
-			PackageManager: "yarn",
-			Dependencies: []Dependency{
-				{Name: "python", Version: "3.9"},
-				{Name: "nodejs", Version: "14"},
-				{Name: "redis", Version: "5"},
-				{Name: "mariadb", Version: "10.3"},
-				{Name: "yarn", Version: "1.22"},
-			},
-		},
-		{
-			Version:        "14.x.x",
-			VersionPattern: `^(v?14\.|version-14(-.*)?)`,
-			SupportedDBs:   []string{"mariadb", "postgres"},
-			PythonVersion:  "3.10",
-			NodeVersion:    "16",
-			PackageManager: "yarn",
-			Dependencies: []Dependency{
-				{Name: "python", Version: "3.10"},
-				{Name: "nodejs", Version: "16"},
-				{Name: "redis", Version: "6.2"},
-				{Name: "mariadb", Version: "10.6"},
-				{Name: "yarn", Version: "1.22"},
-			},
-		},
-		{
 			Version:        "15.x.x",
 			VersionPattern: `^(v?15\.|version-15(-.*)?)`,
 			SupportedDBs:   []string{"mariadb", "postgres"},
@@ -141,10 +111,6 @@ func IsDatabaseSupported(version, database string) bool {
 // NormalizeFrappeVersion converts version shortcuts to full version patterns
 func NormalizeFrappeVersion(version string) string {
 	switch version {
-	case "13":
-		return "version-13"
-	case "14":
-		return "version-14"
 	case "15":
 		return "version-15"
 	case "16":

@@ -29,7 +29,7 @@ Flags:
       --license string    License (default "MIT")
       --skip-init         Skip initializing .weg environment
       --title string      App title
-      --version string    Frappe version (14, 15, 16)
+      --version string    Frappe version (15, 16)
 
 Global Flags:
   -C, --chdir string              Run as if weg was started in <path>
