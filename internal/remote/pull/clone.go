@@ -22,26 +22,30 @@ import (
 	"time"
 
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
-	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/gavindsouza/weg/internal/workspace"
-	"github.com/schollz/progressbar/v3"
 )
 
 // CloneOptions holds the clone command's flags. SavePushBaseline records
-// the clone's HEAD as the push baseline; the push command owns it.
+// the clone's HEAD as the push baseline; the push command owns it. Events
+// receives the clone's progress, and Prompt asks for the credentials the
+// flags, environment and saved credentials do not give; without a Prompt
+// the clone cannot ask, as with NonInteractive.
 type CloneOptions struct {
 	APIKey, APISecret, Modules, Exclude string
 	NonInteractive, NoHistory           bool
 	SavePushBaseline                    func(dir string)
+	Events                              Sink
+	Prompt                              Prompter
 }
 
 // Clone clones a remote site's customizations into a new git-backed
 // directory: args[0] is the site URL, args[1] the optional directory.
 func Clone(ctx context.Context, args []string, opts CloneOptions) error {
+	e := newEngine(opts.Events)
 	siteURL := args[0]
 
 	// Parse URL to extract site name
@@ -83,7 +87,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	// a resumable partial clone: keep the expensive cache, wipe the rest, rebuild.
 	if _, err := os.Stat(dirName); err == nil {
 		if _, err := os.Stat(filepath.Join(dirName, ".weg", "tmp", "versions")); err == nil {
-			output.Print("Resuming previous clone (reusing cached version history)...")
+			e.step("Resuming previous clone (reusing cached version history)...")
 			if err := resetForResume(dirName); err != nil {
 				return fmt.Errorf("failed to prepare resume: %w", err)
 			}
@@ -120,7 +124,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 					apiKey = auth.APIKey
 					apiSecret = auth.APISecret
 					fromGlobal = true
-					output.Printf("Using saved credentials for %s", siteHost)
+					e.step("Using saved credentials for %s", siteHost)
 				}
 			}
 		}
@@ -128,34 +132,32 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 
 	// Interactive prompt if needed
 	if apiKey == "" || apiSecret == "" {
-		if opts.NonInteractive {
+		if opts.NonInteractive || opts.Prompt == nil {
 			return wegerrors.Validation("credentials", "credentials required: set WEG_API_KEY and WEG_API_SECRET, use --api-key/--api-secret, or save globally with 'weg remote login'")
 		}
 
-		output.Print("")
-		output.Print("SECURITY SETUP REQUIRED")
-		output.Print("")
-		output.Print("Remote sync requires API access to modify site customizations.")
-		output.Print("Before proceeding, ensure you have API credentials for the site.")
-		output.Print("")
-		output.Print("To create API credentials on your Frappe site:")
-		output.Print("  1. Go to User Settings > API Access")
-		output.Print("  2. Generate a new API Key + Secret")
-		output.Print("  3. Ensure the user has permissions for customizations")
-		output.Print("")
-
-		reader := bufio.NewReader(os.Stdin)
+		e.step("")
+		e.step("SECURITY SETUP REQUIRED")
+		e.step("")
+		e.step("Remote sync requires API access to modify site customizations.")
+		e.step("Before proceeding, ensure you have API credentials for the site.")
+		e.step("")
+		e.step("To create API credentials on your Frappe site:")
+		e.step("  1. Go to User Settings > API Access")
+		e.step("  2. Generate a new API Key + Secret")
+		e.step("  3. Ensure the user has permissions for customizations")
+		e.step("")
 
 		if apiKey == "" {
-			fmt.Print("API Key: ")
-			apiKey, _ = reader.ReadString('\n')
-			apiKey = strings.TrimSpace(apiKey)
+			if apiKey, err = opts.Prompt.Line("API Key: "); err != nil {
+				return fmt.Errorf("failed to read the API key: %w", err)
+			}
 		}
 
 		if apiSecret == "" {
-			fmt.Print("API Secret: ")
-			apiSecret, _ = reader.ReadString('\n')
-			apiSecret = strings.TrimSpace(apiSecret)
+			if apiSecret, err = opts.Prompt.Line("API Secret: "); err != nil {
+				return fmt.Errorf("failed to read the API secret: %w", err)
+			}
 		}
 	}
 
@@ -164,28 +166,29 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	}
 
 	// Create client and test connection
-	output.Infof("Connecting to %s...\n", siteURL)
+	e.note("Connecting to %s...\n", siteURL)
 	client := remote.NewClient(siteURL, apiKey, apiSecret)
 
 	if err := client.Ping(ctx); err != nil {
 		return fmt.Errorf("failed to connect to site: %w", err)
 	}
-	output.Print("Connected")
+	e.step("Connected")
 
 	// Offer to save credentials globally if not already from global
-	if !fromGlobal && !opts.NonInteractive {
-		reader := bufio.NewReader(os.Stdin)
-		fmt.Print("Save credentials globally for future use? [Y/n]: ")
-		answer, _ := reader.ReadString('\n')
+	if !fromGlobal && !opts.NonInteractive && opts.Prompt != nil {
+		answer, err := opts.Prompt.Line("Save credentials globally for future use? [Y/n]: ")
+		if err != nil {
+			return fmt.Errorf("failed to read the answer: %w", err)
+		}
 		answer = strings.TrimSpace(strings.ToLower(answer))
 		if answer == "" || answer == "y" || answer == "yes" {
 			if err := remote.SaveGlobalCredentials(siteHost, &remote.CredentialAuth{
 				APIKey:    apiKey,
 				APISecret: apiSecret,
 			}); err != nil {
-				output.Warningf("Failed to save global credentials: %v", err)
+				e.warn("Failed to save global credentials: %v", err)
 			} else {
-				output.Print("Credentials saved to ~/.config/weg/credentials.toml")
+				e.step("Credentials saved to ~/.config/weg/credentials.toml")
 			}
 		}
 	}
@@ -195,7 +198,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	if err != nil {
 		frappeVersion = "unknown"
 	}
-	output.Printf("Frappe version: %s", frappeVersion)
+	e.step("Frappe version: %s", frappeVersion)
 
 	// Create site config
 	config := remote.NewSiteConfig(siteURL, dirName)
@@ -215,9 +218,8 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	// Parse exclude filter
 	if opts.Exclude != "" {
 		excludes := strings.Split(opts.Exclude, ",")
-		for _, e := range excludes {
-			e = strings.TrimSpace(e)
-			switch e {
+		for _, kind := range excludes {
+			switch strings.TrimSpace(kind) {
 			case "doctype":
 				config.Sync.Entities.DocType = false
 			case "custom_field":
@@ -250,7 +252,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	}
 
 	// Initialize git repo
-	output.Print("Initializing git repository...")
+	e.step("Initializing git repository...")
 	gitInit := exec.Command("git", "init")
 	gitInit.Dir = dirName
 	if err := gitInit.Run(); err != nil {
@@ -287,7 +289,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	// Fetch entities. The sync time is taken before the fetch: a site change
 	// made while it runs is then picked up again by the next pull instead of
 	// being missed.
-	output.Print("Fetching customizations...")
+	e.step("Fetching customizations...")
 	syncedAt := time.Now()
 	fetcher := history.NewFetcher(client, config)
 	result, err := fetcher.FetchAll(ctx)
@@ -309,7 +311,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	// When doing history reconstruction, entities are written incrementally per commit
 	writeEntitiesUpfront := opts.NoHistory
 	if writeEntitiesUpfront {
-		if err := writeAllEntities(dirName, result.Entities, modulesFile); err != nil {
+		if err := e.writeAllEntities(dirName, result.Entities, modulesFile); err != nil {
 			return err
 		}
 	}
@@ -323,7 +325,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	// Create git commits
 	if opts.NoHistory {
 		// Simple: single initial commit
-		output.Print("Creating initial commit...")
+		e.step("Creating initial commit...")
 		gitAdd := exec.Command("git", "add", "-A")
 		gitAdd.Dir = dirName
 		if err := gitAdd.Run(); err != nil {
@@ -338,7 +340,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	} else {
 		// Clone replays the entire history up to the sync time: zero
 		// `since` = no lower bound. Later Versions belong to the next pull.
-		if err := reconstructHistory(ctx, historyRun{
+		if err := e.reconstructHistory(ctx, historyRun{
 			dir:           dirName,
 			siteURL:       siteURL,
 			frappeVersion: frappeVersion,
@@ -352,8 +354,8 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	}
 
 	// Initialize workspace
-	output.Print("Initializing workspace...")
-	initWorkspace(dirName)
+	e.step("Initializing workspace...")
+	e.initWorkspace(dirName)
 
 	// Everything in HEAD came from the site, so record it as the push baseline.
 	// Without this, the first `weg remote push` diffs against the root commit
@@ -361,16 +363,16 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	opts.SavePushBaseline(dirName)
 
 	// Summary
-	output.Print("")
-	output.Printf("Cloned to %s/", dirName)
-	output.Print("")
-	output.Printf("  Entities: %d", len(result.Entities))
-	output.Printf("  Modules:  %d", len(modules(result.Entities)))
-	output.Print("")
-	output.Print("Next steps:")
-	output.Printf("  cd %s", dirName)
-	output.Print("  weg remote status       # Check sync state")
-	output.Print("  weg remote push         # Push local changes")
+	e.step("")
+	e.step("Cloned to %s/", dirName)
+	e.step("")
+	e.step("  Entities: %d", len(result.Entities))
+	e.step("  Modules:  %d", len(modules(result.Entities)))
+	e.step("")
+	e.step("Next steps:")
+	e.step("  cd %s", dirName)
+	e.step("  weg remote status       # Check sync state")
+	e.step("  weg remote push         # Push local changes")
 
 	return nil
 }
@@ -450,7 +452,7 @@ func commitFinal(run historyRun, author, msg string) error {
 // the run before the reconcile commit and, on a pull, rolls the replayed
 // commits back, so a rerun neither builds on a truncated replay nor commits
 // its changes twice.
-func reconstructHistory(ctx context.Context, run historyRun) error {
+func (e *engine) reconstructHistory(ctx context.Context, run historyRun) error {
 	// Ctrl-C or SIGTERM stops the run at the next commit boundary, so the
 	// rollback below runs instead of the process dying mid-replay.
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
@@ -461,7 +463,7 @@ func reconstructHistory(ctx context.Context, run historyRun) error {
 		startHead = gitx.Head(run.dir)
 	}
 	touched := make(map[string]bool)
-	err := replayHistory(ctx, run, touched)
+	err := e.replayHistory(ctx, run, touched)
 	var fallback *historyFallbackError
 	if err == nil || startHead == "" || errors.As(err, &fallback) {
 		return err
@@ -469,10 +471,10 @@ func reconstructHistory(ctx context.Context, run historyRun) error {
 	if len(touched) == 0 && gitx.Head(run.dir) == startHead {
 		return err // stopped before writing anything
 	}
-	if rbErr := restoreExport(run.dir, startHead, touched); rbErr != nil {
+	if rbErr := e.restoreExport(run.dir, startHead, touched); rbErr != nil {
 		return fmt.Errorf("%w; restoring the export to %s also failed: %v", err, startHead, rbErr)
 	}
-	output.Warningf("Restored the export to %s (no commits kept, last_sync unchanged); rerun to replay the window", startHead)
+	e.warn("Restored the export to %s (no commits kept, last_sync unchanged); rerun to replay the window", startHead)
 	return err
 }
 
@@ -488,14 +490,14 @@ func (e *historyFallbackError) Unwrap() error { return e.err }
 
 // replayHistory does the work of reconstructHistory, recording in touched
 // every path (relative to run.dir) it writes or removes.
-func replayHistory(ctx context.Context, run historyRun, touched map[string]bool) error {
+func (e *engine) replayHistory(ctx context.Context, run historyRun, touched map[string]bool) error {
 	dirName, fetcher, result := run.dir, run.fetcher, run.result
 	tmpDir := filepath.Join(dirName, ".weg", "tmp", "versions")
 	touchExport := func() {
-		for _, e := range result.Entities {
+		for _, ent := range result.Entities {
 			// A refused path is never written, so there is nothing to restore.
-			if export.CheckExportPath(e.FilePath) == nil {
-				touched[e.FilePath] = true
+			if export.CheckExportPath(ent.FilePath) == nil {
+				touched[ent.FilePath] = true
 			}
 		}
 		if rel, err := filepath.Rel(dirName, run.modulesFile); err == nil {
@@ -515,9 +517,9 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	case tzErr != nil && !run.since.IsZero():
 		return wegerrors.Operation("pull", "cannot place last_sync in site time, so the version window is unknown; nothing was replayed and last_sync is unchanged", tzErr)
 	case tzErr != nil:
-		output.Warningf("%v; treating site times as UTC, so commit dates may be off by the site's UTC offset", tzErr)
+		e.warn("%v; treating site times as UTC, so commit dates may be off by the site's UTC offset", tzErr)
 	default:
-		output.Printf("Site time zone: %s", loc)
+		e.step("Site time zone: %s", loc)
 	}
 	window := history.HistoryWindow{Since: run.since, Until: run.until, Location: loc}
 
@@ -536,26 +538,25 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	}
 
 	// Phase 1: fetch versions to disk in parallel, resuming from any cursors.
-	output.Print("Fetching version history...")
+	e.step("Fetching version history...")
 	var mu sync.Mutex
 	counts := map[string]int{}
 	err := fetcher.FetchVersionsToDisk(ctx, tmpDir, window, func(dt string, n int) {
 		mu.Lock()
+		defer mu.Unlock()
 		counts[dt] = n
 		total := 0
 		for _, c := range counts {
 			total += c
 		}
-		mu.Unlock()
-		fmt.Printf("\r  fetched %d version records", total)
+		e.count("fetched version records", total)
 	})
-	fmt.Println()
 	if ctx.Err() != nil {
 		return fmt.Errorf("interrupted while fetching version history (rerun to resume): %w", ctx.Err())
 	}
 	if err != nil {
 		touchExport()
-		return snapshotAfterHistoryFailure(ctx, run, local, committed, err)
+		return e.snapshotAfterHistoryFailure(ctx, run, local, committed, err)
 	}
 
 	// Frappe writes no Version on delete; its Deleted Document rows say who
@@ -564,10 +565,10 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	// commit.
 	deletions, err := fetcher.FetchDeletions(ctx, window)
 	if err != nil {
-		output.Warningf("Could not read the site's Deleted Document rows (%v); deletions land in the reconcile commit instead of in commits by who deleted them", err)
+		e.warn("Could not read the site's Deleted Document rows (%v); deletions land in the reconcile commit instead of in commits by who deleted them", err)
 		deletions = nil
 	} else if len(deletions) > 0 {
-		output.Printf("  fetched %d deleted documents", len(deletions))
+		e.step("  fetched %d deleted documents", len(deletions))
 	}
 
 	// A pull asks the site about every committed record the fetch does not
@@ -575,7 +576,7 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	// for a record the site confirms is gone (or exports again).
 	var plan *history.StalePlan
 	if run.fromCommitted {
-		plan = planStaleExport(ctx, committed, result, fetcher, local, deletions)
+		plan = e.planStaleExport(ctx, committed, result, fetcher, local, deletions)
 		deletions = plan.Deletions
 	}
 
@@ -589,17 +590,17 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 
 	// Resolve author names so git blame shows who changed what.
 	users := func(emails []string) map[string]remote.UserInfo {
-		output.Print("Fetching user information...")
+		e.step("Fetching user information...")
 		u, err := fetcher.Client.GetUsers(context.WithoutCancel(ctx), emails)
 		if err != nil {
-			output.Warningf("Could not resolve author names (using emails): %v", err)
+			e.warn("Could not resolve author names (using emails): %v", err)
 			return nil
 		}
 		return u
 	}
 
 	// Phase 3: replay history forward into per-version commits.
-	output.Print("Reconstructing history...")
+	e.step("Reconstructing history...")
 	commitCount := 0
 	hist, err := fetcher.StreamHistory(tmpDir, customDoctypes, result.Entities, users, opts, func(c history.ReconstructedCommit) error {
 		if err := ctx.Err(); err != nil {
@@ -607,7 +608,7 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 		}
 		for _, p := range c.Removed {
 			if local.changed[p] {
-				output.Warningf("%s was deleted on the site (%s), so the pull removes it, but it had local changes not yet pushed: uncommitted edits are gone from the working tree, committed ones stay in git history", p, c.Author)
+				e.warn("%s was deleted on the site (%s), so the pull removes it, but it had local changes not yet pushed: uncommitted edits are gone from the working tree, committed ones stay in git history", p, c.Author)
 			}
 		}
 		committed, err := applyReplayedCommit(dirName, c, touched)
@@ -620,25 +621,25 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 		return fmt.Errorf("history replay stopped after %d commits, before the reconcile commit: %w", commitCount, err)
 	}
 	if hist.OutsideWindow > 0 {
-		output.Printf("Skipped %d version records outside the window (already replayed)", hist.OutsideWindow)
+		e.step("Skipped %d version records outside the window (already replayed)", hist.OutsideWindow)
 	}
 	if hist.Unexported > 0 {
-		output.Printf("Skipped %d version records of documents outside the export", hist.Unexported)
+		e.step("Skipped %d version records of documents outside the export", hist.Unexported)
 	}
 	if hist.Deletions > 0 {
-		output.Printf("Replayed %d deletions", hist.Deletions)
+		e.step("Replayed %d deletions", hist.Deletions)
 	}
 	if hist.DeletionsUnexported > 0 {
-		output.Printf("Skipped %d deletions of documents outside the export", hist.DeletionsUnexported)
+		e.step("Skipped %d deletions of documents outside the export", hist.DeletionsUnexported)
 	}
 	if n := len(hist.Dropped); n > 0 {
-		output.Warningf("Dropped %d version records that cannot be replayed:", n)
+		e.warn("Dropped %d version records that cannot be replayed:", n)
 		for i, d := range hist.Dropped {
 			if i == 10 {
-				output.Warningf("  ... and %d more", n-i)
+				e.warn("  ... and %d more", n-i)
 				break
 			}
-			output.Warningf("  %s", d)
+			e.warn("  %s", d)
 		}
 	}
 
@@ -647,11 +648,11 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	// confirmed deletion with no Deleted Document row in the window, a
 	// module move's old path, a DocType that is no longer custom.
 	touchExport()
-	if err := writeAllEntities(dirName, result.Entities, run.modulesFile); err != nil {
+	if err := e.writeAllEntities(dirName, result.Entities, run.modulesFile); err != nil {
 		return err
 	}
 	if run.fromCommitted {
-		if err := removeExportFiles(dirName, plan.Removals, touched); err != nil {
+		if err := e.removeExportFiles(dirName, plan.Removals, touched); err != nil {
 			return err
 		}
 	} else if len(result.ModuleLookupFailed) == 0 {
@@ -677,13 +678,13 @@ func replayHistory(ctx context.Context, run historyRun, touched map[string]bool)
 	}
 	// Keep the workspace in step with the reconciled JSONs so the refreshed
 	// files land in the same reconcile commit.
-	RefreshWorkspaceAfterPull(dirName)
+	e.refreshWorkspace(dirName)
 	if err := commitFinal(run, "Weg <noreply@weg.io>",
 		fmt.Sprintf("chore(sync): reconcile to current site state\n\nSource: %s", run.siteURL)); err != nil {
 		return fmt.Errorf("reconcile commit: %w", err)
 	}
 
-	output.Printf("Reconstructed %d commits from version history", commitCount)
+	e.step("Reconstructed %d commits from version history", commitCount)
 
 	// Success: drop the staging cache.
 	os.RemoveAll(filepath.Join(dirName, ".weg", "tmp"))
@@ -738,7 +739,7 @@ func applyReplayedCommit(dir string, c history.ReconstructedCommit, touched map[
 // removeExportFiles removes the given files from the index and the working
 // tree, recording them in touched (when given), and prints them. A file
 // already gone (a replayed deletion removed it) is skipped.
-func removeExportFiles(dir string, planned []history.Removal, touched map[string]bool) error {
+func (e *engine) removeExportFiles(dir string, planned []history.Removal, touched map[string]bool) error {
 	var removals []history.Removal
 	for _, r := range planned {
 		if err := export.CheckExportPath(r.Path); err != nil {
@@ -763,9 +764,9 @@ func removeExportFiles(dir string, planned []history.Removal, touched map[string
 	if err := gitx.RunPaths(dir, paths, "rm", "-q", "-f", "--ignore-unmatch"); err != nil {
 		return err
 	}
-	output.Printf("Removed %d files the site no longer has:", len(removals))
+	e.step("Removed %d files the site no longer has:", len(removals))
 	for _, r := range removals {
-		output.Printf("  - %s (%s)", r.Path, r.Reason)
+		e.step("  - %s (%s)", r.Path, r.Reason)
 	}
 	return nil
 }
@@ -774,13 +775,13 @@ func removeExportFiles(dir string, planned []history.Removal, touched map[string
 // from the committed export (path -> content) and which of the window's
 // deletions it replays, and warns about what it keeps and why. Rows the
 // site still has are merged back into result.
-func planStaleExport(ctx context.Context, committed map[string][]byte, result *remote.FetchResult, fetcher *history.Fetcher, local localState, deletions []remote.VersionRecord) *history.StalePlan {
+func (e *engine) planStaleExport(ctx context.Context, committed map[string][]byte, result *remote.FetchResult, fetcher *history.Fetcher, local localState, deletions []remote.VersionRecord) *history.StalePlan {
 	for et, docs := range result.Incomplete {
-		output.Warningf("Could not read %d %s documents, so no %s file is removed: %s",
+		e.warn("Could not read %d %s documents, so no %s file is removed: %s",
 			len(docs), et, et, strings.Join(docs, "; "))
 	}
 	if n := len(result.ModuleLookupFailed); n > 0 {
-		output.Warningf("Could not read the module of %d DocTypes, so no file is removed: %s",
+		e.warn("Could not read the module of %d DocTypes, so no file is removed: %s",
 			n, strings.Join(result.ModuleLookupFailed, "; "))
 	}
 	ev := history.StaleEvidence{Committed: committed, Local: local.changed, HasBaseline: local.hasBaseline, Deletions: deletions}
@@ -789,15 +790,15 @@ func planStaleExport(ctx context.Context, committed map[string][]byte, result *r
 	}
 	plan := fetcher.PlanStale(ctx, result, ev)
 	if n := len(plan.Skipped); n > 0 {
-		output.Warningf("Not replaying %d deletions of records the site did not confirm are gone:", n)
+		e.warn("Not replaying %d deletions of records the site did not confirm are gone:", n)
 		for _, s := range plan.Skipped {
-			output.Warningf("  %s", s)
+			e.warn("  %s", s)
 		}
 	}
 	if n := len(plan.Kept); n > 0 {
-		output.Warningf("Kept %d files or rows the fetch did not produce:", n)
+		e.warn("Kept %d files or rows the fetch did not produce:", n)
 		for _, k := range plan.Kept {
-			output.Warningf("  %s", k)
+			e.warn("  %s", k)
 		}
 	}
 	return plan
@@ -856,22 +857,22 @@ func outsideExport(p string) bool {
 // snapshotAfterHistoryFailure commits the current state as one snapshot when
 // the version history could not be fetched, then returns an error so the run
 // still exits non-zero. The staged cache is kept for a resume.
-func snapshotAfterHistoryFailure(ctx context.Context, run historyRun, local localState, committed map[string][]byte, fetchErr error) error {
+func (e *engine) snapshotAfterHistoryFailure(ctx context.Context, run historyRun, local localState, committed map[string][]byte, fetchErr error) error {
 	dirName := run.dir
-	output.Warningf("history-fallback: version history could not be fetched: %v", fetchErr)
+	e.warn("history-fallback: version history could not be fetched: %v", fetchErr)
 	var plan *history.StalePlan
 	if run.fromCommitted {
-		plan = planStaleExport(ctx, committed, run.result, run.fetcher, local, nil)
+		plan = e.planStaleExport(ctx, committed, run.result, run.fetcher, local, nil)
 	}
-	if err := writeAllEntities(dirName, run.result.Entities, run.modulesFile); err != nil {
+	if err := e.writeAllEntities(dirName, run.result.Entities, run.modulesFile); err != nil {
 		return err
 	}
 	if plan != nil {
-		if err := removeExportFiles(dirName, plan.Removals, nil); err != nil {
+		if err := e.removeExportFiles(dirName, plan.Removals, nil); err != nil {
 			return err
 		}
 	}
-	RefreshWorkspaceAfterPull(dirName)
+	e.refreshWorkspace(dirName)
 
 	var msg, retry string
 	if !run.fromCommitted {
@@ -886,7 +887,7 @@ func snapshotAfterHistoryFailure(ctx context.Context, run historyRun, local loca
 	if err := commitFinal(run, "", msg); err != nil {
 		return fmt.Errorf("snapshot commit after history failure: %w", err)
 	}
-	output.Warningf("history-fallback: committed the current state as a single snapshot; %s", retry)
+	e.warn("history-fallback: committed the current state as a single snapshot; %s", retry)
 	return &historyFallbackError{err: fetchErr}
 }
 
@@ -895,7 +896,7 @@ func snapshotAfterHistoryFailure(ctx context.Context, run historyRun, local loca
 // removed, if startHead did not have it). Staged changes to other paths are
 // kept. Those paths were already overwritten with site content by the pull,
 // so restoring them loses nothing that was not lost already.
-func restoreExport(dir, startHead string, touched map[string]bool) error {
+func (e *engine) restoreExport(dir, startHead string, touched map[string]bool) error {
 	if gitx.Head(dir) != startHead {
 		if err := gitx.Run(dir, "reset", "-q", "--soft", startHead); err != nil {
 			return err
@@ -933,7 +934,7 @@ func restoreExport(dir, startHead string, touched map[string]bool) error {
 		}
 		for _, p := range remove {
 			if err := os.Remove(filepath.Join(dir, p)); err != nil && !os.IsNotExist(err) {
-				output.Warningf("Could not remove %s left by the failed pull: %v", p, err)
+				e.warn("Could not remove %s left by the failed pull: %v", p, err)
 			}
 		}
 	}
@@ -1057,7 +1058,7 @@ func readCommittedFiles(dir string) (map[string][]byte, error) {
 }
 
 // initWorkspace sets up the workspace directory with gitignore and pre-commit hooks
-func initWorkspace(baseDir string) {
+func (e *engine) initWorkspace(baseDir string) {
 	// Create workspace directory
 	workspaceDir := filepath.Join(baseDir, workspace.WorkspaceDir)
 	os.MkdirAll(workspaceDir, 0755)
@@ -1112,35 +1113,26 @@ repos:
 		os.WriteFile(precommitPath, []byte(precommitConfig), 0644)
 	}
 
-	output.Print("Workspace initialized")
+	e.step("Workspace initialized")
 }
 
 // writeAllEntities writes the current state of every entity to disk and updates
 // modules.txt. Used for --no-history clones and as a fallback whenever version
 // history is unavailable, so the working tree is never left empty.
-func writeAllEntities(dirName string, entities []remote.Entity, modulesFile string) error {
+func (e *engine) writeAllEntities(dirName string, entities []remote.Entity, modulesFile string) error {
 	if len(entities) == 0 {
 		return nil
 	}
-
-	bar := progressbar.NewOptions(len(entities),
-		progressbar.OptionSetDescription("Writing files"),
-		progressbar.OptionSetWriter(os.Stdout),
-		progressbar.OptionShowCount(),
-		progressbar.OptionSetWidth(40),
-		progressbar.OptionClearOnFinish(),
-	)
 
 	var failed []string
 	mods := make(map[string]bool)
 	for _, entity := range entities {
 		if err := export.WriteEntity(dirName, entity); err != nil {
-			output.Errorf("Failed to write %s: %v", entity.Name, err)
+			e.fail("Failed to write %s: %v", entity.Name, err)
 			failed = append(failed, entity.Name)
 			continue
 		}
 		mods[entity.Module] = true
-		bar.Add(1)
 	}
 
 	// Sorted, so the same module set always writes the same file.

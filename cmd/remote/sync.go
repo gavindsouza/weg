@@ -10,6 +10,7 @@ import (
 	"time"
 
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
+	"github.com/gavindsouza/weg/internal/iostreams"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/history"
@@ -159,7 +160,7 @@ func runSync(cobraCmd *cobra.Command, args []string) error {
 		}
 
 		// Keep the workspace in step with the freshly-written JSONs
-		pull.RefreshWorkspaceAfterPull(".")
+		pull.RefreshWorkspaceAfterPull(".", newStderrSink(iostreams.System()))
 
 		// Commit pulled changes if any
 		gitStatus = exec.Command("git", "status", "--porcelain")

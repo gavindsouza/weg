@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
@@ -198,7 +197,7 @@ func TestPullRemovesWhatTheSiteNoLongerExports(t *testing.T) {
 				} else {
 					t.Chdir(repo.dir)
 					fetcher := history.NewFetcher(remote.NewClient(site.server.URL, "key", "secret"), repo.config)
-					if err := pullSnapshot(t.Context(), repo.config, fetcher, &remote.FetchResult{Entities: current}, deletionsUntil); err != nil {
+					if err := newTestEngine(t).pullSnapshot(t.Context(), repo.config, fetcher, &remote.FetchResult{Entities: current}, deletionsUntil, ""); err != nil {
 						t.Fatalf("snapshot pull: %v", err)
 					}
 				}
@@ -443,21 +442,53 @@ func TestAdvancePushBaseline(t *testing.T) {
 	baseline := filepath.Join(dir, ".weg", "last_push_commit")
 	read := func() string { b, _ := os.ReadFile(baseline); return string(b) }
 
+	e := newTestEngine(t)
 	os.WriteFile(baseline, []byte(start), 0o644)
-	advancePushBaseline(dir, start, false)
+	e.advancePushBaseline(dir, start, false)
 	if read() != start {
 		t.Errorf("baseline moved over uncommitted changes the pull committed")
 	}
-	advancePushBaseline(dir, start, true)
+	e.advancePushBaseline(dir, start, true)
 	if read() != head {
 		t.Errorf("baseline = %s, want %s", read(), head)
 	}
 
 	other := "0000000000000000000000000000000000000000"
 	os.WriteFile(baseline, []byte(other), 0o644)
-	advancePushBaseline(dir, start, true)
+	e.advancePushBaseline(dir, start, true)
 	if read() != other {
 		t.Errorf("baseline moved over unpushed commits: %s", read())
+	}
+}
+
+// When the push baseline stays because local work is unpushed, the files
+// the pull removed are named in warnings, since the next push lists them as
+// deletions.
+func TestAdvancePushBaselineWarnsAboutUnpushedRemovals(t *testing.T) {
+	dir := t.TempDir()
+	gitRun(t, dir, "init", "-q")
+	os.MkdirAll(filepath.Join(dir, ".weg"), 0o755)
+	os.WriteFile(filepath.Join(dir, "a.json"), []byte("{}"), 0o644)
+	os.WriteFile(filepath.Join(dir, "b.json"), []byte("{}"), 0o644)
+	gitRun(t, dir, "add", "a.json", "b.json")
+	gitRun(t, dir, "commit", "-q", "-m", "base")
+	start := gitRun(t, dir, "rev-parse", "HEAD")
+	gitRun(t, dir, "rm", "-q", "a.json")
+	gitRun(t, dir, "commit", "-q", "-m", "chore(sync): reconcile")
+	unpushed := "0000000000000000000000000000000000000000"
+	os.WriteFile(filepath.Join(dir, ".weg", "last_push_commit"), []byte(unpushed), 0o644)
+
+	e := newTestEngine(t)
+	e.advancePushBaseline(dir, start, true)
+	warns := recorded(t, e).texts(EventWarn)
+	if len(warns) != 2 {
+		t.Fatalf("warnings = %q, want the summary and one file", warns)
+	}
+	if !strings.Contains(warns[0], "This pull removed 1 files the site no longer has") {
+		t.Errorf("summary warning = %q", warns[0])
+	}
+	if warns[1] != "  - a.json" {
+		t.Errorf("file warning = %q, want %q", warns[1], "  - a.json")
 	}
 }
 
@@ -789,7 +820,7 @@ func TestPullKeepsWhatTheSiteStillHas(t *testing.T) {
 		} else {
 			t.Chdir(repo.dir)
 			fetcher := history.NewFetcher(remote.NewClient(site.server.URL, "key", "secret"), repo.config)
-			err = pullSnapshot(t.Context(), repo.config, fetcher, &remote.FetchResult{}, deletionsUntil.Add(time.Hour))
+			err = newTestEngine(t).pullSnapshot(t.Context(), repo.config, fetcher, &remote.FetchResult{}, deletionsUntil.Add(time.Hour), "")
 		}
 		if err != nil {
 			t.Fatalf("%s pull: %v", mode, err)
@@ -813,17 +844,13 @@ func TestPullWarnsWhenADeletionTakesLocalWork(t *testing.T) {
 	os.WriteFile(filepath.Join(repo.dir, gonePath), []byte(`{"name": "Gone", "script": "g = 2"}`), 0o644)
 	site.deleted = []map[string]string{trashRow("d1", "Server Script", "Gone", "alice@example.com", "2026-10-20 10:00:00.000000")}
 
-	var buf strings.Builder
-	prev := output.ErrWriter
-	output.ErrWriter = &buf
-	t.Cleanup(func() { output.ErrWriter = prev })
 	if err := repo.pull(deletionsUntil, nil); err != nil {
 		t.Fatalf("pull: %v", err)
 	}
 	if repo.inHead("HEAD", gonePath) {
 		t.Errorf("%s is still committed", gonePath)
 	}
-	if !strings.Contains(buf.String(), gonePath+" was deleted on the site") {
-		t.Errorf("no warning about the local work in %s:\n%s", gonePath, buf.String())
+	if rec := recorded(t, repo.eng); !rec.has(EventWarn, gonePath+" was deleted on the site") {
+		t.Errorf("no warning about the local work in %s:\n%q", gonePath, rec.texts(EventWarn))
 	}
 }

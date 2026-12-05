@@ -215,7 +215,7 @@ func TestRestoreExportRemovesReplayedFiles(t *testing.T) {
 			gitRun(t, root, "commit", "-q", "-m", "replayed")
 
 			touched := map[string]bool{"m/server_script/new.json": true, "m/server_script/old.json": true}
-			if err := restoreExport(dir, startHead, touched); err != nil {
+			if err := newTestEngine(t).restoreExport(dir, startHead, touched); err != nil {
 				t.Fatalf("restoreExport: %v", err)
 			}
 			if head := gitRun(t, root, "rev-parse", "HEAD"); head != startHead {

@@ -4,6 +4,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 package remote
 
 import (
+	"github.com/gavindsouza/weg/internal/iostreams"
 	"github.com/gavindsouza/weg/internal/remote/pull"
 	"github.com/spf13/cobra"
 )
@@ -61,6 +62,7 @@ func init() {
 }
 
 func runClone(cobraCmd *cobra.Command, args []string) error {
+	ios := iostreams.System()
 	return pull.Clone(cobraCmd.Context(), args, pull.CloneOptions{
 		APIKey:           cloneAPIKey,
 		APISecret:        cloneAPISecret,
@@ -69,5 +71,7 @@ func runClone(cobraCmd *cobra.Command, args []string) error {
 		NonInteractive:   cloneNonInteractive,
 		NoHistory:        cloneNoHistory,
 		SavePushBaseline: saveLastPushCommit,
+		Events:           newStderrSink(ios),
+		Prompt:           newStdinPrompter(ios),
 	})
 }

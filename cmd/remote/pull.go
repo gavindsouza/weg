@@ -4,6 +4,8 @@ Copyright © 2025 Gavin <me@gavv.in>
 package remote
 
 import (
+	"github.com/gavindsouza/weg/internal/iostreams"
+	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/remote/pull"
 	"github.com/spf13/cobra"
 )
@@ -99,9 +101,25 @@ func init() {
 }
 
 func runPull(cobraCmd *cobra.Command, args []string) error {
-	return pull.Pull(cobraCmd.Context(), pull.PullOptions{
+	plan, err := pull.Pull(cobraCmd.Context(), pull.PullOptions{
 		DryRun:    pullDryRun,
 		Message:   pullMessage,
 		NoHistory: pullNoHistory,
+		Events:    newStderrSink(iostreams.System()),
 	})
+	if err != nil || plan == nil {
+		return err
+	}
+	// The dry-run plan is the command's data, so it goes to stdout.
+	output.Printf("\nDry run - would update %d entities:", len(plan.Entities))
+	for _, e := range plan.Entities {
+		output.Printf("  %s: %s", e.Type, e.Name)
+	}
+	if len(plan.Removals) > 0 {
+		output.Printf("\nWould remove %d files the site no longer has:", len(plan.Removals))
+		for _, r := range plan.Removals {
+			output.Printf("  - %s (%s)", r.Path, r.Reason)
+		}
+	}
+	return nil
 }

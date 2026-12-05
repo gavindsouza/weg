@@ -225,6 +225,7 @@ type historyRepo struct {
 	dir    string // the export: root, or a subdirectory of it (weg -C)
 	site   *fakeHistorySite
 	config *remote.SiteConfig
+	eng    *engine // records what the setup and every pull report
 }
 
 func newHistoryRepo(t *testing.T, site *fakeHistorySite, lastSync time.Time, base []remote.Entity) *historyRepo {
@@ -253,12 +254,13 @@ func newHistoryRepoIn(t *testing.T, site *fakeHistorySite, lastSync time.Time, b
 	if err := export.WriteStateIgnore(dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeAllEntities(dir, base, filepath.Join(dir, "modules.txt")); err != nil {
+	eng := newTestEngine(t)
+	if err := eng.writeAllEntities(dir, base, filepath.Join(dir, "modules.txt")); err != nil {
 		t.Fatal(err)
 	}
 	gitRun(t, dir, "add", "-A")
 	gitRun(t, dir, "commit", "-q", "-m", "chore(sync): scheduled export")
-	return &historyRepo{t: t, root: root, dir: dir, site: site, config: cfg}
+	return &historyRepo{t: t, root: root, dir: dir, site: site, config: cfg, eng: eng}
 }
 
 // pull runs the history pipeline the way `weg remote pull` does.
@@ -272,7 +274,7 @@ func (r *historyRepo) pullResult(until time.Time, result *remote.FetchResult) er
 	r.t.Helper()
 	client := remote.NewClient(r.site.server.URL, "key", "secret")
 	cfg := r.config
-	return reconstructHistory(context.Background(), historyRun{
+	return r.eng.reconstructHistory(context.Background(), historyRun{
 		dir:           r.dir,
 		siteURL:       cfg.Site.URL,
 		modulesFile:   filepath.Join(r.dir, "modules.txt"),
