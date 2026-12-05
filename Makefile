@@ -7,11 +7,11 @@ SHELL := bash
 .SHELLFLAGS := -euo pipefail -c
 
 BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)
-TOOLS := go gofmt golangci-lint go-arch-lint deadcode govulncheck shellcheck
+TOOLS := go gofmt golangci-lint go-arch-lint deadcode govulncheck shellcheck actionlint zizmor
 
-.PHONY: check check-fast tools fmt fmt-check vet lint lint-changed arch legacy deadcode confinement test test-short build vuln
+.PHONY: check check-fast tools fmt fmt-check vet lint workflows lint-changed arch legacy deadcode confinement test test-short build vuln
 
-check: tools fmt-check vet lint arch legacy deadcode confinement test build vuln
+check: tools fmt-check vet lint workflows arch legacy deadcode confinement test build vuln
 
 check-fast: tools fmt-check lint-changed arch test-short
 
@@ -35,6 +35,12 @@ lint:
 	golangci-lint run ./...
 	bash scripts/check-output-usage.sh
 	shellcheck scripts/*.sh
+
+# --min-severity low skips informational advisories such as release.yml's
+# superfluous-actions note.
+workflows:
+	actionlint
+	zizmor --offline --min-severity low .github/workflows
 
 lint-changed:
 	golangci-lint run --new-from-rev=HEAD ./...
