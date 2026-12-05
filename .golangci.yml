@@ -82,7 +82,8 @@ linters:
             - pkg: sigs.k8s.io/yaml
               desc: YAML is read and written by internal/files/compose
         toml:
-          files: ["$all", "!**/internal/files/**", "!**/internal/project/**"]
+          # compat decodes only its embedded, read-only versions.toml.
+          files: ["$all", "!**/internal/files/**", "!**/internal/project/**", "!**/internal/frappe/compat/**"]
           deny:
             - pkg: github.com/BurntSushi/toml
               desc: TOML is read and written by internal/files and internal/project

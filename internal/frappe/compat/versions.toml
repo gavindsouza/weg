@@ -1,0 +1,23 @@
+# Toolchain per supported Frappe major. This is the only place version
+# literals live; internal/frappe/compat/literals_test.go rejects them elsewhere.
+#
+# Phase 6 checks these values against each branch's package.json and
+# pyproject.toml. v16's package manager (pnpm) is unverified until the
+# phase 0 upgrade spike confirms it. v13 and v14 are dropped; develop is
+# best-effort and not modelled.
+
+[frappe.15]
+branch = "version-15"
+python = "3.11"
+node = "20"            # engines allow 18+, v15 defaults to 20
+package_manager = "yarn"
+mariadb = "10.6"
+redis = "6.2"
+
+[frappe.16]
+branch = "version-16"
+python = "3.14"
+node = "24"
+package_manager = "pnpm"  # unverified until the phase 0 upgrade spike
+mariadb = "10.11"
+redis = "7"

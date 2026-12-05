@@ -40,6 +40,10 @@ components:
   iostreams:
     in: internal/iostreams
 
+  # Not internal/frappe/**: internal/frappe is a layer 3 package later.
+  compat:
+    in: internal/frappe/compat
+
   # go-arch-lint maps whole packages. A legacy.txt directory entry becomes
   # the directory and its subtree. A legacy file inside a package that also
   # holds strict code is not listed: golangci-lint and deadcode exempt it,
@@ -104,6 +108,9 @@ deps:
     mayDependOn:
       - errs
   iostreams:
+    mayDependOn:
+      - errs
+  compat:
     mayDependOn:
       - errs
   legacy:
