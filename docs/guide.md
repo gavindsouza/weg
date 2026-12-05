@@ -9,13 +9,9 @@ Four commands create or adopt projects — pick by situation:
 | Situation | Command |
 |-----------|---------|
 | Brand-new Frappe app | `weg new myapp` |
-| Brand-new multi-app bench | `weg create mybench` |
 | Existing app or bench checkout | `weg init` |
-| Just want to try an app | `weg run frappe/hrms` |
 
 `weg init` is context-aware: in a fresh directory it runs interactive setup, in a Frappe app it adds `[tool.weg]` to `pyproject.toml`, and in a traditional bench it generates `weg.toml` from the existing structure. Force a style with `--app` or `--bench`.
-
-`weg run` builds a disposable environment in a temp directory (keep it with `--keep`, place it with `--dir`), resolves the app's dependencies, creates a site, and starts the server.
 
 ## Creating a new app
 
@@ -195,15 +191,7 @@ weg update                  # Update all apps within the current Frappe version
 weg update frappe           # Update one app
 weg update --pull           # Only pull code, skip dependency install
 weg update --no-build       # Skip asset rebuild
-
-weg upgrade                 # Move to the NEXT major version (14 → 15 → 16 → develop)
-weg upgrade --dry-run       # Show current → next without changing anything
-weg upgrade --no-migrate    # Skip database migrations
 ```
-
-`weg upgrade` handles the full process: updates configuration, regenerates the devbox environment (Python/Node versions), checks out the new frappe branch, reinstalls Python and Node dependencies, and runs database migrations.
-
-To update weg itself: `weg self update`.
 
 ## Sites
 
@@ -220,7 +208,6 @@ weg site restore db.sql.gz --files files.tar.gz
 weg site password                             # Reset Administrator password (prompts)
 weg site password --logout-all-sessions
 
-weg site maintenance on                       # Only Administrator can log in
 weg site hosts add                            # Add sites to /etc/hosts (needs sudo)
 weg site config get                           # site_config.json access
 weg site config set custom_key value
@@ -264,11 +251,10 @@ weg doc field set User Administrator enabled 0
 ### Database
 
 ```bash
-weg db migrate                                # Run migrations (alias: weg migrate)
+weg db migrate                                # Run migrations
 weg db console                                # Interactive MariaDB/Postgres shell
 weg db query "SELECT name, email FROM tabUser LIMIT 5"
 echo "SELECT 1" | weg db query -              # From stdin
-weg db trim --days 30                         # Trim log tables
 ```
 
 ### Python
@@ -324,19 +310,6 @@ weg remote sync -m "Add priority field"       # Pull, commit, push in one step
 weg remote info
 ```
 
-### Workspace: edit scripts as real source files
-
-Server/Client Scripts live inside JSON documents, which editors can't help with. The workspace extracts them into typed files:
-
-```bash
-weg workspace expand          # JSON → weg_workspace/*.py, *.js, *.sql, *.html
-# ...edit with full IDE support...
-weg workspace collapse        # Pack changes back into the JSON
-weg workspace status          # What's out of sync
-weg workspace watch           # Auto-collapse on save
-weg workspace init            # Set up with pre-commit hooks
-```
-
 ## Logs
 
 ```bash
@@ -369,7 +342,6 @@ For faster shell startup, write the output to your completions directory instead
 
 ```bash
 weg doctor          # Project health: devbox, services, site config, symlinks, Python
-weg self doctor     # System compatibility: OS, required tools
 ```
 
 `weg doctor` exits non-zero when a check fails, so it works as a CI gate.
@@ -388,7 +360,7 @@ On NixOS, or anywhere a flake provides your dev shell, add `pkgs.devbox` to the 
 redis==4.5.5
 ```
 
-**"not a weg-managed project"** — run `weg init` in the project directory first, or use `weg new` / `weg create` to start fresh.
+**"not a weg-managed project"** — run `weg init` in the project directory first, or use `weg new` to start fresh.
 
 **Running from outside the project** — use `-C`:
 
