@@ -34,8 +34,10 @@ func TestPathSegment(t *testing.T) {
 
 func TestCheckExportPath(t *testing.T) {
 	ok := []string{"projects/server_script/calc.json", "_/doctype/x/x.json", "modules.txt"}
-	bad := []string{"", "../x.json", "a/../../x.json", "a/../b.json", "/etc/x.json", "./a.json",
-		".git/hooks/x.json", ".weg/site.toml", "a//b.json"}
+	bad := []string{
+		"", "../x.json", "a/../../x.json", "a/../b.json", "/etc/x.json", "./a.json",
+		".git/hooks/x.json", ".weg/site.toml", "a//b.json",
+	}
 	for _, p := range ok {
 		if err := CheckExportPath(p); err != nil {
 			t.Errorf("CheckExportPath(%q) = %v, want nil", p, err)

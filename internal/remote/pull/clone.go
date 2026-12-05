@@ -26,15 +26,13 @@ import (
 	"github.com/gavindsouza/weg/internal/workspace"
 )
 
-// CloneOptions holds the clone command's flags. SavePushBaseline records
-// the clone's HEAD as the push baseline; the push command owns it. Events
-// receives the clone's progress, and Prompt asks for the credentials the
-// flags, environment and saved credentials do not give; without a Prompt
-// the clone cannot ask, as with NonInteractive. Runner starts git.
+// CloneOptions holds the clone command's flags. Events receives the clone's
+// progress, and Prompt asks for the credentials the flags, environment and
+// saved credentials do not give; without a Prompt the clone cannot ask, as
+// with NonInteractive. Runner starts git.
 type CloneOptions struct {
 	APIKey, APISecret, Modules, Exclude string
 	NonInteractive, NoHistory           bool
-	SavePushBaseline                    func(dir string)
 	Events                              Sink
 	Prompt                              Prompter
 	Runner                              run.Runner
@@ -85,7 +83,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	// Check if directory already exists. A dir holding a staged version cache is
 	// a resumable partial clone: keep the expensive cache, wipe the rest, rebuild.
 	if _, err := os.Stat(dirName); err == nil {
-		if _, err := os.Stat(filepath.Join(dirName, ".weg", "tmp", "versions")); err == nil {
+		if _, err := os.Stat(filepath.Join(dirName, export.VersionCacheDir)); err == nil {
 			e.step("Resuming previous clone (reusing cached version history)...")
 			if err := export.ResetForResume(dirName); err != nil {
 				return fmt.Errorf("failed to prepare resume: %w", err)
@@ -246,7 +244,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	}
 
 	// Create directory
-	if err := os.MkdirAll(dirName, 0755); err != nil {
+	if err := export.Create(dirName); err != nil {
 		return fmt.Errorf("failed to create directory: %w", err)
 	}
 
@@ -278,8 +276,8 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	}
 
 	// Create modules.txt
-	modulesFile := filepath.Join(dirName, "modules.txt")
-	if err := os.WriteFile(modulesFile, []byte(""), 0644); err != nil {
+	modulesFile := filepath.Join(dirName, export.ModulesFile)
+	if err := export.CreateModules(modulesFile); err != nil {
 		return fmt.Errorf("failed to create modules.txt: %w", err)
 	}
 
@@ -353,8 +351,9 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 
 	// Everything in HEAD came from the site, so record it as the push baseline.
 	// Without this, the first `weg remote push` diffs against the root commit
-	// and replays the entire reconstructed history back at the site.
-	opts.SavePushBaseline(dirName)
+	// and replays the entire reconstructed history back at the site. The
+	// clone is complete by now, so an interrupt does not skip it.
+	e.savePushBaseline(context.WithoutCancel(ctx), dirName)
 
 	// Summary
 	e.step("")
@@ -491,7 +490,7 @@ func (e *historyFallbackError) Unwrap() error { return e.err }
 func (e *engine) replayHistory(ctx context.Context, run historyRun, touched map[string]bool) error {
 	gitCtx := context.WithoutCancel(ctx)
 	dirName, fetcher, result := run.dir, run.fetcher, run.result
-	tmpDir := filepath.Join(dirName, ".weg", "tmp", "versions")
+	tmpDir := filepath.Join(dirName, export.VersionCacheDir)
 	touchExport := func() {
 		for _, ent := range result.Entities {
 			// A refused path is never written, so there is nothing to restore.
@@ -685,8 +684,9 @@ func (e *engine) replayHistory(ctx context.Context, run historyRun, touched map[
 
 	e.step("Reconstructed %d commits from version history", commitCount)
 
-	// Success: drop the staging cache.
-	os.RemoveAll(filepath.Join(dirName, ".weg", "tmp"))
+	// Success: drop the staging cache. One left behind only takes disk
+	// space, and the next run replaces it, so a failure is ignored.
+	_ = export.RemoveCache(dirName)
 	return nil
 }
 
@@ -822,15 +822,13 @@ func readLocalState(ctx context.Context, git gitx.Git, dir string) localState {
 		return st
 	}
 	revs := [][]string{{"HEAD"}}
-	if data, err := os.ReadFile(filepath.Join(dir, ".weg", "last_push_commit")); err == nil {
-		if base := strings.TrimSpace(string(data)); base != "" {
-			if !git.IsCommit(ctx, dir, base) {
-				st.err = fmt.Errorf("the push baseline %s in .weg/last_push_commit is not a commit here", base)
-				return st
-			}
-			st.hasBaseline = true
-			revs = append(revs, []string{base, "HEAD"})
+	if base, ok := export.ReadPushBaseline(dir); ok && base != "" {
+		if !git.IsCommit(ctx, dir, base) {
+			st.err = fmt.Errorf("the push baseline %s in .weg/last_push_commit is not a commit here", base)
+			return st
 		}
+		st.hasBaseline = true
+		revs = append(revs, []string{base, "HEAD"})
 	}
 	for _, r := range revs {
 		out, err := git.DiffNameOnly(ctx, dir, "", r...)
@@ -928,7 +926,7 @@ func (e *engine) restoreExport(ctx context.Context, dir, startHead string, touch
 			return err
 		}
 		for _, p := range remove {
-			if err := os.Remove(filepath.Join(dir, p)); err != nil && !os.IsNotExist(err) {
+			if err := export.RemoveLeftover(dir, p); err != nil {
 				e.warn("Could not remove %s left by the failed pull: %v", p, err)
 			}
 		}
@@ -1015,6 +1013,19 @@ repos:
 	e.step("Workspace initialized")
 }
 
+// savePushBaseline records the HEAD of the export at dir as its push
+// baseline. An unborn HEAD records nothing, and a failed write is reported:
+// the clone itself succeeded.
+func (e *engine) savePushBaseline(ctx context.Context, dir string) {
+	head := e.git.Head(ctx, dir)
+	if head == "" {
+		return
+	}
+	if err := export.WritePushBaseline(dir, head); err != nil {
+		e.warn("Could not record the push baseline: %v", err)
+	}
+}
+
 // writeAllEntities writes the current state of every entity to disk and updates
 // modules.txt. Used for --no-history clones and as a fallback whenever version
 // history is unavailable, so the working tree is never left empty.
@@ -1034,14 +1045,7 @@ func (e *engine) writeAllEntities(dirName string, entities []remote.Entity, modu
 		mods[entity.Module] = true
 	}
 
-	// Sorted, so the same module set always writes the same file.
-	moduleList := make([]string, 0, len(mods))
-	for m := range mods {
-		moduleList = append(moduleList, m)
-	}
-	sort.Strings(moduleList)
-	modulesContent := strings.Join(moduleList, "\n") + "\n"
-	if err := os.WriteFile(modulesFile, []byte(modulesContent), 0644); err != nil {
+	if err := export.WriteModules(modulesFile, mods); err != nil {
 		return fmt.Errorf("failed to write %s: %w", modulesFile, err)
 	}
 	if len(failed) > 0 {

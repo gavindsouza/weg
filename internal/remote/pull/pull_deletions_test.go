@@ -461,6 +461,36 @@ func TestAdvancePushBaseline(t *testing.T) {
 	}
 }
 
+// A clone records its HEAD as the push baseline, the bare hash as push
+// writes it; an unborn HEAD records nothing, and a failed write is a
+// warning, not a failed clone.
+func TestSavePushBaseline(t *testing.T) {
+	dir := t.TempDir()
+	gitRun(t, dir, "init", "-q")
+	baseline := filepath.Join(dir, ".weg", "last_push_commit")
+	e := newTestEngine(t)
+	e.savePushBaseline(t.Context(), dir)
+	if _, err := os.Stat(baseline); !os.IsNotExist(err) {
+		t.Errorf("unborn HEAD wrote a baseline: %v", err)
+	}
+
+	os.WriteFile(filepath.Join(dir, "a.json"), []byte("{}"), 0o644)
+	gitRun(t, dir, "add", "a.json")
+	gitRun(t, dir, "commit", "-q", "-m", "base")
+	head := gitRun(t, dir, "rev-parse", "HEAD")
+	e.savePushBaseline(t.Context(), dir)
+	if b, _ := os.ReadFile(baseline); string(b) != head {
+		t.Errorf("baseline = %q, want %q", b, head)
+	}
+
+	os.RemoveAll(filepath.Join(dir, ".weg"))
+	os.WriteFile(filepath.Join(dir, ".weg"), nil, 0o644) // a file where the directory goes
+	e.savePushBaseline(t.Context(), dir)
+	if !recorded(t, e).has(EventWarn, "Could not record the push baseline") {
+		t.Errorf("no warning for a failed write: %v", recorded(t, e).events)
+	}
+}
+
 // When the push baseline stays because local work is unpushed, the files
 // the pull removed are named in warnings, since the next push lists them as
 // deletions.

@@ -3,15 +3,15 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 Writing fetched entities to their files in an export.
 */
+
 package export
 
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
+	"github.com/gavindsouza/weg/internal/fsutil"
 	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
@@ -23,23 +23,14 @@ func WriteEntity(baseDir string, entity site.Entity) error {
 		return err
 	}
 
-	// Create directory
-	dir := filepath.Dir(fullPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("failed to create directory %s: %w", dir, err)
-	}
-
-	// Marshal to JSON with indentation
 	data, err := json.MarshalIndent(entity.Data, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal entity: %w", err)
 	}
-
-	// Write file
-	if err := os.WriteFile(fullPath, data, 0644); err != nil {
+	// AtomicWrite creates the parent directories as well.
+	if err := fsutil.AtomicWrite(fullPath, data, 0o644); err != nil {
 		return fmt.Errorf("failed to write file %s: %w", fullPath, err)
 	}
-
 	return nil
 }
 

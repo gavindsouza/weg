@@ -6,8 +6,6 @@ package pull
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -118,13 +116,12 @@ func (e *engine) advancePushBaseline(ctx context.Context, dir, startHead string,
 	if startHead == "" || head == "" || head == startHead {
 		return
 	}
-	path := filepath.Join(dir, ".weg", "last_push_commit")
-	data, err := os.ReadFile(path)
-	if err != nil {
+	base, ok := export.ReadPushBaseline(dir)
+	if !ok {
 		return
 	}
-	if clean && strings.TrimSpace(string(data)) == startHead {
-		if err := os.WriteFile(path, []byte(head), 0o644); err != nil {
+	if clean && base == startHead {
+		if err := export.WritePushBaseline(dir, head); err != nil {
 			e.warn("Could not update the push baseline: %v", err)
 		}
 		return
@@ -214,7 +211,7 @@ func (e *engine) pullWithHistory(ctx context.Context, config *remote.SiteConfig,
 		dir:           ".",
 		siteURL:       config.Site.URL,
 		frappeVersion: config.Site.Frappe.Version,
-		modulesFile:   "modules.txt",
+		modulesFile:   export.ModulesFile,
 		fetcher:       fetcher,
 		result:        result,
 		since:         config.Sync.LastSync,

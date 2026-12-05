@@ -38,12 +38,10 @@ func Segment(name string) string {
 // or <module>/<type>/<name>/<name>.json for DocTypes and Reports.
 func FilePath(entityType site.EntityType, name, module string) string {
 	mod, file := Segment(module), Segment(name)
-	switch entityType {
-	case site.EntityDocType, site.EntityReport:
+	if entityType == site.EntityDocType || entityType == site.EntityReport {
 		return filepath.Join(mod, string(entityType), file, file+".json")
-	default:
-		return filepath.Join(mod, string(entityType), file+".json")
 	}
+	return filepath.Join(mod, string(entityType), file+".json")
 }
 
 // CheckExportPath returns an error unless rel is a clean relative path that

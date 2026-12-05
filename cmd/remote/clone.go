@@ -65,15 +65,14 @@ func init() {
 func runClone(cobraCmd *cobra.Command, args []string) error {
 	ios := iostreams.System()
 	return pull.Clone(cobraCmd.Context(), args, pull.CloneOptions{
-		APIKey:           cloneAPIKey,
-		APISecret:        cloneAPISecret,
-		Modules:          cloneModules,
-		Exclude:          cloneExclude,
-		NonInteractive:   cloneNonInteractive,
-		NoHistory:        cloneNoHistory,
-		SavePushBaseline: saveLastPushCommit,
-		Events:           newStderrSink(ios),
-		Prompt:           newStdinPrompter(ios),
-		Runner:           run.Exec{},
+		APIKey:         cloneAPIKey,
+		APISecret:      cloneAPISecret,
+		Modules:        cloneModules,
+		Exclude:        cloneExclude,
+		NonInteractive: cloneNonInteractive,
+		NoHistory:      cloneNoHistory,
+		Events:         newStderrSink(ios),
+		Prompt:         newStdinPrompter(ios),
+		Runner:         run.Exec{},
 	})
 }
