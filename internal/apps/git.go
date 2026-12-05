@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/gavindsouza/weg/internal/fsutil"
 )
 
 // CloneRepo clones a git repository to the specified path.
@@ -41,23 +43,44 @@ func CloneRepo(url, branch, destPath string, quiet bool) error {
 	return nil
 }
 
-// Checkout switches to a different branch
-func Checkout(repoPath, branch string) error {
-	// Fetch the branch first
-	fetchCmd := exec.Command("git", "fetch", "origin", branch)
-	fetchCmd.Dir = repoPath
-	if err := fetchCmd.Run(); err != nil {
-		return fmt.Errorf("git fetch failed: %w", err)
+// runGit runs git in dir and keeps its output in the error.
+func runGit(dir string, args ...string) error {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git %s failed: %w\n%s", args[0], err, out)
 	}
-
-	// Checkout
-	checkoutCmd := exec.Command("git", "checkout", branch)
-	checkoutCmd.Dir = repoPath
-	if err := checkoutCmd.Run(); err != nil {
-		return fmt.Errorf("git checkout failed: %w", err)
-	}
-
 	return nil
+}
+
+// Checkout switches to a different branch or tag.
+// weg clones with --depth 1 (single-branch): fetch into a real ref, not just
+// FETCH_HEAD, and keep a shallow clone shallow.
+func Checkout(repoPath, branch string) error {
+	fetch := []string{"fetch", "origin"}
+	if fsutil.FileExists(filepath.Join(repoPath, ".git", "shallow")) {
+		fetch = []string{"fetch", "--depth", "1", "origin"}
+	}
+	err := runGit(repoPath, append(fetch, "+refs/heads/"+branch+":refs/remotes/origin/"+branch)...)
+	if err != nil {
+		if tagErr := runGit(repoPath, append(fetch, "+refs/tags/"+branch+":refs/tags/"+branch)...); tagErr != nil {
+			// Last resort: a commit SHA, fetched by name and checked out detached.
+			if shaErr := runGit(repoPath, append(fetch, branch)...); shaErr != nil {
+				return fmt.Errorf("%s is not a branch, tag or commit on origin: %w", branch, err)
+			}
+			return runGit(repoPath, "checkout", "--detach", "FETCH_HEAD")
+		}
+		return runGit(repoPath, "checkout", branch)
+	}
+	if runGit(repoPath, "checkout", branch) == nil {
+		return nil
+	}
+	// A single-branch clone cannot guess origin/<branch>; widen the remote so
+	// checkout creates a tracking branch.
+	if err := runGit(repoPath, "remote", "set-branches", "--add", "origin", branch); err != nil {
+		return err
+	}
+	return runGit(repoPath, "checkout", branch)
 }
 
 // Pull updates the repository
