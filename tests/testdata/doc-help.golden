@@ -1,25 +1,28 @@
-Create, read, update, and delete Frappe documents.
+Read documents from a Frappe site.
+
+Where it runs: with --url the command goes over the site's REST API with the
+API key and secret from --api-key and --api-secret, WEG_API_KEY and
+WEG_API_SECRET, or the stored credential. Inside an export it goes to the
+export's site the same way. Otherwise it runs on the local bench, on the site
+named by --site, WEG_SITE or the project's default, as --user.
+
+Output: data goes to stdout only; notes and what Frappe or an app prints go to
+stderr. --json prints the result as JSON and --jq filters it.
+
+Exit codes: 0 on success; 1 when Frappe or the site failed; 2 on a usage
+error; 3 when the request was refused; 130 when interrupted.
 
 Examples:
-  weg doc get User Administrator           # Get a document
-  weg doc list User --limit 10             # List documents
-  weg doc delete User test@test.com        # Delete document
-  weg doc rename User old-name new-name    # Rename document
-  weg doc export User Administrator        # Export to JSON
-  weg doc import user.json                 # Import from JSON
-  weg doc field get User Administrator email  # Get field value
+  weg doc get User Administrator
+  weg doc list ToDo --filters '{"status":"Open"}' --fields name,description
+  weg doc get ToDo x --url https://erp.example.com --json
 
 Usage:
   weg doc [command]
 
 Available Commands:
-  delete      Delete a document
-  export      Export a document to JSON
-  field       Get or set document field values
-  get         Get a document
-  import      Import a document from JSON
-  list        List documents
-  rename      Rename a document
+  get         Print a document as JSON
+  list        List documents of a doctype
 
 Flags:
   -h, --help   help for doc

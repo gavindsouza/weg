@@ -33,8 +33,7 @@ Site & Data:
   api         Make API calls to Frappe sites
   call        Call a whitelisted Frappe method
   db          Database operations
-  doc         Document operations
-  doctype     DocType operations
+  doc         Read documents
   exec        Run a command in the bench context
   py          Run Python with frappe context pre-loaded
   site        Manage Frappe sites

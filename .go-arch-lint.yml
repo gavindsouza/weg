@@ -71,6 +71,10 @@ components:
   clishell:
     in: internal/cli/shell
 
+  # The doc command group.
+  clidoc:
+    in: internal/cli/doc
+
   sitetoml:
     in: internal/files/sitetoml
 
@@ -342,6 +346,15 @@ deps:
       - progress
       - pull
       - push
+  clidoc:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - frappe
+      - frappetarget
   clishell:
     mayDependOn:
       - cmdutil
