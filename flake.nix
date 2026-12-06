@@ -23,6 +23,8 @@
             lefthook
             yq-go
             jq
+            ruff
+            (python3.withPackages (ps: [ ps.pytest ]))
             gnumake
             git
           ];

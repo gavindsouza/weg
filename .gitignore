@@ -7,6 +7,10 @@ weg-*
 *.test
 *.out
 
+# Python (the embedded helper's tests)
+__pycache__/
+.pytest_cache/
+
 # Go
 vendor/
 coverage.out

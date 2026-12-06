@@ -7,13 +7,13 @@ SHELL := bash
 .SHELLFLAGS := -euo pipefail -c
 
 BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)
-TOOLS := go gofmt golangci-lint go-arch-lint deadcode govulncheck shellcheck actionlint zizmor yq jq
+TOOLS := go gofmt golangci-lint go-arch-lint deadcode govulncheck shellcheck actionlint zizmor yq jq python3 ruff
 
-.PHONY: check check-fast tools fmt fmt-check vet lint workflows lint-changed arch legacy deadcode confinement gates test test-short build vuln
+.PHONY: check check-fast tools fmt fmt-check vet lint workflows lint-changed arch legacy deadcode confinement gates test test-short build vuln helper
 
-check: tools fmt-check vet lint workflows arch legacy deadcode confinement gates test build vuln
+check: tools fmt-check vet lint workflows arch legacy deadcode confinement gates helper test build vuln
 
-check-fast: tools fmt-check lint-changed arch test-short
+check-fast: tools fmt-check lint-changed arch helper test-short
 
 tools:
 	@for t in $(TOOLS); do \
@@ -62,6 +62,13 @@ confinement:
 # the pull request's base: scripts/gate-compare.sh <base-rev>.
 gates:
 	scripts/gate-compare-selftest.sh
+
+# The embedded helper runs inside the bench's Python, so it has its own
+# lint, format check and pytest suite.
+helper:
+	ruff check --no-cache internal/frappe/helper
+	ruff format --no-cache --check internal/frappe/helper
+	PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q -p no:cacheprovider internal/frappe/helper/tests
 
 test:
 	go test -race -shuffle=on -count=1 ./...
