@@ -64,7 +64,7 @@ func runHistory(
 ) ([]ReconstructedCommit, *HistoryResult) {
 	t.Helper()
 	var commits []ReconstructedCommit
-	res, err := f.StreamHistory(tmpDir, custom, entities, nil, opts, func(c ReconstructedCommit) error {
+	res, err := f.StreamHistory(t.Context(), tmpDir, custom, entities, nil, opts, func(c ReconstructedCommit) error {
 		commits = append(commits, c)
 		return nil
 	})

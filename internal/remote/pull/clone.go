@@ -668,7 +668,7 @@ func (e *engine) replayCommits(
 		return u
 	}
 	e.step("Reconstructing history...")
-	hist, err := r.fetcher.StreamHistory(r.tmpDir, customDoctypes, r.result.Entities, users, opts,
+	hist, err := r.fetcher.StreamHistory(ctx, r.tmpDir, customDoctypes, r.result.Entities, users, opts,
 		func(c history.ReconstructedCommit) error { return e.replayCommit(ctx, gitCtx, r, c) })
 	if err == nil && ctx.Err() != nil {
 		// A window that replayed nothing never reached replayCommit's check,
@@ -728,6 +728,9 @@ func (e *engine) reportReplay(hist *history.HistoryResult) {
 	}
 	if hist.DeletionsUnexported > 0 {
 		e.step("Skipped %d deletions of documents outside the export", hist.DeletionsUnexported)
+	}
+	for _, dt := range hist.FieldTypesUnread {
+		e.warn("Could not read the field types of %s; formatted fields are carried by the reconcile commit", dt)
 	}
 	n := len(hist.Dropped)
 	if n == 0 {

@@ -9,11 +9,12 @@ import (
 	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
-// newTestFetcher builds a Fetcher with a default site config and no client.
-// StreamHistory and enabledVersionedDoctypes only touch f.Config.
+// newTestFetcher builds a Fetcher with a default site config, no client and
+// the field meta of the doctypes the tests replay already read: StreamHistory
+// and enabledVersionedDoctypes then only touch f.Config and f.meta.
 func newTestFetcher(t *testing.T) *Fetcher {
 	t.Helper()
-	return &Fetcher{Config: site.NewSiteConfig("https://test.example", "test")}
+	return &Fetcher{Config: site.NewSiteConfig("https://test.example", "test"), meta: testMeta()}
 }
 
 // writeVersionJSONL stages version records for a doctype the way
@@ -102,7 +103,7 @@ func TestStreamHistory_ChronologicalForwardStates(t *testing.T) {
 	}
 
 	var commits []ReconstructedCommit
-	res, err := f.StreamHistory(tmpDir, map[string]bool{}, nil, staticUsers(users), HistoryOptions{},
+	res, err := f.StreamHistory(t.Context(), tmpDir, map[string]bool{}, nil, staticUsers(users), HistoryOptions{},
 		func(c ReconstructedCommit) error {
 			commits = append(commits, c)
 			return nil
@@ -197,10 +198,11 @@ func TestStreamHistory_MalformedVersionData(t *testing.T) {
 	)
 
 	var commits []ReconstructedCommit
-	res, err := f.StreamHistory(tmpDir, map[string]bool{}, nil, nil, HistoryOptions{}, func(c ReconstructedCommit) error {
-		commits = append(commits, c)
-		return nil
-	})
+	res, err := f.StreamHistory(t.Context(), tmpDir, map[string]bool{}, nil, nil, HistoryOptions{},
+		func(c ReconstructedCommit) error {
+			commits = append(commits, c)
+			return nil
+		})
 	if err != nil {
 		t.Fatalf("StreamHistory: %v", err)
 	}

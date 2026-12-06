@@ -156,9 +156,42 @@ func (s *fakeSite) handleMethod(w http.ResponseWriter, r *http.Request, method s
 		reply(w, http.StatusOK, map[string]any{"message": map[string]any{"time_zone": siteTimeZone}})
 	case "frappe.client.get_list":
 		s.handleGetList(w, r)
+	case "frappe.desk.form.load.getdoctype":
+		s.handleMeta(w, r.URL.Query().Get("doctype"))
 	default:
 		s.unknown(w, r)
 	}
+}
+
+// handleMeta answers frappe.desk.form.load.getdoctype for a doctype the
+// site has documents of: each field they carry, typed Int when its value is
+// a number and Data otherwise, both of which a replay applies as recorded.
+func (s *fakeSite) handleMeta(w http.ResponseWriter, doctype string) {
+	s.mu.Lock()
+	types := map[string]string{}
+	for key, doc := range s.docs {
+		if !strings.HasPrefix(key, doctype+"/") {
+			continue
+		}
+		for field, value := range doc {
+			switch value.(type) {
+			case float64, int:
+				types[field] = "Int"
+			default:
+				types[field] = "Data"
+			}
+		}
+	}
+	s.mu.Unlock()
+	if len(types) == 0 {
+		reply(w, http.StatusNotFound, map[string]any{"exc_type": "DoesNotExistError"})
+		return
+	}
+	fields := []any{}
+	for _, name := range slices.Sorted(maps.Keys(types)) {
+		fields = append(fields, map[string]any{"fieldname": name, "fieldtype": types[name]})
+	}
+	reply(w, http.StatusOK, map[string]any{"docs": []any{map[string]any{"name": doctype, "fields": fields}}})
 }
 
 // handleGetList answers frappe.client.get_list, whose arguments come in

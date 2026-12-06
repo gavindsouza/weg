@@ -58,6 +58,10 @@ type fakeHistorySite struct {
 	// request for any other doctype is unexpected.
 	listed       map[string]bool
 	versionCalls atomic.Int32 // Version requests come in parallel
+	// metaStatus, by doctype, is the status a field meta read
+	// (frappe.desk.form.load.getdoctype) answers with instead of siteMeta.
+	metaStatus map[string]int
+	metaCalls  atomic.Int32
 	// beforeVersions, when set, is called with each Version list request's
 	// query before it is answered, so a test can change the rows between
 	// pages.
@@ -89,6 +93,9 @@ func (s *fakeHistorySite) handle(w http.ResponseWriter, r *http.Request) {
 
 	case "/api/resource/Version":
 		s.serveVersions(w, q)
+
+	case "/api/method/frappe.desk.form.load.getdoctype":
+		s.serveMeta(w, q.Get("doctype"))
 
 	case "/api/resource/User":
 		var data []map[string]any

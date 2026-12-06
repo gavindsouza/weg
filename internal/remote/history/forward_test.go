@@ -19,16 +19,17 @@ func diff(t *testing.T, raw string) map[string]any {
 // create → change a field → add a child row → remove that child row.
 // This is the core design assumption: no current state is needed.
 func TestApplyVersionForward_Lifecycle(t *testing.T) {
+	dec := testDoc(t)
 	var state map[string]any // nil == entity does not exist yet
 
 	// creation: first version sets initial fields
-	state = applyVersionForward(state, diff(t, `{"changed":[["label","","Todo"],["module","","Custom"]]}`))
+	state = applyVersionForward(state, diff(t, `{"changed":[["label","","Todo"],["module","","Custom"]]}`), dec)
 	if state["label"] != "Todo" || state["module"] != "Custom" {
 		t.Fatalf("after create: %v", state)
 	}
 
 	// change a field to a new value
-	state = applyVersionForward(state, diff(t, `{"changed":[["label","Todo","Task"]]}`))
+	state = applyVersionForward(state, diff(t, `{"changed":[["label","Todo","Task"]]}`), dec)
 	if state["label"] != "Task" {
 		t.Fatalf("after change: label=%v", state["label"])
 	}
@@ -37,14 +38,14 @@ func TestApplyVersionForward_Lifecycle(t *testing.T) {
 	}
 
 	// add a child row
-	state = applyVersionForward(state, diff(t, `{"added":[["fields",{"name":"r1","fieldname":"priority"}]]}`))
+	state = applyVersionForward(state, diff(t, `{"added":[["fields",{"name":"r1","fieldname":"priority"}]]}`), dec)
 	rows, _ := state["fields"].([]any)
 	if len(rows) != 1 {
 		t.Fatalf("after add: rows=%v", state["fields"])
 	}
 
 	// remove the child row by name
-	state = applyVersionForward(state, diff(t, `{"removed":[["fields",{"name":"r1"}]]}`))
+	state = applyVersionForward(state, diff(t, `{"removed":[["fields",{"name":"r1"}]]}`), dec)
 	if rows, _ := state["fields"].([]any); len(rows) != 0 {
 		t.Fatalf("after remove: rows=%v", state["fields"])
 	}
@@ -52,9 +53,10 @@ func TestApplyVersionForward_Lifecycle(t *testing.T) {
 
 // Adding two rows then removing one leaves exactly the other.
 func TestApplyVersionForward_ChildRowIdentity(t *testing.T) {
+	dec := testDoc(t)
 	state := applyVersionForward(nil, diff(t,
-		`{"added":[["fields",{"name":"a","fieldname":"x"}],["fields",{"name":"b","fieldname":"y"}]]}`))
-	state = applyVersionForward(state, diff(t, `{"removed":[["fields",{"name":"a"}]]}`))
+		`{"added":[["fields",{"name":"a","fieldname":"x"}],["fields",{"name":"b","fieldname":"y"}]]}`), dec)
+	state = applyVersionForward(state, diff(t, `{"removed":[["fields",{"name":"a"}]]}`), dec)
 	rows, _ := state["fields"].([]any)
 	if len(rows) != 1 {
 		t.Fatalf("expected 1 row, got %v", rows)
@@ -68,7 +70,7 @@ func TestApplyVersionForward_ChildRowIdentity(t *testing.T) {
 // Malformed diffs must be ignored, not panic.
 func TestApplyVersionForward_Malformed(t *testing.T) {
 	state := applyVersionForward(nil, diff(t,
-		`{"changed":[["only-two","x"]],"added":["not-an-array"],"removed":[[123,{}]]}`))
+		`{"changed":[["only-two","x"]],"added":["not-an-array"],"removed":[[123,{}]]}`), testDoc(t))
 	if len(state) != 0 {
 		t.Fatalf("malformed diff mutated state: %v", state)
 	}
@@ -112,8 +114,8 @@ func TestRevertVersion_InvertsForward(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			after := applyVersionForward(deepCopyMap(tt.before), diff(t, tt.diff))
-			back := revertVersion(deepCopyMap(after), diff(t, tt.diff))
+			after := applyVersionForward(deepCopyMap(tt.before), diff(t, tt.diff), testDoc(t))
+			back := revertVersion(deepCopyMap(after), diff(t, tt.diff), testDoc(t))
 			want, err := json.Marshal(tt.before)
 			if err != nil {
 				t.Fatalf("marshal before: %v", err)
@@ -133,38 +135,13 @@ func TestRevertVersion_InvertsForward(t *testing.T) {
 // not null.
 func TestApplyVersionForward_EmptiedTableStaysList(t *testing.T) {
 	state := applyVersionForward(map[string]any{"fields": []any{map[string]any{"name": "a"}}},
-		diff(t, `{"removed":[["fields",{"name":"a"}]]}`))
+		diff(t, `{"removed":[["fields",{"name":"a"}]]}`), testDoc(t))
 	b, err := json.Marshal(state)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
 	if string(b) != `{"fields":[]}` {
 		t.Fatalf("got %s, want an empty list", b)
-	}
-}
-
-// Frappe records some values in display form; a numeric string replayed
-// onto a numeric field stays a number, anything else is taken as recorded.
-func TestApplyVersionForward_KeepsNumericKind(t *testing.T) {
-	tests := []struct {
-		current any
-		value   any
-		want    any
-	}{
-		{float64(3), "4", float64(4)},
-		{float64(3), "4.5", 4.5},
-		{float64(3), "", ""},
-		{float64(3), "abc", "abc"},
-		{"3", "4", "4"},
-		{nil, "4", "4"},
-		{float64(0), float64(1), float64(1)},
-	}
-	for _, tt := range tests {
-		state := applyVersionForward(map[string]any{"f": tt.current},
-			map[string]any{"changed": []any{[]any{"f", tt.current, tt.value}}})
-		if state["f"] != tt.want {
-			t.Errorf("current %#v + %#v = %#v, want %#v", tt.current, tt.value, state["f"], tt.want)
-		}
 	}
 }
 
@@ -192,12 +169,12 @@ func TestSetFieldsIgnoresContextKeys(t *testing.T) {
 		data := diff(t, `{"changed":[["`+key+`","a","b"],["label","A","B"]],`+
 			`"row_changed":[["fields",1,"r1",[["`+key+`","a","b"]]]]}`)
 		state := map[string]any{"label": "A", "fields": []any{map[string]any{"name": "r1"}}}
-		state = applyVersionForward(state, data)
+		state = applyVersionForward(state, data, testDoc(t))
 		row := findRow(state["fields"], "r1")
 		if _, set := state[key]; set || row[key] != nil || state["label"] != "B" {
 			t.Errorf("forward with %s: %v", key, state)
 		}
-		state = revertVersion(state, data)
+		state = revertVersion(state, data, testDoc(t))
 		if _, set := state[key]; set || state["label"] != "A" {
 			t.Errorf("backward with %s: %v", key, state)
 		}
@@ -221,14 +198,14 @@ func TestApplyVersionForward_RenumbersRows(t *testing.T) {
 		"columns": []any{row("x", 5)},
 	}
 	data := diff(t, `{"added":[["states",{"name":"n","idx":2}]],"removed":[["states",{"name":"c","idx":3}]]}`)
-	state = applyVersionForward(state, data)
+	state = applyVersionForward(state, data, testDoc(t))
 	if got := idxs(state["states"]); len(got) != 3 || got[0] != 1 || got[1] != 2 || got[2] != 3 {
 		t.Errorf("states idx after the change = %v, want [1 2 3]", got)
 	}
 	if got := idxs(state["columns"]); got[0] != 5 {
 		t.Errorf("untouched table renumbered: %v", got)
 	}
-	state = revertVersion(state, data)
+	state = revertVersion(state, data, testDoc(t))
 	names := ""
 	for _, r := range rowList(state["states"]) {
 		names += getString(r, "name")

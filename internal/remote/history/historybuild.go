@@ -72,6 +72,11 @@ type HistoryResult struct {
 	Unexported    int             // Versions of documents outside the export (system generated, deleted unseen)
 	Dropped       []string        // Versions whose data could not be parsed, one reason each
 
+	// FieldTypesUnread names the doctypes whose field meta could not be
+	// read, with the reason. Their Versions changed only name and
+	// docstatus before each document's last commit (decode.go).
+	FieldTypesUnread []string
+
 	Deletions           int // deletions replayed as commits
 	DeletionsUnexported int // deletions of documents the export did not hold
 }
@@ -89,8 +94,10 @@ type HistoryResult struct {
 //
 // Versions of documents outside the export are counted, and a Version whose
 // data cannot be parsed is dropped and named, in the result; the error return
-// is reserved for I/O failures and emit errors.
+// is reserved for I/O failures and emit errors. ctx bounds the reads of the
+// field meta the replay decodes Version values by.
 func (f *Fetcher) StreamHistory(
+	ctx context.Context,
 	tmpDir string,
 	customDoctypes map[string]bool,
 	entities []site.Entity,
@@ -107,10 +114,13 @@ func (f *Fetcher) StreamHistory(
 		return nil, err
 	}
 
-	// Pass 2: replay.
+	// Pass 2: replay, reading the recorded values by the site's field meta.
 	r := newHistoryReplay(h, opts.Baseline, plan, ownerInfo(users, plan.owners), emit)
+	r.decoders = func(doctype string) decoder { return f.decoderOf(ctx, doctype) }
 	stats, err := w.walk(r.replay)
-	return r.finish(stats), err
+	res := r.finish(stats)
+	res.FieldTypesUnread = f.metaUnread
+	return res, err
 }
 
 // newHistoryWalker builds the walker of a run. A pull also replays a
@@ -215,6 +225,9 @@ type historyReplay struct {
 	undo     map[string][]map[string]any // from the plan: diffs to undo
 	inserted map[string]bool             // from the plan: units with an insert Version
 
+	// decoders reads the Version values of a doctype's fields.
+	decoders func(doctype string) decoder
+
 	// unknownAfterDeletion counts changes to documents created again after
 	// their deletion and gone again now.
 	unknownAfterDeletion int
@@ -285,12 +298,18 @@ func (r *historyReplay) fileState(ref unitRef) (map[string]any, bool) {
 			r.unknownAfterDeletion++
 			return nil, false
 		}
-		state = r.h.restartFile(ref, r.undo)
+		state = r.h.restartFile(ref, r.undo, r.decoderOf(ref))
 	} else {
-		state = r.h.initialFile(ref, r.undo, r.inserted[ref.unit])
+		state = r.h.initialFile(ref, r.undo, r.inserted[ref.unit], r.decoderOf(ref))
 	}
 	delete(r.removed, ref.file)
 	return state, true
+}
+
+// decoderOf is the decoder of the fields of the document ref is about.
+func (r *historyReplay) decoderOf(ref unitRef) decoder {
+	def, _ := site.Lookup(ref.et)
+	return r.decoders(def.Doctype)
 }
 
 // goneAgain reports whether, on a pull, a document whose file a replayed
@@ -314,7 +333,7 @@ func (r *historyReplay) applyChange(
 	if ev.creates() {
 		stampCreation(state, ev.rec)
 	} else {
-		state = applyVersionForward(state, ev.data)
+		state = applyVersionForward(state, ev.data, r.decoderOf(ev.ref))
 	}
 	if cur, ok := r.h.current[ev.ref.file]; ok && isLast {
 		state = deepCopyMap(cur.Data)
@@ -331,13 +350,13 @@ func (r *historyReplay) applyRowChange(
 	ref := ev.ref
 	row := findRow(state[rowsKey], ref.docname)
 	if row == nil {
-		row = r.h.initialRow(ref, r.undo)
+		row = r.h.initialRow(ref, r.undo, r.decoderOf(ref))
 		state[rowsKey] = insertRow(state[rowsKey], row, r.h.rowOrder[ref.file])
 	}
 	if ev.creates() {
 		stampCreation(row, ev.rec)
 	} else {
-		applyVersionForward(row, ev.data)
+		applyVersionForward(row, ev.data, r.decoderOf(ref))
 	}
 	if cur, ok := r.h.currentRows[ref.unit]; ok && isLast {
 		row = deepCopyMap(cur)
@@ -938,8 +957,10 @@ func (h *historyIndex) rebuildsBackwards(ref unitRef) bool {
 // initialFile is a file's state before the first replayed change to it:
 // the committed file, else the document as it is now with the replayed
 // changes undone when it rebuilds backwards or has an insert Version
-// (inserted), else nothing.
-func (h *historyIndex) initialFile(ref unitRef, undo map[string][]map[string]any, inserted bool) map[string]any {
+// (inserted), else nothing. dec reads the undone Versions' values.
+func (h *historyIndex) initialFile(
+	ref unitRef, undo map[string][]map[string]any, inserted bool, dec decoder,
+) map[string]any {
 	if doc, ok := h.baseDoc[ref.file]; ok {
 		return deepCopyMap(doc)
 	}
@@ -948,7 +969,7 @@ func (h *historyIndex) initialFile(ref unitRef, undo map[string][]map[string]any
 		return map[string]any{"doctype": target, def.RowsKey: []any{}}
 	}
 	if cur, ok := h.current[ref.file]; ok && (inserted || h.rebuildsBackwards(ref)) {
-		return undoChanges(cur.Data, undo[ref.unit])
+		return undoChanges(cur.Data, undo[ref.unit], dec)
 	}
 	return map[string]any{}
 }
@@ -956,13 +977,13 @@ func (h *historyIndex) initialFile(ref unitRef, undo map[string][]map[string]any
 // restartFile is a file's state when a document comes back after a
 // replayed deletion removed its file: the document as it is now with the
 // changes since the deletion undone, or an empty DocType file for a row.
-func (h *historyIndex) restartFile(ref unitRef, undo map[string][]map[string]any) map[string]any {
+func (h *historyIndex) restartFile(ref unitRef, undo map[string][]map[string]any, dec decoder) map[string]any {
 	if def, _ := site.Lookup(ref.et); def.RowsKey != "" {
 		target := strings.TrimPrefix(ref.file, string(ref.et)+":")
 		return map[string]any{"doctype": target, def.RowsKey: []any{}}
 	}
 	if cur, ok := h.current[ref.file]; ok {
-		return undoChanges(cur.Data, undo[ref.unit])
+		return undoChanges(cur.Data, undo[ref.unit], dec)
 	}
 	return map[string]any{}
 }
@@ -988,9 +1009,9 @@ func (h *historyIndex) unknownBeforeDeletion(lastDeletion map[string]site.Versio
 
 // initialRow is a Custom Field / Property Setter row's state before its first
 // replayed change, for a row its file does not hold yet.
-func (h *historyIndex) initialRow(ref unitRef, undo map[string][]map[string]any) map[string]any {
+func (h *historyIndex) initialRow(ref unitRef, undo map[string][]map[string]any, dec decoder) map[string]any {
 	if cur, ok := h.currentRows[ref.unit]; ok {
-		return undoChanges(cur, undo[ref.unit])
+		return undoChanges(cur, undo[ref.unit], dec)
 	}
 	return map[string]any{"name": ref.docname}
 }
@@ -1074,11 +1095,11 @@ func stampCreation(doc map[string]any, rec site.VersionRecord) {
 }
 
 // undoChanges returns a copy of doc with the given Version diffs (oldest
-// first) undone, newest first.
-func undoChanges(doc map[string]any, diffs []map[string]any) map[string]any {
+// first) undone, newest first, their values read by dec.
+func undoChanges(doc map[string]any, diffs []map[string]any, dec decoder) map[string]any {
 	state := deepCopyMap(doc)
 	for i := len(diffs) - 1; i >= 0; i-- {
-		state = revertVersion(state, diffs[i])
+		state = revertVersion(state, diffs[i], dec)
 	}
 	return state
 }

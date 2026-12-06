@@ -24,6 +24,13 @@ type Fetcher struct {
 	// moduleLookupFailed names the DocTypes whose module could not be read;
 	// what belongs to them was placed under the catch-all module.
 	moduleLookupFailed []string
+
+	// meta holds the doctype metas a replay has read (fieldTypes);
+	// metaFailed and metaUnread the doctypes whose meta could not be read,
+	// metaUnread with the reason, in the order they were met.
+	meta       map[string]site.Meta
+	metaFailed map[string]bool
+	metaUnread []string
 }
 
 // skip records a document the fetch listed but could not read: the fetch of
