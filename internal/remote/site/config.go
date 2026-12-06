@@ -2,19 +2,17 @@
 Copyright © 2025 Gavin <me@gavv.in>
 
 Remote site configuration handling.
-Manages .weg/site.toml and .weg/credentials.toml files.
+Manages .weg/site.toml.
 */
 
 package site
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/gavindsouza/weg/internal/files/credtoml"
 	"github.com/gavindsouza/weg/internal/files/sitetoml"
 )
 
@@ -42,25 +40,6 @@ type (
 	// VersionInfo is the sync state of one exported file.
 	VersionInfo = sitetoml.VersionInfo
 )
-
-// Credentials represents the .weg/credentials.toml file (gitignored)
-type Credentials struct {
-	Auth CredentialAuth `toml:"auth"`
-}
-
-// CredentialAuth contains actual credentials
-type CredentialAuth struct {
-	APIKey    string `toml:"api_key"`
-	APISecret string `toml:"api_secret"`
-	Username  string `toml:"username"`
-	Password  string `toml:"password"`
-}
-
-// GlobalCredentials represents ~/.config/weg/credentials.toml
-// Sites are keyed by hostname
-type GlobalCredentials struct {
-	Sites map[string]*CredentialAuth `toml:"site"`
-}
 
 // NewSiteConfig creates a new SiteConfig with sensible defaults
 func NewSiteConfig(url, name string) *SiteConfig {
@@ -109,20 +88,6 @@ func LoadSiteConfig(dir string) (*SiteConfig, error) {
 	return sitetoml.Load(dir)
 }
 
-// GlobalConfigDir returns the global config directory (~/.config/weg or $XDG_CONFIG_HOME/weg)
-func GlobalConfigDir() (string, error) {
-	if xdgConfig := os.Getenv("XDG_CONFIG_HOME"); xdgConfig != "" {
-		return filepath.Join(xdgConfig, "weg"), nil
-	}
-
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("find the home directory: %w", err)
-	}
-
-	return filepath.Join(home, ".config", "weg"), nil
-}
-
 // ExtractHost extracts hostname from a URL
 func ExtractHost(urlStr string) string {
 	// Simple extraction - handle common cases
@@ -135,85 +100,6 @@ func ExtractHost(urlStr string) string {
 		urlStr = urlStr[:idx]
 	}
 	return urlStr
-}
-
-// Save writes credentials to .weg/credentials.toml
-func (c *Credentials) Save(dir string) error {
-	path := filepath.Join(dir, ".weg", "credentials.toml")
-	if err := credtoml.UpdateTable(path, "auth", c.Auth, 0o600); err != nil {
-		return fmt.Errorf("failed to write credentials: %w", err)
-	}
-	return nil
-}
-
-// LoadGlobalCredentials loads the global credentials file
-func LoadGlobalCredentials() (*GlobalCredentials, error) {
-	globalDir, err := GlobalConfigDir()
-	if err != nil {
-		return nil, err
-	}
-
-	globalCredPath := filepath.Join(globalDir, "credentials.toml")
-	data, err := os.ReadFile(filepath.Clean(globalCredPath))
-	if err != nil {
-		// Return empty if file doesn't exist
-		if os.IsNotExist(err) {
-			return &GlobalCredentials{Sites: make(map[string]*CredentialAuth)}, nil
-		}
-		return nil, fmt.Errorf("failed to read global credentials: %w", err)
-	}
-
-	var creds GlobalCredentials
-	if err := credtoml.Decode(data, &creds); err != nil {
-		return nil, fmt.Errorf("failed to parse global credentials: %w", err)
-	}
-
-	if creds.Sites == nil {
-		creds.Sites = make(map[string]*CredentialAuth)
-	}
-
-	return &creds, nil
-}
-
-// SaveGlobalCredentials saves credentials to the global config
-func SaveGlobalCredentials(siteHost string, auth *CredentialAuth) error {
-	globalDir, err := GlobalConfigDir()
-	if err != nil {
-		return err
-	}
-
-	// Load existing credentials
-	creds, err := LoadGlobalCredentials()
-	if err != nil {
-		return err
-	}
-
-	// Add/update this site's credentials
-	creds.Sites[siteHost] = auth
-
-	return credtoml.UpdateTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0o600)
-}
-
-// RemoveGlobalCredentials removes credentials for a site from global config
-func RemoveGlobalCredentials(siteHost string) error {
-	creds, err := LoadGlobalCredentials()
-	if err != nil {
-		return err
-	}
-
-	if _, exists := creds.Sites[siteHost]; !exists {
-		return nil // Already doesn't exist
-	}
-
-	delete(creds.Sites, siteHost)
-
-	// Write updated credentials
-	globalDir, err := GlobalConfigDir()
-	if err != nil {
-		return err
-	}
-
-	return credtoml.UpdateTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0o600)
 }
 
 // IsRemoteSite checks if a directory is a remote site clone
