@@ -129,8 +129,6 @@ components:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
       - internal/config
       - internal/config/**
-      - cmd/remote
-      - cmd/remote/**
       - cmd/api
       - cmd/api/**
       - cmd/bench

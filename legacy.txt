@@ -15,8 +15,6 @@
 # Phase 6: configuration becomes one typed loader.
 internal/config/        6  legacy config loader, replaced by the typed config package
 
-# Phase 8: remote commands move onto the new command tree.
-cmd/remote/  8  remote commands, rewritten on the new cli root
 
 # Phase 9: bench, API and document commands move onto the new tree.
 cmd/api/              9  api commands, rewritten on the new cli root

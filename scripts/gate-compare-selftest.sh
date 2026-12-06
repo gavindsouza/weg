@@ -49,7 +49,7 @@ case_legacy_added() {
 	printf 'main.go 13 the entry point\n' >>legacy.txt
 	scripts/legacy.sh gen
 }
-case_legacy_phase() { sed -i 's|^\(cmd/remote/ *\)8 |\19 |' legacy.txt; }
+case_legacy_phase() { sed -i 's|^\(internal/config/ *\)6 |\17 |' legacy.txt; }
 case_xfail_added() { printf 'zz_new 13 a new expected failure\n' >>acceptance/testdata/xfail.txt; }
 case_nolint_bare() { zz_go '//nolint:errcheck'; }
 case_vuln_dropped() { sed -i '/^check:/s/ vuln$//' Makefile; }
@@ -58,7 +58,7 @@ case_golangci_deleted() { rm .golangci.yml; }
 case_ci_continue() { yq -i '.jobs.check["continue-on-error"] = true' .github/workflows/ci.yml; }
 case_owner_removed() { sed -i '\|^/Makefile |d' .github/CODEOWNERS; }
 case_legacy_removed() {
-	sed -i '\|^cmd/remote/ |d' legacy.txt
+	sed -i '\|^internal/config/ |d' legacy.txt
 	scripts/legacy.sh gen
 }
 case_linter_enabled() { sed -i 's/^    - wastedassign$/&\n    - whitespace/' .golangci.yml; }
@@ -135,7 +135,7 @@ cases=(
 	"exclusion_rule|1|linters\.exclusions\.rules gained .*errcheck"
 	"depguard_exempt|1|depguard rule process exempts !\*\*/internal/zz/\*\*"
 	"legacy_added|1|legacy\.txt: added: main\.go"
-	"legacy_phase|1|legacy\.txt: phase raised: cmd/remote/ from 8 to 9"
+	"legacy_phase|1|legacy\.txt: phase raised: internal/config/ from 6 to 7"
 	"xfail_added|1|xfail\.txt: added: zz_new"
 	"nolint_bare|1|internal/zz/zz\.go:6: nolint without a // reason"
 	"vuln_dropped|1|check no longer depends on vuln"
