@@ -58,6 +58,7 @@ func runStatus(cobraCmd *cobra.Command, args []string) error {
 
 	output.Printf("Remote site: %s", config.Site.URL)
 	output.Printf("Last sync:   %s", config.Sync.LastSync.Format("2006-01-02 15:04:05"))
+	output.Printf("Credentials: %s", creds.Default(nil).Where(remote.ExtractHost(config.Site.URL), "."))
 	output.Print("")
 
 	// Check git status for local changes

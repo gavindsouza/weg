@@ -35,7 +35,8 @@ import (
 // progress, and Prompt asks for the credentials the flags, environment and
 // saved credentials do not give; without a Prompt the clone cannot ask, as
 // with NonInteractive. Runner starts git. Creds resolves the saved
-// credentials; nil means creds.Default, whose notice becomes a warning.
+// credentials and saves the ones the user agrees to keep; nil means
+// creds.Default, whose notice becomes a warning.
 type CloneOptions struct {
 	APIKey, APISecret, Modules, Exclude string
 	NonInteractive, NoHistory           bool
@@ -54,8 +55,10 @@ type cloneJob struct {
 	siteHost string
 	dir      string
 
+	creds             *creds.Manager
 	apiKey, apiSecret string
-	fromGlobal        bool // the credentials are the saved global ones
+	fromStore         bool // the credentials came from the credentials file or the keyring
+	saved             bool // the credentials were just saved to the store
 
 	client        *remote.Client
 	frappeVersion string
@@ -156,13 +159,14 @@ func exists(path string) bool {
 // (the credentials file, or the keyring it records), and a prompt. A
 // keyring this session cannot use is an error before anything is asked.
 func (e *engine) resolveCredentials(ctx context.Context, c *cloneJob) error {
-	cred, err := e.credentials(c.opts.Creds).Lookup(ctx, creds.Request{
+	c.creds = e.credentials(c.opts.Creds)
+	cred, err := c.creds.Lookup(ctx, creds.Request{
 		Host: c.siteHost, Key: c.opts.APIKey, Secret: creds.Secret(c.opts.APISecret),
 	})
 	if err == nil {
 		c.apiKey, c.apiSecret = cred.Key, cred.Secret.Reveal()
 		if cred.Source == creds.SourceFile || cred.Source == creds.SourceKeyring {
-			c.fromGlobal = true
+			c.fromStore = true
 			e.step("Using saved credentials for %s", c.siteHost)
 		}
 		return nil
@@ -244,14 +248,14 @@ func (e *engine) connect(ctx context.Context, c *cloneJob) error {
 		return fmt.Errorf("failed to connect to site: %w", err)
 	}
 	e.step("Connected")
-	return e.offerToSave(c)
+	return e.offerToSave(ctx, c)
 }
 
 // offerToSave asks whether to save credentials that did not come from the
-// global file there, when the clone can ask. A failed save is reported and
-// the clone goes on.
-func (e *engine) offerToSave(c *cloneJob) error {
-	if c.fromGlobal || c.opts.NonInteractive || c.opts.Prompt == nil {
+// store there, when the clone can ask, and says where they were saved. A
+// failed save is reported and the clone goes on.
+func (e *engine) offerToSave(ctx context.Context, c *cloneJob) error {
+	if c.fromStore || c.opts.NonInteractive || c.opts.Prompt == nil {
 		return nil
 	}
 	answer, err := c.opts.Prompt.Line("Save credentials globally for future use? [Y/n]: ")
@@ -263,12 +267,13 @@ func (e *engine) offerToSave(c *cloneJob) error {
 	default:
 		return nil
 	}
-	auth := &remote.CredentialAuth{APIKey: c.apiKey, APISecret: c.apiSecret}
-	if err := remote.SaveGlobalCredentials(c.siteHost, auth); err != nil {
-		e.warn("Failed to save global credentials: %v", err)
+	saved, err := c.creds.Save(ctx, c.siteHost, c.apiKey, creds.Secret(c.apiSecret))
+	if err != nil {
+		e.warn("Failed to save credentials: %v", err)
 		return nil
 	}
-	e.step("Credentials saved to ~/.config/weg/credentials.toml")
+	c.saved = true
+	e.step("%s", saved.String())
 	return nil
 }
 
@@ -318,7 +323,9 @@ func excludeEntities(settings *remote.EntitySyncSettings, list string) {
 }
 
 // initExport creates the export directory and its git repository, and
-// writes site.toml, the (gitignored) credentials and an empty modules.txt.
+// writes site.toml, an empty modules.txt and, unless the store holds them,
+// the credentials in the gitignored .weg/credentials.toml: a pull in the
+// export finds stored credentials by the site's host.
 func (e *engine) initExport(ctx context.Context, c *cloneJob) error {
 	if err := export.Create(c.dir); err != nil {
 		return fmt.Errorf("failed to create directory: %w", err)
@@ -330,9 +337,10 @@ func (e *engine) initExport(ctx context.Context, c *cloneJob) error {
 	if err := c.config.Save(c.dir); err != nil {
 		return errs.Failure(errs.CodeConfig, "failed to write site.toml", err)
 	}
-	local := &remote.Credentials{Auth: remote.CredentialAuth{APIKey: c.apiKey, APISecret: c.apiSecret}}
-	if err := local.Save(c.dir); err != nil {
-		return errs.Failure(errs.CodeConfig, "failed to write credentials", err)
+	if !c.fromStore && !c.saved {
+		if err := c.creds.SaveExport(c.dir, c.apiKey, creds.Secret(c.apiSecret)); err != nil {
+			return errs.Failure(errs.CodeConfig, "failed to write credentials", err)
+		}
 	}
 	if err := export.WriteStateIgnore(c.dir); err != nil {
 		return fmt.Errorf("failed to create gitignore: %w", err)

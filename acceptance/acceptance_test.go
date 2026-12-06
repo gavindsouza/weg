@@ -12,6 +12,7 @@ package acceptance
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 	"github.com/rogpeppe/go-internal/testscript"
 
 	"github.com/gavindsouza/weg/internal/cli"
+	"github.com/gavindsouza/weg/internal/creds"
 	"github.com/gavindsouza/weg/internal/run"
 )
 
@@ -51,7 +53,7 @@ var host struct {
 func TestMain(m *testing.M) {
 	resolveHost()
 	testscript.Main(m, map[string]func(){
-		"weg":             func() { os.Exit(cli.Main()) },
+		"weg":             runWeg,
 		"devbox":          shim("devbox"),
 		"uv":              shim("uv"),
 		"process-compose": shim("process-compose"),
@@ -59,6 +61,48 @@ func TestMain(m *testing.M) {
 		"git":             shimGit,
 		"gh":              shimGh,
 	})
+}
+
+// runWeg runs weg in process with the keyring trap in place of the system
+// keyring, so no script can reach the machine's keyring.
+func runWeg() {
+	creds.UseKeyring(trapKeyring{})
+	os.Exit(cli.Main())
+}
+
+// trapKeyring is the keyring every script's weg sees. Each call appends a
+// line to $CALLS/keyring, so a script can prove a run never reached the
+// keyring, and fails, as a keyring that cannot be unlocked would.
+type trapKeyring struct{}
+
+func (trapKeyring) Get(service, user string) (string, error) {
+	return "", trapCall("get", service, user)
+}
+
+func (trapKeyring) Set(service, user, _ string) error {
+	return trapCall("set", service, user)
+}
+
+func (trapKeyring) Delete(service, user string) error {
+	return trapCall("delete", service, user)
+}
+
+var errTrapKeyring = errors.New("the acceptance keyring refuses every call")
+
+// trapCall records one keyring call in $CALLS/keyring. It never records a
+// secret.
+func trapCall(op, service, user string) error {
+	root, err := os.OpenRoot(os.Getenv("CALLS"))
+	if err != nil {
+		return errors.Join(errTrapKeyring, err)
+	}
+	defer func() { _ = root.Close() }()
+	f, err := root.OpenFile("keyring", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return errors.Join(errTrapKeyring, err)
+	}
+	_, werr := fmt.Fprintf(f, "%s %s %s\n", op, service, user)
+	return errors.Join(errTrapKeyring, werr, f.Close())
 }
 
 // resolveHost finds the real git and the directories of the few host
@@ -132,6 +176,9 @@ func setup(env *testscript.Env) error {
 	site := newFakeSite(env.T())
 	env.Values[siteKey{}] = site
 	env.Setenv("SITE", site.server.URL)
+	// SITE2 is the same site under a second host name, for scripts that
+	// need two hosts.
+	env.Setenv("SITE2", strings.Replace(site.server.URL, "127.0.0.1", "localhost", 1))
 	env.Defer(site.server.Close)
 	return nil
 }

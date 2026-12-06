@@ -1,8 +1,10 @@
 package pull
 
 import (
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -131,6 +133,85 @@ func TestCloneEventsCarryNoSecret(t *testing.T) {
 				if strings.Contains(ev.Text, marker) {
 					t.Errorf("event %d carries the secret: %q", ev.Kind, ev.Text)
 				}
+			}
+		})
+	}
+}
+
+// answers is a Prompter that gives its lines in order.
+type answers []string
+
+func (a *answers) Line(string) (string, error) {
+	if len(*a) == 0 {
+		return "", io.EOF
+	}
+	line := (*a)[0]
+	*a = (*a)[1:]
+	return line, nil
+}
+
+// The export keeps its own copy of the credentials only when the store
+// does not hold them: credentials from the flags, or typed in and not
+// saved, go to .weg/credentials.toml; saved ones, or ones just saved at the
+// prompt, stay out of it. A save says where it put the secret.
+func TestCloneWritesExportCredentialsOnlyOutsideTheStore(t *testing.T) {
+	tests := []struct {
+		name       string
+		flags      bool
+		stored     bool
+		answers    answers
+		wantExport bool
+		wantSaved  bool
+	}{
+		{name: "flags", flags: true, wantExport: true},
+		{name: "stored", stored: true},
+		{name: "prompt saved", answers: answers{"key", "secret", "y"}, wantSaved: true},
+		{name: "prompt declined", answers: answers{"key", "secret", "n"}, wantExport: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newSequence(t)
+			configDir := t.TempDir()
+			ring := &trapKeyring{}
+			m := creds.New(creds.Options{
+				Getenv: func(string) string { return "" }, GOOS: "linux", ConfigDir: configDir, Keyring: ring,
+			})
+			events := &recorder{}
+			opts := CloneOptions{Exclude: cloneExcludes, Runner: s.git, Events: events, Creds: m}
+			switch {
+			case tt.flags:
+				opts.APIKey, opts.APISecret, opts.NonInteractive = "key", "secret", true
+			case tt.stored:
+				writeGlobalCreds(t, configDir, prePhaseCredentials)
+				opts.NonInteractive = true
+			default:
+				opts.Prompt = &tt.answers
+			}
+			if err := Clone(t.Context(), []string{s.srv.URL, s.dir}, opts); err != nil {
+				t.Fatalf("clone: %v", err)
+			}
+
+			got, err := m.Lookup(t.Context(), creds.Request{Host: "127.0.0.1", ExportDir: s.dir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if inExport := got.Source == creds.SourceExport; inExport != tt.wantExport {
+				t.Errorf("credentials come from %s; export credentials written = %v, want %v", got.Source, inExport, tt.wantExport)
+			}
+			if got.Key != "key" || got.Secret.Reveal() != "secret" {
+				t.Errorf("credentials = %q/%q, want key/secret", got.Key, got.Secret.Reveal())
+			}
+			path := filepath.Join(configDir, "credentials.toml")
+			want := creds.Saved{Host: "127.0.0.1", Store: creds.KindFile, Path: path}.String()
+			saidSaved := slices.Contains(events.texts(EventStep), want)
+			if saidSaved != tt.wantSaved {
+				t.Errorf("step %q reported = %v, want %v; steps: %q", want, saidSaved, tt.wantSaved, events.texts(EventStep))
+			}
+			if loc := m.Where("127.0.0.1", ""); (tt.wantSaved || tt.stored) != (loc.Source == creds.SourceFile) {
+				t.Errorf("after the clone the credentials file gives %s, want saved = %v", loc.Source, tt.wantSaved || tt.stored)
+			}
+			if n := ring.calls.Load(); n != 0 {
+				t.Errorf("the keyring was called %d times", n)
 			}
 		})
 	}

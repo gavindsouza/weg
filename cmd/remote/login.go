@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/gavindsouza/weg/internal/creds"
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/output"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
@@ -26,10 +27,11 @@ var loginCmd = &cobra.Command{
 	Short: "Save credentials for a remote site",
 	Long: `Save API credentials for a remote Frappe site globally.
 
-Credentials are stored in ~/.config/weg/credentials.toml and will be
-automatically used when cloning or syncing with this site.
-
-The credentials file is created with restricted permissions (0600).
+The secret goes to the system keyring when one is usable, and otherwise
+to ~/.config/weg/credentials.toml, which is created readable only by you
+(0600). The credentials file records which store holds each site, and the
+saved credentials are used automatically when cloning or syncing with this
+site. Set WEG_CREDENTIALS_STORE to "file" or "keyring" to choose the store.
 
 Examples:
   weg remote login https://mysite.frappe.cloud
@@ -117,14 +119,12 @@ func runLogin(cobraCmd *cobra.Command, args []string) error {
 	output.Print("Connected")
 
 	// Save credentials
-	if err := remote.SaveGlobalCredentials(siteHost, &remote.CredentialAuth{
-		APIKey:    apiKey,
-		APISecret: apiSecret,
-	}); err != nil {
+	saved, err := creds.Default(output.Warning).Save(cobraCmd.Context(), siteHost, apiKey, creds.Secret(apiSecret))
+	if err != nil {
 		return wegerrors.Config("credentials", "write", err)
 	}
 
-	output.Printf("Credentials saved for %s", siteHost)
+	output.Print(saved.String())
 	output.Print("")
 	output.Print("You can now clone this site without entering credentials:")
 	output.Printf("  weg remote clone %s", siteURL)

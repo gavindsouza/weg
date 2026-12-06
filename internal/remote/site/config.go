@@ -194,16 +194,6 @@ func SaveGlobalCredentials(siteHost string, auth *CredentialAuth) error {
 	return credtoml.UpdateTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0o600)
 }
 
-// HasGlobalCredentials checks if credentials exist globally for a site
-func HasGlobalCredentials(siteHost string) bool {
-	creds, err := LoadGlobalCredentials()
-	if err != nil {
-		return false
-	}
-	auth := creds.Sites[siteHost]
-	return auth != nil && auth.APIKey != "" && auth.APISecret != ""
-}
-
 // RemoveGlobalCredentials removes credentials for a site from global config
 func RemoveGlobalCredentials(siteHost string) error {
 	creds, err := LoadGlobalCredentials()

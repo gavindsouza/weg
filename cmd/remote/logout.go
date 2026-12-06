@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/gavindsouza/weg/internal/creds"
 	"github.com/gavindsouza/weg/internal/output"
-	remote "github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/spf13/cobra"
 )
 
@@ -17,7 +17,8 @@ var logoutCmd = &cobra.Command{
 	Short: "Remove saved credentials for a remote site",
 	Long: `Remove saved API credentials for a remote Frappe site.
 
-This removes the credentials from ~/.config/weg/credentials.toml.
+This removes the credentials from the system keyring and from
+~/.config/weg/credentials.toml, wherever they are stored.
 
 Examples:
   weg remote logout https://mysite.frappe.cloud`,
@@ -40,20 +41,14 @@ func runLogout(cobraCmd *cobra.Command, args []string) error {
 		siteHost = siteURL
 	}
 
-	// Check if credentials exist
-	if !remote.HasGlobalCredentials(siteHost) {
+	removed, err := creds.Default(output.Warning).Delete(cobraCmd.Context(), siteHost)
+	if err != nil {
+		return err
+	}
+	if !removed.Keyring && !removed.File {
 		output.Printf("No saved credentials found for %s", siteHost)
 		return nil
 	}
-
-	// Remove credentials
-	if err := remote.RemoveGlobalCredentials(siteHost); err != nil {
-		return fmt.Errorf("failed to remove credentials: %w", err)
-	}
-
-	globalDir, _ := remote.GlobalConfigDir()
-	output.Printf("Credentials removed for %s", siteHost)
-	output.Printf("  (stored at %s/credentials.toml)", globalDir)
-
+	output.Print(removed.String())
 	return nil
 }
