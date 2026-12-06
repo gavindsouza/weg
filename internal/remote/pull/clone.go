@@ -742,6 +742,15 @@ func (e *engine) replayCommits(
 	e.step("Reconstructing history...")
 	hist, err := r.fetcher.StreamHistory(r.tmpDir, customDoctypes, r.result.Entities, users, opts,
 		func(c history.ReconstructedCommit) error { return e.replayCommit(ctx, gitCtx, r, c) })
+	if err == nil && ctx.Err() != nil {
+		// A window that replayed nothing never reached replayCommit's check,
+		// so without this the reconcile commit would still be made.
+		err = fmt.Errorf("interrupted before the reconcile commit (rerun to replay the window): %w", ctx.Err())
+		if abortErr := r.writer.Abort(gitCtx); abortErr != nil {
+			err = errors.Join(err, abortErr)
+		}
+		return nil, err
+	}
 	if err != nil {
 		if abortErr := r.writer.Abort(gitCtx); abortErr != nil {
 			err = errors.Join(err, abortErr)
