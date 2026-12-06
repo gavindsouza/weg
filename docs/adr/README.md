@@ -13,10 +13,10 @@ Decisions are recorded as MADR 4.0.0 files in this directory. To add one, copy `
 | [Linux first, macOS second](0007-linux-first-macos-second.md) | accepted |
 | [Frappe v15 and v16 only](0008-frappe-v15-and-v16-only.md) | accepted |
 | [REST only for remote access](0009-rest-only-remote-access.md) | accepted |
-| [Replay history onto git fast-import](0010-replay-onto-git-fast-import.md) | accepted |
+| [Replay history onto git fast-import](0010-replay-onto-git-fast-import.md) | accepted; amended by 0022 |
 | [Credentials in the keyring with a file fallback](0011-credentials-in-keyring-with-file-fallback.md) | accepted |
-| [Version shapes, the agent header and the push timestamp guard](0012-version-shapes-agent-header-and-push-guard.md) | accepted |
-| [Flow doctypes: four types, replayed history, sibling files and a presence gate](0013-export-flow-doctypes-with-replayed-history.md) | accepted |
+| [Version shapes, the agent header and the push timestamp guard](0012-version-shapes-agent-header-and-push-guard.md) | accepted; amended by 0022 |
+| [Flow doctypes: four types, replayed history, sibling files and a presence gate](0013-export-flow-doctypes-with-replayed-history.md) | accepted; amended by 0022 |
 | [Changing a bench's Frappe version from v15 to v16](0014-change-frappe-version-through-sync.md) | proposed |
 | [The local helper's reply channel: fd 3, with a reply file chosen at startup](0015-helper-replies-on-fd-3-or-a-reply-file.md) | accepted |
 | [Starting and stopping process-compose: unix socket, own process group, guarded fallbacks](0016-process-compose-on-a-unix-socket.md) | proposed |
@@ -25,3 +25,4 @@ Decisions are recorded as MADR 4.0.0 files in this directory. To add one, copy `
 | [Place the export layout below the history engine](0019-place-the-export-layout-below-history.md) | accepted |
 | [Credentials file keyed by host, a store override, and the keyring error codes](0020-credentials-file-and-store-override.md) | accepted; amends 0017 |
 | [Edit config with a span-preserving editor](0021-edit-config-with-a-span-preserving-editor.md) | accepted |
+| [Pull onto a per-site branch](0022-pull-onto-a-per-site-branch.md) | accepted; amends 0010, 0012 and 0013 |
