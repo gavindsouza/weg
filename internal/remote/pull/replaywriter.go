@@ -28,10 +28,28 @@ type replayWriter interface {
 	Abort(ctx context.Context) error
 }
 
+// writerKind picks how a history replay records its commits.
+type writerKind int
+
+const (
+	// writerPerCommit writes, stages and commits each replayed commit as
+	// it arrives.
+	writerPerCommit writerKind = iota
+	// writerFastImport streams every replayed commit into git fast-import
+	// and moves the branch once the whole stream is in.
+	writerFastImport
+)
+
 // newReplayWriter returns the writer that replays onto the export at dir,
-// starting from the commit start ("" for an unborn branch). Paths it
-// writes or removes as it goes are recorded in touched.
-func (e *engine) newReplayWriter(dir, _ string, touched map[string]bool) replayWriter {
+// starting from the commit start ("" for an unborn branch). The per-commit
+// writer records the paths it writes or removes in touched as it goes; the
+// fast-import writer returns them from Finish.
+func (e *engine) newReplayWriter(dir, start string, touched map[string]bool) replayWriter {
+	switch e.writer {
+	case writerFastImport:
+		return e.git.FastImport(dir, start)
+	case writerPerCommit:
+	}
 	return &commitWriter{git: e.git, dir: dir, touched: touched}
 }
 

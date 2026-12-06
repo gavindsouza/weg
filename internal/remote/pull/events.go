@@ -52,6 +52,7 @@ func (discard) Event(Event) {}
 type engine struct {
 	events Sink
 	git    gitx.Git
+	writer writerKind // how a history replay records its commits
 }
 
 // newEngine returns an engine reporting to events, or to nothing when

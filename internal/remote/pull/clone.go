@@ -512,9 +512,14 @@ func commitFinal(ctx context.Context, git gitx.Git, run historyRun, author, msg 
 // as a single snapshot (so the working tree is usable) and an error is still
 // returned: the run exits non-zero so automation notices that no per-change
 // history was recorded for the window. A git failure while replaying stops
-// the run before the reconcile commit and, on a pull, rolls the replayed
-// commits back, so a rerun neither builds on a truncated replay nor commits
-// its changes twice.
+// the run before the reconcile commit and, on a pull, leaves the export at
+// the commit it started from, so a rerun neither builds on a truncated
+// replay nor commits its changes twice. The per-commit writer has already
+// committed and written files by then, so they are rolled back. The
+// fast-import writer changes the branch, the index and the working tree
+// only in Finish: a replay stopped before it leaves nothing to roll back,
+// and a Finish that fails after moving the branch moves it back and names
+// the paths it changed, which are then restored.
 func (e *engine) reconstructHistory(ctx context.Context, run historyRun) error {
 	// Ctrl-C or SIGTERM stops the run at the next commit boundary, so the
 	// rollback below runs instead of the process dying mid-replay.

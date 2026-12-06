@@ -281,6 +281,15 @@ func newHistoryRepoIn(t *testing.T, site *fakeHistorySite, lastSync time.Time, b
 	sub string,
 ) *historyRepo {
 	t.Helper()
+	// Both replay writers run every scenario and their tips are pinned, so
+	// git reads no config but the repository's and stamps every commit
+	// not dated by the replay with the same date, and site.toml holds
+	// nothing that changes from run to run. Requests still go to
+	// site.server.URL.
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_AUTHOR_DATE", fixedGitDate)
+	t.Setenv("GIT_COMMITTER_DATE", fixedGitDate)
 	root := t.TempDir()
 	dir := filepath.Join(root, sub)
 	mkdirAll(t, dir)
@@ -288,7 +297,8 @@ func newHistoryRepoIn(t *testing.T, site *fakeHistorySite, lastSync time.Time, b
 	gitRun(t, root, "config", "user.name", "weg-sync[bot]")
 	gitRun(t, root, "config", "user.email", "bot@example.com")
 	gitRun(t, root, "config", "commit.gpgsign", "false")
-	cfg := remote.NewSiteConfig(site.server.URL, "test")
+	cfg := remote.NewSiteConfig(fixedSiteURL, "test")
+	cfg.Site.ClonedAt = fixedClonedAt
 	cfg.Sync.LastSync = lastSync
 	if err := cfg.Save(dir); err != nil {
 		t.Fatal(err)
@@ -311,13 +321,8 @@ func (r *historyRepo) pull(until time.Time, current []remote.Entity) error {
 	return r.pullResult(until, &remote.FetchResult{Entities: current})
 }
 
-// pullResult is pull with the whole fetch result given.
-func (r *historyRepo) pullResult(until time.Time, result *remote.FetchResult) error {
-	r.t.Helper()
-	return r.pullContext(r.t.Context(), until, result)
-}
-
-// pullContext is pullResult run under ctx.
+// pullContext runs the history pipeline once, under ctx, with the
+// repository's own writer only.
 func (r *historyRepo) pullContext(ctx context.Context, until time.Time, result *remote.FetchResult) error {
 	r.t.Helper()
 	client := remote.NewClient(r.site.server.URL, "key", "secret")
