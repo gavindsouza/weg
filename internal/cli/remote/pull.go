@@ -1,9 +1,7 @@
 package remote
 
 import (
-	"fmt"
 	"io"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -106,19 +104,5 @@ func runPull(cmd *cobra.Command, opts *PullOptions) error {
 // format the legacy command printed. Unlike that command it writes the plan
 // under -q too, since the plan is data, not progress.
 func writePlan(w io.Writer, plan *pull.DryRun) error {
-	var b strings.Builder
-	fmt.Fprintf(&b, "\nDry run - would update %d entities:\n", len(plan.Entities))
-	for _, e := range plan.Entities {
-		fmt.Fprintf(&b, "  %s: %s\n", e.Type, e.Name)
-	}
-	if len(plan.Removals) > 0 {
-		fmt.Fprintf(&b, "\nWould remove %d files the site no longer has:\n", len(plan.Removals))
-		for _, r := range plan.Removals {
-			fmt.Fprintf(&b, "  - %s (%s)\n", r.Path, r.Reason)
-		}
-	}
-	if _, err := io.WriteString(w, b.String()); err != nil {
-		return fmt.Errorf("write the plan: %w", err)
-	}
-	return nil
+	return newPullPlan(plan).RenderText(w, false)
 }

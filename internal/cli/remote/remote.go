@@ -42,6 +42,8 @@ See docs/remote.md for the full behaviour.`,
 	cmd.AddCommand(
 		NewCmdClone(f, nil),
 		NewCmdPull(f, nil),
+		NewCmdPush(f, nil),
+		NewCmdSync(f, nil),
 		NewCmdLogin(f, nil),
 		NewCmdLogout(f, nil),
 	)
