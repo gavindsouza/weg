@@ -441,12 +441,29 @@ func TestWriteExportLeavesOnlyTheCredentialsFile(t *testing.T) {
 	}
 }
 
+// prePhaseExport is an export's credentials file exactly as the previous
+// phase writes it.
+const prePhaseExport = "[auth]\n  api_key = \"k\"\n  api_secret = \"s\"\n  username = \"\"\n  password = \"\"\n"
+
 func TestExportReadsPrePhaseFile(t *testing.T) {
 	dir := t.TempDir()
-	const prePhaseExport = "[auth]\n  api_key = \"k\"\n  api_secret = \"s\"\n  username = \"\"\n  password = \"\"\n"
 	writeFile(t, exportPath(dir), prePhaseExport, 0o600)
 	got, found, err := ReadExport(dir)
 	if err != nil || !found || got != (Entry{APIKey: "k", APISecret: "s"}) {
 		t.Errorf("ReadExport = %+v, %v, %v", got, found, err)
+	}
+}
+
+func TestWriteExportWritesThePrePhaseShape(t *testing.T) {
+	dir := t.TempDir()
+	if err := WriteExport(dir, Entry{APIKey: "k", APISecret: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(exportPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != prePhaseExport {
+		t.Errorf("WriteExport wrote %d bytes that differ from the previous phase's %d", len(data), len(prePhaseExport))
 	}
 }

@@ -105,6 +105,17 @@ type exportFile struct {
 	Auth *Entry `toml:"auth"`
 }
 
+// exportAuth is how WriteExport encodes [auth]: the shape earlier releases
+// wrote, empty username and password included, so an export's file reads the
+// same whichever release wrote it.
+type exportAuth struct {
+	APIKey    string `toml:"api_key"`
+	APISecret string `toml:"api_secret"`
+	Username  string `toml:"username"`
+	Password  string `toml:"password"`
+	Store     string `toml:"store,omitempty"`
+}
+
 // ReadExport reads the [auth] table of the export-local .weg/credentials.toml
 // at dir. It reports false when the file or the table is missing.
 func ReadExport(dir string) (Entry, bool, error) {
@@ -141,7 +152,7 @@ func WriteExport(dir string, e Entry) error {
 		return err
 	}
 	return rewrite(exportPath(dir), func(doc map[string]any, _ File) (bool, error) {
-		doc["auth"] = e
+		doc["auth"] = exportAuth(e)
 		return true, nil
 	})
 }
