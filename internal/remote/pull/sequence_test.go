@@ -213,6 +213,8 @@ func TestCloneAndPullCommandSequence(t *testing.T) {
 
 // A clone without history and a pull with a message (one snapshot commit
 // each) run exactly these git commands and report exactly these events.
+// They read the site's time zone too: the last_sync they record is a time
+// the site gives, read in its zone.
 func TestSnapshotCloneAndPullCommandSequence(t *testing.T) {
 	s := newSequence(t)
 	cloneArgv, cloneEvents := s.clone(CloneOptions{NoHistory: true})
@@ -265,6 +267,7 @@ func TestSnapshotCloneAndPullCommandSequence(t *testing.T) {
 		"0 Frappe version: 15.1.0",
 		"0 Initializing git repository...",
 		"0 Fetching customizations...",
+		"0 Site time zone: Europe/Berlin",
 		"0 Creating initial commit...",
 		"0 Initializing workspace...",
 		"0 Workspace initialized",
@@ -283,6 +286,7 @@ func TestSnapshotCloneAndPullCommandSequence(t *testing.T) {
 		"1 Connecting to <url>...\n",
 		"0 Connected",
 		"0 Fetching customizations...",
+		"0 Site time zone: Europe/Berlin",
 		"1 Updating 1 entities...\n",
 		"0 Changes committed",
 	})

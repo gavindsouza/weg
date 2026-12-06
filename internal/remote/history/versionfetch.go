@@ -89,6 +89,62 @@ func (w HistoryWindow) marker() string {
 	return since + " " + w.location().String() + "\n"
 }
 
+// WindowEnd returns where a window starting at w.Since ends, by the site's
+// clock: the creation time of the newest Version or Deleted Document row
+// of the enabled doctypes after w.Since, read in w.Location, or the site's
+// own time when there is none. It is never before w.Since. A list the site
+// does not answer counts as having no row, since the site's time is a sound
+// end too. Taken before the fetch, it leaves a change made while the fetch
+// runs to the next pull.
+func (f *Fetcher) WindowEnd(ctx context.Context, w HistoryWindow) (time.Time, error) {
+	var newest time.Time
+	if doctypes := f.enabledVersionedDoctypes(); len(doctypes) > 0 {
+		for _, list := range []struct{ doctype, field string }{
+			{"Version", "ref_doctype"}, {"Deleted Document", "deleted_doctype"},
+		} {
+			if t, ok := f.newestCreation(ctx, list.doctype, list.field, doctypes, w); ok && t.After(newest) {
+				newest = t
+			}
+		}
+	}
+	if newest.IsZero() {
+		var err error
+		if newest, err = f.Client.ServerTime(ctx); err != nil {
+			return time.Time{}, err
+		}
+	}
+	if newest.Before(w.Since) {
+		return w.Since, nil
+	}
+	return newest, nil
+}
+
+// newestCreation returns the creation time of doctype's newest row whose
+// field is one of doctypes and that is newer than w.Since.
+func (f *Fetcher) newestCreation(
+	ctx context.Context, doctype, field string, doctypes []string, w HistoryWindow,
+) (time.Time, bool) {
+	filters := []any{[]any{doctype, field, "in", doctypes}}
+	if !w.Since.IsZero() {
+		filters = append(filters, []any{doctype, "creation", ">", w.Since.In(w.location()).Format(frappeFilterLayout)})
+	}
+	body, err := f.Client.GetListPage(ctx, doctype, site.ListQuery{
+		Filters: filters, Fields: []string{"creation"}, OrderBy: "creation desc", Length: 1,
+	})
+	if err != nil {
+		return time.Time{}, false
+	}
+	var page struct {
+		Data []struct {
+			Creation string `json:"creation"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &page) != nil || len(page.Data) == 0 {
+		return time.Time{}, false
+	}
+	return w.ParseSiteTime(page.Data[0].Creation)
+}
+
 // parseFrappeTime parses a Frappe datetime ("2025-01-21 14:31:36.892644") in loc.
 func parseFrappeTime(s string, loc *time.Location) (time.Time, bool) {
 	for _, layout := range []string{

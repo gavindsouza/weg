@@ -123,29 +123,56 @@ func (s *fakeHistorySite) serveVersions(w http.ResponseWriter, q url.Values) {
 		s.reply(w, map[string]any{"exc": "boom"})
 		return
 	}
-	var filters [][]any
-	if err := json.Unmarshal([]byte(q.Get("filters")), &filters); err != nil {
+	var list [][]any
+	if err := json.Unmarshal([]byte(q.Get("filters")), &list); err != nil {
 		s.t.Errorf("Version filters are not a filter list: %v", err)
 	}
-	var rows []remote.VersionRecord
+	filters := requestFilters(s.t, q)
+	byName := map[string]remote.VersionRecord{}
+	var rows []map[string]any
 	for _, v := range s.versions {
-		if matchesFilters(v, filters) {
-			rows = append(rows, v)
+		row := map[string]any{
+			"name": v.Name, "ref_doctype": v.RefDoctype, "docname": v.Docname, "creation": v.Creation,
+		}
+		if filters.match(row) {
+			byName[v.Name] = v
+			rows = append(rows, row)
 		}
 	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i].Creation != rows[j].Creation {
-			return rows[i].Creation < rows[j].Creation
-		}
-		return rows[i].Name < rows[j].Name
-	})
+	page := pageRows(rows, q)
+	data := make([]remote.VersionRecord, 0, len(page))
+	for _, row := range page {
+		data = append(data, byName[mustString(row["name"])])
+	}
+	s.reply(w, map[string]any{"data": data})
+}
+
+// requestFilters parses a list request's filters; a malformed one fails
+// the test.
+func requestFilters(t *testing.T, q url.Values) siteFilters {
+	t.Helper()
+	filters, err := parseSiteFilters(q.Get("filters"))
+	if err != nil {
+		t.Errorf("filters: %v", err)
+	}
+	return filters
+}
+
+// pageRows orders rows as order_by asks (creation, then name, when it does
+// not say) and returns the page limit_start and limit_page_length select.
+func pageRows(rows []map[string]any, q url.Values) []map[string]any {
+	orderBy := q.Get("order_by")
+	if orderBy == "" {
+		orderBy = "creation asc"
+	}
+	sortSiteRows(rows, orderBy)
 	start, _ := strconv.Atoi(q.Get("limit_start"))
-	size, _ := strconv.Atoi(q.Get("limit_page_length"))
-	if start > len(rows) {
-		start = len(rows)
+	start = min(max(start, 0), len(rows))
+	end := len(rows)
+	if size, err := strconv.Atoi(q.Get("limit_page_length")); err == nil && size > 0 {
+		end = min(start+size, len(rows))
 	}
-	end := min(start+size, len(rows))
-	s.reply(w, map[string]any{"data": rows[start:end]})
+	return rows[start:end]
 }
 
 func (s *fakeHistorySite) serveDocument(w http.ResponseWriter, r *http.Request) {
@@ -184,81 +211,34 @@ func (s *fakeHistorySite) deletedRows(q url.Values) []map[string]string {
 		}
 		return rows
 	}
-	var rows []map[string]string
+	filters := requestFilters(s.t, q)
+	byName := map[string]map[string]string{}
+	var rows []map[string]any
 	for _, d := range s.deleted {
-		if s.matchesDeletedFilters(d, list) {
-			rows = append(rows, d)
+		row := map[string]any{}
+		for k, v := range d {
+			row[k] = v
+		}
+		if filters.match(row) {
+			byName[d["name"]] = d
+			rows = append(rows, row)
 		}
 	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i]["creation"] != rows[j]["creation"] {
-			return rows[i]["creation"] < rows[j]["creation"]
-		}
-		return rows[i]["name"] < rows[j]["name"]
-	})
-	start, _ := strconv.Atoi(q.Get("limit_start"))
-	size, _ := strconv.Atoi(q.Get("limit_page_length"))
-	if start > len(rows) {
-		start = len(rows)
+	var out []map[string]string
+	for _, row := range pageRows(rows, q) {
+		out = append(out, byName[mustString(row["name"])])
 	}
-	return rows[start:min(start+size, len(rows))]
+	return out
 }
 
-// mustString and mustList read a filter value; a fixture with the wrong shape
-// is a bug in the test, so they panic.
+// mustString reads a fixture value; one with the wrong shape is a bug in
+// the test, so it panics.
 func mustString(v any) string {
 	s, ok := v.(string)
 	if !ok {
 		panic(fmt.Sprintf("filter value %v is not a string", v))
 	}
 	return s
-}
-
-func mustList(v any) []any {
-	l, ok := v.([]any)
-	if !ok {
-		panic(fmt.Sprintf("filter value %v is not a list", v))
-	}
-	return l
-}
-
-// matchesDeletedFilters applies the replay's Deleted Document filter list to
-// one row.
-func (s *fakeHistorySite) matchesDeletedFilters(d map[string]string, list [][]any) bool {
-	ok := true
-	for _, f := range list {
-		field, op := mustString(f[1]), mustString(f[2])
-		got := d[field]
-		switch op {
-		case "in":
-			in := false
-			for _, v := range mustList(f[3]) {
-				in = in || v == got
-			}
-			ok = ok && in
-		case ">":
-			ok = ok && got > mustString(f[3])
-		case "<=":
-			ok = ok && got <= mustString(f[3])
-		default:
-			s.t.Errorf("unexpected Deleted Document filter %v", f)
-		}
-	}
-	return ok
-}
-
-// matchesFilters applies [doctype, field, op, value] filters the way the
-// site would; creation values compare as fixed-width datetime strings.
-func matchesFilters(v remote.VersionRecord, filters [][]any) bool {
-	for _, f := range filters {
-		field, op, value := mustString(f[1]), mustString(f[2]), mustString(f[3])
-		got := map[string]string{"ref_doctype": v.RefDoctype, "creation": v.Creation}[field]
-		ok := map[string]bool{"=": got == value, ">": got > value, "<=": got <= value}[op]
-		if !ok {
-			return false
-		}
-	}
-	return true
 }
 
 // historyRepo is a weg remote clone directory with one committed export.
@@ -331,13 +311,19 @@ func (r *historyRepo) pullContext(ctx context.Context, until time.Time, result *
 	if err != nil {
 		return err
 	}
+	fetcher := history.NewFetcher(client, cfg)
+	loc, _, err := r.eng.siteLocation(ctx, fetcher, cfg.Sync.LastSync)
+	if err != nil {
+		return err
+	}
 	err = r.eng.reconstructHistory(ctx, historyRun{
 		dir:           r.dir,
 		siteURL:       cfg.Site.URL,
 		config:        cfg,
 		site:          site,
-		fetcher:       history.NewFetcher(client, cfg),
+		fetcher:       fetcher,
 		result:        result,
+		location:      loc,
 		since:         cfg.Sync.LastSync,
 		until:         until,
 		fromCommitted: true,

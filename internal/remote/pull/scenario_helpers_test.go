@@ -148,15 +148,20 @@ func TestCloneReplayScenario(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := remote.NewClient(fx.repo.site.server.URL, "key", "secret")
+	fetcher := history.NewFetcher(remote.NewClient(fx.repo.site.server.URL, "key", "secret"), cfg)
+	loc, _, err := eng.siteLocation(t.Context(), fetcher, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	err = eng.reconstructHistory(t.Context(), historyRun{
-		dir:     dir,
-		siteURL: fixedSiteURL,
-		config:  cfg,
-		site:    site,
-		fetcher: history.NewFetcher(client, cfg),
-		result:  &remote.FetchResult{Entities: fx.current},
-		until:   fx.until,
+		dir:      dir,
+		siteURL:  fixedSiteURL,
+		config:   cfg,
+		site:     site,
+		fetcher:  fetcher,
+		result:   &remote.FetchResult{Entities: fx.current},
+		location: loc,
+		until:    fx.until,
 	})
 	if err != nil {
 		t.Fatalf("clone: %v", err)

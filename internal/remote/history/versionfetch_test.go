@@ -424,3 +424,69 @@ func TestFetchDoctypeVersionsResumesFromCursor(t *testing.T) {
 		t.Errorf("staged %d records, want 230", len(names))
 	}
 }
+
+// WindowEnd takes the newest Version or Deleted Document creation after
+// since, read in the site's zone, or the site's own time when there is
+// none or a list cannot be read, and never ends before since.
+func TestWindowEnd(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	siteNow := time.Date(2026, 10, 20, 9, 0, 0, 0, time.UTC)
+	since := time.Date(2026, 10, 20, 5, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name              string
+		version, deletion string // the newest row's creation; "" for none, "!" for a failed list
+		since             time.Time
+		want              time.Time
+	}{
+		{
+			"newest version", "2026-10-20 10:15:00.123456", "2026-10-20 08:00:00.000000", since,
+			time.Date(2026, 10, 20, 8, 15, 0, 123456000, time.UTC),
+		},
+		{
+			"newest deletion", "2026-10-20 08:00:00.000000", "2026-10-20 10:30:00.000000", since,
+			time.Date(2026, 10, 20, 8, 30, 0, 0, time.UTC),
+		},
+		{"no rows", "", "", since, siteNow},
+		{"failed lists", "!", "!", since, siteNow},
+		{"site clock before since", "", "", siteNow.Add(time.Hour), siteNow.Add(time.Hour)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Date", siteNow.Format(http.TimeFormat))
+				q := r.URL.Query()
+				newest := map[string]string{
+					"/api/resource/Version": tt.version, "/api/resource/Deleted Document": tt.deletion,
+				}[r.URL.Path]
+				switch {
+				case r.URL.Path == "/api/method/frappe.ping":
+					writeJSON(t, w, map[string]any{"message": "pong"})
+					return
+				case q.Get("order_by") != "creation desc" || q.Get("limit_page_length") != "1":
+					t.Errorf("%s asked with order %q, length %q", r.URL.Path, q.Get("order_by"), q.Get("limit_page_length"))
+				case !strings.Contains(q.Get("filters"), strconv.Quote(tt.since.In(berlin).Format(frappeFilterLayout))):
+					t.Errorf("%s filters %s do not start after since in site time", r.URL.Path, q.Get("filters"))
+				}
+				if newest == "!" {
+					w.WriteHeader(http.StatusForbidden)
+					writeJSON(t, w, map[string]any{"exc_type": "PermissionError"})
+					return
+				}
+				var rows []map[string]string
+				if newest != "" {
+					rows = append(rows, map[string]string{"creation": newest})
+				}
+				writeJSON(t, w, map[string]any{"data": rows})
+			}))
+			defer srv.Close()
+			f := NewFetcher(site.NewClient(srv.URL, "k", "s"), site.NewSiteConfig(srv.URL, "test"))
+			got, err := f.WindowEnd(t.Context(), HistoryWindow{Since: tt.since, Location: berlin})
+			if err != nil || !got.Equal(tt.want) {
+				t.Errorf("WindowEnd = %v, %v; want %v", got, err, tt.want)
+			}
+		})
+	}
+}

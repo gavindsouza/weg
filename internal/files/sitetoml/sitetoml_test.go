@@ -173,3 +173,29 @@ func TestLoadRejectsUnknownKeys(t *testing.T) {
 		t.Errorf("Load of known keys only = %v", err)
 	}
 }
+
+// last_sync is where the next pull's window starts, and a site's Version
+// times carry microseconds: Encode and Load keep them, so a Version at the
+// last window's end is not fetched again nor one just after it skipped.
+func TestLastSyncKeepsMicroseconds(t *testing.T) {
+	dir := t.TempDir()
+	c := newSample()
+	c.Sync.LastSync = time.Date(2026, 10, 20, 7, 30, 35, 288949000, time.FixedZone("CEST", 2*3600))
+	if err := c.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	data, err := c.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte("last_sync = 2026-10-20T07:30:35.288949+02:00\n")) {
+		t.Errorf("last_sync encoded without its microseconds:\n%s", data)
+	}
+	got, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Sync.LastSync.Equal(c.Sync.LastSync) {
+		t.Errorf("last_sync loaded as %s, want %s", got.Sync.LastSync, c.Sync.LastSync)
+	}
+}

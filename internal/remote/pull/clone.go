@@ -67,7 +67,8 @@ type cloneJob struct {
 
 	fetcher  *history.Fetcher
 	result   *remote.FetchResult
-	syncedAt time.Time
+	location *time.Location // the site's time zone
+	syncedAt time.Time      // the window's end, by the site's clock
 }
 
 // Clone clones a remote site's customizations into a new git-backed
@@ -336,13 +337,20 @@ func (e *engine) initExport(ctx context.Context, c *cloneJob) error {
 }
 
 // fetch fetches the site's current entities and adds the modules and apps
-// it found to the config. The sync time is taken before the fetch: a site
-// change made while it runs is then picked up again by the next pull instead
-// of being missed.
+// it found to the config. The window's end is taken from the site before
+// the fetch: a site change made while it runs is then picked up again by
+// the next pull instead of being missed.
 func (e *engine) fetch(ctx context.Context, c *cloneJob) error {
 	e.step("Fetching customizations...")
-	c.syncedAt = time.Now()
 	c.fetcher = history.NewFetcher(c.client, c.config)
+	loc, known, err := e.siteLocation(ctx, c.fetcher, time.Time{})
+	if err != nil {
+		return err
+	}
+	c.location = loc
+	if c.syncedAt, err = e.windowEnd(ctx, c.fetcher, time.Time{}, loc, known); err != nil {
+		return err
+	}
 	result, err := c.fetcher.FetchAll(ctx)
 	if err != nil {
 		return remote.Classify("fetch customizations", err)
@@ -377,6 +385,7 @@ func (e *engine) record(ctx context.Context, c *cloneJob) error {
 		site:          c.site,
 		fetcher:       c.fetcher,
 		result:        c.result,
+		location:      c.location,
 		until:         c.syncedAt,
 	})
 }
@@ -455,7 +464,9 @@ type historyRun struct {
 
 	// since/until bound the replayed Version records: zero since replays the
 	// whole history (clone), a non-zero since only what is newer (pull).
+	// location is the site's time zone they and Version times are read in.
 	since, until time.Time
+	location     *time.Location
 
 	// fromCommitted starts each document's replay from its file on the site
 	// branch (pull); otherwise documents are replayed from nothing (clone).
@@ -489,6 +500,7 @@ func (e *engine) reconstructHistory(ctx context.Context, run historyRun) error {
 	r := &replay{
 		historyRun: run, tmpDir: filepath.Join(run.dir, export.VersionCacheDir),
 		writer: e.writer(run.dir, run.site), replayed: map[string]bool{},
+		window: history.HistoryWindow{Since: run.since, Until: run.until, Location: run.location},
 	}
 	err := e.replayHistory(ctx, r)
 	var fallback *historyFallbackError
@@ -554,9 +566,6 @@ type replay struct {
 // with ctx; see reconstructHistory.
 func (e *engine) replayHistory(ctx context.Context, r *replay) error {
 	gitCtx := context.WithoutCancel(ctx)
-	if err := e.replayWindow(ctx, r); err != nil {
-		return err
-	}
 	if err := e.readStart(gitCtx, r); err != nil {
 		return err
 	}
@@ -582,28 +591,6 @@ func (e *engine) replayHistory(ctx context.Context, r *replay) error {
 	}
 	e.reportReplay(hist)
 	return e.reconcile(gitCtx, r, hist)
-}
-
-// replayWindow resolves the site's time zone and with it the window of
-// Version records to replay. Version.creation is naive site-local time, so
-// the window filter and the commit dates need the true offset. A clone
-// replays everything, so a wrong zone only shifts commit dates. A pull's
-// window would start hours off, replaying Versions the last pull covered
-// (false reverts, duplicates) or skipping some: it stops before fetching
-// anything, leaving the export and last_sync untouched.
-func (e *engine) replayWindow(ctx context.Context, r *replay) error {
-	loc, tzErr := r.fetcher.SiteLocation(ctx)
-	switch {
-	case tzErr != nil && !r.since.IsZero():
-		return errs.Failure(errs.CodeFailure, "pull failed: cannot place last_sync in site time, "+
-			"so the version window is unknown; nothing was replayed and last_sync is unchanged", tzErr)
-	case tzErr != nil:
-		e.warn("%v; treating site times as UTC, so commit dates may be off by the site's UTC offset", tzErr)
-	default:
-		e.step("Site time zone: %s", loc)
-	}
-	r.window = history.HistoryWindow{Since: r.since, Until: r.until, Location: loc}
-	return nil
 }
 
 // readStart reads, for a pull, what local work is not yet pushed and the

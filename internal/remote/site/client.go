@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/gavindsouza/weg/internal/errs"
 )
 
 // Client is a Frappe REST API client
@@ -96,21 +98,30 @@ const requestAttempts = 3
 
 // request makes an authenticated request to the Frappe API. ctx ends the
 // request and any wait between retries.
-func (c *Client) request(ctx context.Context, method, endpoint string, body any) (respBody []byte, err error) {
+func (c *Client) request(ctx context.Context, method, endpoint string, body any) ([]byte, error) {
+	respBody, _, err := c.exchange(ctx, method, endpoint, body)
+	return respBody, err
+}
+
+// exchange is request that also returns the response's headers.
+func (c *Client) exchange(
+	ctx context.Context, method, endpoint string, body any,
+) (respBody []byte, header http.Header, err error) {
 	req, err := c.newRequest(ctx, method, endpoint, body)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	resp, err := c.send(ctx, req, body == nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() {
 		if cerr := resp.Body.Close(); cerr != nil && err == nil {
 			err = fmt.Errorf("failed to close response: %w", cerr)
 		}
 	}()
-	return readResponse(resp)
+	respBody, err = readResponse(resp)
+	return respBody, resp.Header, err
 }
 
 // newRequest builds the request with its JSON body, headers and API key.
@@ -189,6 +200,24 @@ func isTimeout(err error) bool {
 func (c *Client) Ping(ctx context.Context) error {
 	_, err := c.request(ctx, http.MethodGet, "/api/method/frappe.ping", nil)
 	return err
+}
+
+// ServerTime returns the site's clock, to the second, as the Date header of
+// its answer to a ping gives it.
+func (c *Client) ServerTime(ctx context.Context) (time.Time, error) {
+	_, header, err := c.exchange(ctx, http.MethodGet, "/api/method/frappe.ping", nil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	raw := header.Get("Date")
+	if raw == "" {
+		return time.Time{}, errs.Failure(errs.CodeSiteError, "the site's answer carries no Date header", nil)
+	}
+	t, err := http.ParseTime(raw)
+	if err != nil {
+		return time.Time{}, errs.Failure(errs.CodeSiteError, fmt.Sprintf("the site's Date header %q is not a date", raw), err)
+	}
+	return t, nil
 }
 
 // GetDoc retrieves a single document

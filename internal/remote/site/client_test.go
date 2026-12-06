@@ -9,6 +9,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
+
+	"github.com/gavindsouza/weg/internal/errs"
 )
 
 func TestNewClient(t *testing.T) {
@@ -526,5 +529,38 @@ func TestGetListPageRejectsUnencodableFilters(t *testing.T) {
 	client := NewClient("http://127.0.0.1:0", "key", "secret")
 	if _, err := client.GetListPage(t.Context(), "Version", ListQuery{Filters: func() {}}); err == nil {
 		t.Fatal("expected an encode error for a filter JSON cannot hold")
+	}
+}
+
+// ServerTime is the site's clock as the Date header of a ping answer gives
+// it; an answer without one is a site error, never a fallback to this
+// machine's clock.
+func TestClientServerTime(t *testing.T) {
+	siteNow := time.Date(2026, 3, 1, 9, 30, 15, 0, time.UTC)
+	withDate := true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/method/frappe.ping" {
+			t.Errorf("ServerTime asked %s", r.URL.Path)
+		}
+		if withDate {
+			w.Header().Set("Date", siteNow.Format(http.TimeFormat))
+		} else {
+			w.Header()["Date"] = nil
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(map[string]string{"message": "pong"}); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	client := NewClient(server.URL, "k", "s")
+
+	got, err := client.ServerTime(t.Context())
+	if err != nil || !got.Equal(siteNow) {
+		t.Errorf("ServerTime = %v, %v; want %v", got, err, siteNow)
+	}
+	withDate = false
+	if got, err := client.ServerTime(t.Context()); err == nil || errs.ToPayload(err).Code != errs.CodeSiteError {
+		t.Errorf("ServerTime without a Date header = %v, %v; want a site_error", got, err)
 	}
 }

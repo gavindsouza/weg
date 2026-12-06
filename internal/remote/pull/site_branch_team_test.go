@@ -38,7 +38,15 @@ func (tm *team) teammate() *scenario {
 	if err != nil {
 		tm.t.Fatal(err)
 	}
-	writeFile(tm.t, filepath.Join(dir, ".weg", "credentials.toml"), creds)
+	// The copy goes through a root confined to the teammate's export.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		tm.t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }() // WriteFile reports its own errors
+	if err := root.WriteFile(filepath.Join(".weg", "credentials.toml"), creds, 0o600); err != nil {
+		tm.t.Fatal(err)
+	}
 	return &scenario{t: tm.t, site: tm.site, dir: dir}
 }
 
