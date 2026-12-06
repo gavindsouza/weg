@@ -2,11 +2,14 @@ package run
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -25,8 +28,8 @@ func TestRunExitCode(t *testing.T) {
 	if !errors.As(err, &ee) {
 		t.Fatalf("err = %v, want *ExitError", err)
 	}
-	if ee.Code != 3 || ee.Name != "sh" {
-		t.Errorf("name/code = %s/%d, want sh/3", ee.Name, ee.Code)
+	if ee.Code != 3 || ee.Name != "sh" || ee.Signal != 0 {
+		t.Errorf("name/code/signal = %s/%d/%v, want sh/3/0", ee.Name, ee.Code, ee.Signal)
 	}
 	if ee.Error() != "sh: exit status 3" {
 		t.Errorf("Error() = %q", ee.Error())
@@ -333,5 +336,130 @@ func TestStreamRefusesStdin(t *testing.T) {
 	}
 	if _, err := (Exec{}).Stream(t.Context(), Cmd{Name: filepath.Join(t.TempDir(), "missing")}); err == nil {
 		t.Error("Stream of a missing binary succeeded")
+	}
+}
+
+func TestStreamRefusesForeground(t *testing.T) {
+	t.Parallel()
+	c := Cmd{Name: "cat", Foreground: true}
+	if s, err := (Exec{}).Stream(t.Context(), c); err == nil || s != nil {
+		t.Errorf("Stream with Foreground set = %v, %v; want an error", s, err)
+	}
+}
+
+// pipe returns both ends of an os.Pipe, closed when the test ends.
+func pipe(t *testing.T) (*os.File, *os.File) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = r.Close()
+		_ = w.Close()
+	})
+	return r, w
+}
+
+func TestExtraFilesRun(t *testing.T) {
+	t.Parallel()
+	r, w := pipe(t)
+	c := sh("printf reply >&3")
+	c.ExtraFiles = []*os.File{w}
+	if err := (Exec{}).Run(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(r)
+	if err != nil || string(got) != "reply" {
+		t.Errorf("fd 3 = %q, %v; want \"reply\"", got, err)
+	}
+}
+
+// The child holds the only other copy of the writing end, so once the
+// parent closes its own, reading to EOF ends exactly when the child exits.
+func TestExtraFilesStart(t *testing.T) {
+	t.Parallel()
+	r, w := pipe(t)
+	c := sh("printf reply >&3")
+	c.ExtraFiles = []*os.File{w}
+	p, err := Exec{}.Start(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(r)
+	if err != nil || string(got) != "reply" {
+		t.Errorf("fd 3 = %q, %v; want \"reply\"", got, err)
+	}
+	if err := p.Wait(); err != nil {
+		t.Errorf("Wait = %v", err)
+	}
+}
+
+// Foreground without a terminal on standard input changes nothing: input
+// still arrives and the child still leads its own process group.
+func TestForegroundWithoutTerminal(t *testing.T) {
+	t.Parallel()
+	r, w := pipe(t)
+	if _, err := io.WriteString(w, "from-pipe\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for name, stdin := range map[string]io.Reader{
+		"bytes.Reader": bytes.NewReader([]byte("from-pipe\n")),
+		"pipe":         r,
+	} {
+		c := sh(`read l; echo "$l"; echo $$; cat /proc/$$/stat 2>/dev/null || echo none`)
+		c.Stdin = stdin
+		c.Foreground = true
+		out, err := Exec{}.Output(t.Context(), c)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		lines := strings.SplitN(string(out), "\n", 3)
+		if len(lines) < 3 || lines[0] != "from-pipe" {
+			t.Fatalf("%s: output %q", name, out)
+		}
+		if runtime.GOOS != "linux" {
+			continue
+		}
+		if pgrp := statField(t, lines[2], 5); pgrp != lines[1] {
+			t.Errorf("%s: child %s is in group %s, want its own", name, lines[1], pgrp)
+		}
+	}
+}
+
+// statField returns field n, counted from 1, of a /proc/<pid>/stat line.
+// The command name in field 2 may hold spaces, so fields after it are
+// counted from its closing parenthesis.
+func statField(t *testing.T, stat string, n int) string {
+	t.Helper()
+	end := strings.LastIndexByte(stat, ')')
+	if end < 0 || n < 3 {
+		t.Fatalf("stat %q: cannot read field %d", stat, n)
+	}
+	fields := strings.Fields(stat[end+1:])
+	if len(fields) < n-2 {
+		t.Fatalf("stat %q has no field %d", stat, n)
+	}
+	return fields[n-3]
+}
+
+func TestExitSignal(t *testing.T) {
+	t.Parallel()
+	err := Exec{}.Run(t.Context(), sh("kill -TERM $$"))
+	var ee *ExitError
+	if !errors.As(err, &ee) {
+		t.Fatalf("err = %v, want *ExitError", err)
+	}
+	if ee.Signal != syscall.SIGTERM || ee.Code != -1 {
+		t.Errorf("signal/code = %v/%d, want %v/-1", ee.Signal, ee.Code, syscall.SIGTERM)
 	}
 }
