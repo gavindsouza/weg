@@ -177,6 +177,26 @@ func ReadCommittedFilesAt(ctx context.Context, git gitx.Git, dir, rev string) (m
 	return readBlobs(blobs, paths)
 }
 
+// ReadCommittedPathsAt returns those of the files rels of the export at dir
+// that the commit rev holds (path relative to dir -> content), such as its
+// modules.txt and site.toml; an empty rev holds none.
+func ReadCommittedPathsAt(
+	ctx context.Context, git gitx.Git, dir, rev string, rels ...string,
+) (map[string][]byte, error) {
+	if rev == "" || len(rels) == 0 {
+		return map[string][]byte{}, nil
+	}
+	var batch bytes.Buffer
+	for _, rel := range rels {
+		batch.WriteString(rev + ":./" + rel + "\n")
+	}
+	blobs, err := git.Input(ctx, dir, &batch, "cat-file", "--batch")
+	if err != nil {
+		return nil, errs.Failure(errs.CodeGit, "git cat-file failed: could not read the files of "+rev, err)
+	}
+	return readBlobs(blobs, rels)
+}
+
 // committedJSON picks the export's JSON blobs and the sibling files of its
 // documents out of `git ls-tree -r -z` output: their paths, and a `git
 // cat-file --batch` request for them in the same order.
@@ -200,7 +220,8 @@ func committedJSON(lsTree []byte) ([]string, bytes.Buffer) {
 }
 
 // readBlobs splits `git cat-file --batch` output into the contents of paths,
-// which name the requested blobs in order.
+// which name the requested blobs in order. A blob reported missing is left
+// out.
 func readBlobs(blobs []byte, paths []string) (map[string][]byte, error) {
 	files := make(map[string][]byte, len(paths))
 	r := bufio.NewReader(bytes.NewReader(blobs))
@@ -208,6 +229,9 @@ func readBlobs(blobs []byte, paths []string) (map[string][]byte, error) {
 		header, err := r.ReadString('\n')
 		if err != nil {
 			return nil, fmt.Errorf("git cat-file: truncated output at %s", path)
+		}
+		if strings.HasSuffix(header, " missing\n") {
+			continue
 		}
 		var sha, kind string
 		var size int

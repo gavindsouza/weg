@@ -538,8 +538,8 @@ type replay struct {
 	tmpDir string       // the staged version cache
 	window history.HistoryWindow
 
-	local     localState        // a pull's local work not yet pushed
-	committed map[string][]byte // a pull's export at the site branch's start
+	local     localState // a pull's local work not yet pushed
+	start     startState // a pull's export at the site branch's start
 	deletions []remote.VersionRecord
 	plan      *history.StalePlan // what a pull removes
 	commits   int                // replayed commits made
@@ -568,7 +568,7 @@ func (e *engine) replayHistory(ctx context.Context, r *replay) error {
 	// reproduce before anything is replayed: a deletion is replayed only
 	// for a record the site confirms is gone (or exports again).
 	if r.fromCommitted {
-		r.plan = e.planStaleExport(ctx, r.committed, r.result, r.fetcher, r.local, r.deletions)
+		r.plan = e.planStaleExport(ctx, r.start, r.result, r.fetcher, r.local, r.deletions)
 		r.deletions = r.plan.Deletions
 	}
 	// Determine which DocType histories are in scope.
@@ -592,11 +592,11 @@ func (e *engine) readStart(gitCtx context.Context, r *replay) error {
 		return nil
 	}
 	r.local = readLocalState(gitCtx, e.git, r.dir, r.site)
-	committed, err := export.ReadCommittedFilesAt(gitCtx, e.git, r.dir, r.site.Start)
+	start, err := e.readStartState(gitCtx, r.dir, r.site, r.config)
 	if err != nil {
 		return fmt.Errorf("failed to read the committed export: %w", err)
 	}
-	r.committed = committed
+	r.start = start
 	return nil
 }
 
@@ -649,7 +649,7 @@ func (e *engine) fetchDeletions(ctx context.Context, r *replay) {
 func (e *engine) replayCommits(
 	ctx, gitCtx context.Context, r *replay, customDoctypes map[string]bool,
 ) (*history.HistoryResult, error) {
-	opts := history.HistoryOptions{Window: r.window, Deletions: r.deletions, Baseline: r.committed}
+	opts := history.HistoryOptions{Window: r.window, Deletions: r.deletions, Baseline: r.start.docs}
 	if opts.Baseline == nil {
 		opts.Baseline = map[string][]byte{} // a clone: nothing is committed yet
 	}
@@ -754,7 +754,7 @@ func reconcileMessage(url string) string {
 func (e *engine) reconcile(gitCtx context.Context, r *replay, hist *history.HistoryResult) error {
 	state := siteState{
 		entities: r.result.Entities, secrets: r.result.Secrets, config: r.config, until: r.until,
-		clone: !r.fromCommitted,
+		clone: !r.fromCommitted, startModules: r.start.modules,
 	}
 	if r.fromCommitted {
 		r.removals = r.present(r.plan.Removals)
@@ -782,7 +782,7 @@ func (r *replay) present(planned []history.Removal) []history.Removal {
 	for _, rm := range planned {
 		there, replayed := r.replayed[rm.Path]
 		if !replayed {
-			_, there = r.committed[rm.Path]
+			_, there = r.start.docs[rm.Path]
 		}
 		if there {
 			out = append(out, rm)
@@ -831,12 +831,14 @@ func (e *engine) reportDeletedDuringFetch(result *remote.FetchResult) {
 }
 
 // planStaleExport plans, with history.Fetcher.PlanStale, what a pull removes
-// from the committed export (path -> content) and which of the window's
-// deletions it replays, and warns about what it keeps and why, the files
-// outside [scope] modules in one warning. Rows the site still has are
-// merged back into result.
+// from the export at the site branch's start and which of the window's
+// deletions it replays, and warns about what it keeps and why. The files
+// outside [scope] modules are named in one warning, given only while the
+// start's [scope] is another than the pull's: once, on the first pull
+// after the scope narrowed. Rows the site still has are merged back into
+// result.
 func (e *engine) planStaleExport(
-	ctx context.Context, committed map[string][]byte, result *remote.FetchResult,
+	ctx context.Context, start startState, result *remote.FetchResult,
 	fetcher *history.Fetcher, local localState, deletions []remote.VersionRecord,
 ) *history.StalePlan {
 	for et, docs := range result.Incomplete {
@@ -848,7 +850,7 @@ func (e *engine) planStaleExport(
 			n, strings.Join(result.ModuleLookupFailed, "; "))
 	}
 	ev := history.StaleEvidence{
-		Committed: committed, Local: local.changed, HasBaseline: local.hasBaseline, Deletions: deletions,
+		Committed: start.docs, Local: local.changed, HasBaseline: local.hasBaseline, Deletions: deletions,
 	}
 	if local.err != nil {
 		ev.Hold = local.err.Error() + ", so local work cannot be told apart"
@@ -860,7 +862,7 @@ func (e *engine) planStaleExport(
 			e.warn("  %s", s)
 		}
 	}
-	if n := len(plan.OutOfScope); n > 0 {
+	if n := len(plan.OutOfScope); n > 0 && start.scopeChanged {
 		e.warn("Kept %d files outside [scope] modules, so no longer updated; "+
 			"remove them with git rm if you no longer want them: %s", n, strings.Join(plan.OutOfScope, ", "))
 	}
@@ -916,10 +918,10 @@ func (e *engine) snapshotAfterHistoryFailure(ctx context.Context, r *replay, fet
 	e.warn("history-fallback: version history could not be fetched: %v", fetchErr)
 	state := siteState{
 		entities: r.result.Entities, secrets: r.result.Secrets, config: r.config, until: r.until,
-		clone: !r.fromCommitted,
+		clone: !r.fromCommitted, startModules: r.start.modules,
 	}
 	if r.fromCommitted {
-		plan := e.planStaleExport(ctx, r.committed, r.result, r.fetcher, r.local, nil)
+		plan := e.planStaleExport(ctx, r.start, r.result, r.fetcher, r.local, nil)
 		r.removals = r.present(plan.Removals)
 		for _, rm := range r.removals {
 			state.removed = append(state.removed, rm.Path)

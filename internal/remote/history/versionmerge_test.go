@@ -93,11 +93,11 @@ func TestMergeVersions_DropsRepeatInStream(t *testing.T) {
 }
 
 // The keyset takes each row once, skips rows older than its creation and
-// counts the rows taken at it, which the next page skips.
+// names the rows taken at it, which the next page leaves out.
 func TestKeysetTake(t *testing.T) {
 	var k keyset
-	if f, skip := k.page("Version", []any{"base"}); len(f) != 1 || skip != 0 {
-		t.Fatalf("first page = %v, %d; want the base filters from the start", f, skip)
+	if f := k.page("Version", []any{"base"}); len(f) != 1 {
+		t.Fatalf("first page = %v; want the base filters", f)
 	}
 	for _, row := range []struct {
 		name, creation string
@@ -113,9 +113,13 @@ func TestKeysetTake(t *testing.T) {
 			t.Errorf("take(%s, %s) = %v, want %v", row.name, row.creation, got, row.want)
 		}
 	}
-	f, skip := k.page("Version", []any{"base"})
-	want := []any{"base", []any{"Version", "creation", ">=", "2024-01-02 00:00:00"}}
-	if fmt.Sprint(f) != fmt.Sprint(want) || skip != 2 {
-		t.Errorf("next page = %v, %d; want %v, 2", f, skip, want)
+	f := k.page("Version", []any{"base"})
+	want := []any{
+		"base",
+		[]any{"Version", "creation", ">=", "2024-01-02 00:00:00"},
+		[]any{"Version", "name", "not in", []any{"v2", "v3"}},
+	}
+	if fmt.Sprint(f) != fmt.Sprint(want) || k.atCreation != 2 {
+		t.Errorf("next page = %v with %d taken; want %v, 2", f, k.atCreation, want)
 	}
 }

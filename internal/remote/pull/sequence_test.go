@@ -243,6 +243,8 @@ func TestSnapshotCloneAndPullCommandSequence(t *testing.T) {
 		"git rev-parse --verify --quiet refs/heads/weg/site/site^{commit}",
 		"git ls-tree -r -z <clone-head>",
 		"git cat-file --batch",
+		// modules.txt and site.toml at the site branch's start.
+		"git cat-file --batch",
 		"git rev-parse --verify --quiet HEAD^{commit}",
 		"git diff --name-only -z --relative HEAD -- .",
 		"git diff --name-only -z --relative <clone-head> HEAD -- .",
@@ -333,6 +335,8 @@ var wantPullArgv = []string{
 	"git diff --name-only -z --relative HEAD -- .",
 	"git diff --name-only -z --relative <clone-head> HEAD -- .",
 	"git ls-tree -r -z <clone-head>",
+	"git cat-file --batch",
+	// modules.txt and site.toml at the site branch's start.
 	"git cat-file --batch",
 	"git rev-parse --show-prefix",
 	"git config -z --get-regexp " + replayConfigKeys,

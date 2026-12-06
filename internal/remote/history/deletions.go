@@ -69,12 +69,10 @@ func (f *Fetcher) FetchDeletions(
 	var recs []site.VersionRecord
 	var cur keyset
 	for {
-		filters, skip := cur.page("Deleted Document", base)
 		body, err := f.Client.GetListPage(ctx, "Deleted Document", site.ListQuery{
-			Filters: filters,
+			Filters: cur.page("Deleted Document", base),
 			Fields:  fields,
 			OrderBy: "creation asc, name asc",
-			Start:   skip,
 			Length:  versionPageSize,
 		})
 		if err != nil {

@@ -42,7 +42,7 @@ A pull replays the Versions and deletions in a window from `last_sync` in `.weg/
 `[scope] modules` in `.weg/site.toml`, set by `weg remote clone --modules=Custom,Selling`, limits what is fetched and exported. An empty list is every module.
 
 - Documents filed outside the scope are not read, exported or replayed, and their deletions are not replayed.
-- **Narrowing** keeps the files of the modules you dropped as they are. The site is not asked about them, and one warning lists them and how to remove them.
+- **Narrowing** keeps the files of the modules you dropped as they are, and keeps those modules listed in `modules.txt`. The site is not asked about them. The first pull after the scope changed gives one warning that lists them and how to remove them; later pulls keep them without repeating it.
 - **Widening** brings the new module's documents in at their current state, with create commits for documents created inside the window and none of the earlier history.
 - A module the site has no Module Def for is `unknown_module`: exit 2 on clone, before anything is created, and exit 3 on pull, before anything changes. The message lists the modules the site has.
 

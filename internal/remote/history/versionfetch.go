@@ -230,8 +230,9 @@ func versionCursorPath(tmpDir, doctype string) string {
 
 // fetchDoctypeVersions stages one doctype's Version records, a page at a
 // time in creation order, resuming after the records its cursor
-// acknowledges. Each page starts at the cursor's creation, so a Version
-// pruned or added before it shifts nothing.
+// acknowledges. Each page starts at the cursor's creation, less the
+// Versions taken at it, so a Version pruned or added before it, or one
+// taken at it and pruned since, shifts nothing.
 func (f *Fetcher) fetchDoctypeVersions(
 	ctx context.Context, tmpDir, doctype string, window HistoryWindow, progress func(string, int),
 ) error {
@@ -245,8 +246,7 @@ func (f *Fetcher) fetchDoctypeVersions(
 
 	// A cancelled ctx means another fetcher failed; its error carries the cause.
 	for ctx.Err() == nil {
-		filters, skip := cur.page("Version", buildVersionFilters(doctype, window))
-		page, err := f.getVersionPage(ctx, filters, skip)
+		page, err := f.getVersionPage(ctx, cur.page("Version", buildVersionFilters(doctype, window)))
 		if err != nil {
 			return fmt.Errorf("%s: %w", doctype, err)
 		}
@@ -339,15 +339,13 @@ func buildVersionFilters(doctype string, window HistoryWindow) []any {
 	return filters
 }
 
-// getVersionPage fetches one page of Version rows matching filters, skipping
-// the first skip, ordered oldest first so the on-disk stream is sorted for
-// the k-way merge.
-func (f *Fetcher) getVersionPage(ctx context.Context, filters []any, skip int) ([]site.VersionRecord, error) {
+// getVersionPage fetches the first page of Version rows matching filters,
+// ordered oldest first so the on-disk stream is sorted for the k-way merge.
+func (f *Fetcher) getVersionPage(ctx context.Context, filters []any) ([]site.VersionRecord, error) {
 	body, err := f.Client.GetListPage(ctx, "Version", site.ListQuery{
 		Filters: filters,
 		Fields:  versionFetchFields,
 		OrderBy: "creation asc, name asc",
-		Start:   skip,
 		Length:  versionPageSize,
 	})
 	if err != nil {

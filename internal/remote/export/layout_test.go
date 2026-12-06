@@ -228,6 +228,46 @@ func TestReadCommittedFilesSkipsState(t *testing.T) {
 	}
 }
 
+// ReadCommittedPathsAt reads the named files of the export at a commit,
+// relative to the export in a subdirectory too, and leaves out one the
+// commit does not hold.
+func TestReadCommittedPathsAt(t *testing.T) {
+	g, ctx := realGit(t), t.Context()
+	for _, sub := range []string{"", "catalog"} {
+		t.Run("sub="+sub, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, sub)
+			if err := g.Run(ctx, root, "init", "-q"); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(dir, ModulesFile), "Custom\nSelling\n")
+			writeFile(t, filepath.Join(root, "other", SiteFile), "elsewhere")
+			if err := g.Run(ctx, root, "add", "-A"); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.Commit(ctx, root, "base"); err != nil {
+				t.Fatal(err)
+			}
+			rev := g.Head(ctx, root)
+			writeFile(t, filepath.Join(dir, ModulesFile), "local edit")
+
+			files, err := ReadCommittedPathsAt(ctx, g, dir, rev, ModulesFile, SiteFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := committedPaths(files); !slices.Equal(got, []string{ModulesFile}) {
+				t.Errorf("paths = %q, want only %s", got, ModulesFile)
+			}
+			if got := string(files[ModulesFile]); got != "Custom\nSelling\n" {
+				t.Errorf("content = %q, want the committed one", got)
+			}
+			if files, err := ReadCommittedPathsAt(ctx, g, dir, "", ModulesFile); err != nil || len(files) != 0 {
+				t.Errorf("empty rev: %v, %v; want nothing", files, err)
+			}
+		})
+	}
+}
+
 func TestReadBlobsRejectsTruncatedOutput(t *testing.T) {
 	if _, err := readBlobs([]byte("abc blob 10\n{}\n"), []string{"a.json"}); err == nil {
 		t.Error("readBlobs accepted a short blob")

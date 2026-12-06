@@ -10,6 +10,8 @@ package pull
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/gavindsouza/weg/internal/remote/export"
@@ -48,6 +50,71 @@ type siteState struct {
 	until    time.Time
 	removed  []string
 	clone    bool // an empty clone still records an empty modules.txt
+	// startModules is modules.txt at the site branch's start: its modules
+	// outside [scope] stay listed, as their files stay.
+	startModules []byte
+}
+
+// startState is the export at the site branch's start, which a pull plans
+// against and builds on: its documents and their sibling files (path ->
+// content), its modules.txt, and whether the [scope] of its site.toml is
+// another than the one the pull runs with.
+type startState struct {
+	docs         map[string][]byte
+	modules      []byte
+	scopeChanged bool
+}
+
+// readStartState reads the export at dir as the site branch's start holds
+// it, for a pull with config.
+func (e *engine) readStartState(
+	ctx context.Context, dir string, s siteRef, config *remote.SiteConfig,
+) (startState, error) {
+	docs, err := export.ReadCommittedFilesAt(ctx, e.git, dir, s.Start)
+	if err != nil {
+		return startState{}, err
+	}
+	files, err := export.ReadCommittedPathsAt(ctx, e.git, dir, s.Start, export.ModulesFile, export.SiteFile)
+	if err != nil {
+		return startState{}, err
+	}
+	st := startState{docs: docs, modules: files[export.ModulesFile]}
+	// A start without a site.toml that parses has no known scope.
+	st.scopeChanged = true
+	if data, ok := files[export.SiteFile]; ok {
+		if was, decodeErr := remote.DecodeSiteConfig(data); decodeErr == nil {
+			st.scopeChanged = !sameScope(was.Scope.Modules, config.Scope.Modules)
+		}
+	}
+	return st, nil
+}
+
+// sameScope reports whether two [scope] module lists name the same
+// modules.
+func sameScope(a, b []string) bool {
+	set := func(modules []string) []string {
+		out := make([]string, 0, len(modules))
+		for _, m := range modules {
+			out = append(out, export.Segment(m))
+		}
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
+	return slices.Equal(set(a), set(b))
+}
+
+// outsideScope reports whether module lies outside config's [scope]
+// modules; without a scope none does.
+func outsideScope(config *remote.SiteConfig, module string) bool {
+	if len(config.Scope.Modules) == 0 {
+		return false
+	}
+	for _, m := range config.Scope.Modules {
+		if export.Segment(m) == export.Segment(module) {
+			return false
+		}
+	}
+	return true
 }
 
 // commit returns the site-state commit with author ("" for the configured
@@ -72,6 +139,11 @@ func (s siteState) commit(author, msg string) (gitx.ReplayCommit, error) {
 		rc.Writes = append(rc.Writes, writes...)
 		rc.Removed = append(rc.Removed, empty...)
 		mods[ent.Module] = true
+	}
+	for line := range strings.Lines(string(s.startModules)) {
+		if m := strings.TrimSpace(line); m != "" && outsideScope(s.config, m) {
+			mods[m] = true
+		}
 	}
 	switch {
 	case len(s.entities) > 0:

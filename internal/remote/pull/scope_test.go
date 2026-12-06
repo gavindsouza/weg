@@ -266,6 +266,74 @@ func scopeNarrowed(t *testing.T, snapshot bool) {
 	}
 }
 
+// narrowScope clones the scope scenario with every module, then narrows
+// the scope to Custom in a commit.
+func narrowScope(t *testing.T) *scenario {
+	t.Helper()
+	sc := newScopeScenario(t)
+	if err := cloneScope(t, sc, ""); err != nil {
+		t.Fatalf("clone: %v", err)
+	}
+	setScope(t, sc, `["Custom"]`, true)
+	return sc
+}
+
+// A pull after the scope narrowed to Custom keeps Selling in modules.txt,
+// as it keeps Selling's files: the pull lists the modules it fetched, and
+// those outside the scope come from modules.txt at the site branch's
+// start.
+func TestScopeNarrowedKeepsModulesOutside(t *testing.T) {
+	for _, snapshot := range []bool{false, true} {
+		t.Run(map[bool]string{false: "history", true: "snapshot"}[snapshot], func(t *testing.T) {
+			sc := narrowScope(t)
+			const all = "Custom\nSelling\n"
+			if got := sc.read("modules.txt"); got != all {
+				t.Fatalf("modules.txt after the clone = %q, want %q", got, all)
+			}
+			if _, err := sc.pull(PullOptions{NoHistory: snapshot}); err != nil {
+				t.Fatalf("pull: %v", err)
+			}
+			if got := sc.read("modules.txt"); got != all {
+				t.Errorf("modules.txt after the pull = %q, want %q", got, all)
+			}
+			if got := sc.git("show", siteBranch+":modules.txt") + "\n"; got != all {
+				t.Errorf("modules.txt on %s = %q, want %q", siteBranch, got, all)
+			}
+		})
+	}
+}
+
+// The files outside a narrowed scope are named in a warning on the first
+// pull after the narrowing only: the site branch's start then holds the
+// narrowed site.toml, so the next pull keeps them without a word.
+func TestScopeNarrowedWarnsOnce(t *testing.T) {
+	for _, snapshot := range []bool{false, true} {
+		t.Run(map[bool]string{false: "history", true: "snapshot"}[snapshot], func(t *testing.T) {
+			sc := narrowScope(t)
+			warnings := func(which string) int {
+				t.Helper()
+				rec := &recorder{}
+				if _, err := sc.pull(PullOptions{Events: rec, NoHistory: snapshot}); err != nil {
+					t.Fatalf("%s pull: %v", which, err)
+				}
+				n := 0
+				for _, w := range rec.texts(EventWarn) {
+					if strings.Contains(w, scopeWarning) {
+						n++
+					}
+				}
+				return n
+			}
+			if n := warnings("first"); n != 1 {
+				t.Errorf("the first pull after narrowing gave %d scope warnings, want 1", n)
+			}
+			if n := warnings("second"); n != 0 {
+				t.Errorf("the second pull after narrowing gave %d scope warnings, want none", n)
+			}
+		})
+	}
+}
+
 // Widening the scope to Selling brings its documents in as the site has
 // them now: one created before the window lands in the reconcile commit,
 // with none of its earlier history, and one created inside the window has

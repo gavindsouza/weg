@@ -325,39 +325,45 @@ func versionCreation(i int) string {
 }
 
 // versionSite serves total Server Script Version rows in creation order,
-// from the creation a page's ">=" filter names on, and none for any other
-// doctype, and records each page's start.
+// from the creation a page's ">=" filter names on and without the names
+// its "not in" filter lists, and none for any other doctype, and records
+// each page's start.
 func versionSite(t *testing.T, total int, starts *[]int) *Fetcher {
 	t.Helper()
+	return pruningVersionSite(t, total, starts, nil)
+}
+
+// pruningVersionSite is versionSite where the Versions prune(n) names are
+// gone once the site has served its n-th Server Script page, as Frappe's
+// log cleanup removes them.
+func pruningVersionSite(t *testing.T, total int, starts *[]int, prune func(page int) []string) *Fetcher {
+	t.Helper()
 	var mu sync.Mutex
+	gone := map[string]bool{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		start, _ := strconv.Atoi(q.Get("limit_start"))
 		size, _ := strconv.Atoi(q.Get("limit_page_length"))
-		var filters [][]any
-		if err := json.Unmarshal([]byte(q.Get("filters")), &filters); err != nil {
-			t.Errorf("filters: %v", err)
-		}
-		from := ""
-		for _, f := range filters {
-			if f[1] == "creation" && f[2] == ">=" {
-				from, _ = f[3].(string)
-			}
-		}
+		from, taken := keysetFilters(t, q)
 		var rows []site.VersionRecord
 		if strings.Contains(q.Get("filters"), `"Server Script"`) {
 			mu.Lock()
+			defer mu.Unlock()
 			*starts = append(*starts, start)
-			mu.Unlock()
 			for i := range total {
-				if versionCreation(i) >= from {
+				name := fmt.Sprintf("v%03d", i)
+				if versionCreation(i) >= from && !taken[name] && !gone[name] {
 					rows = append(rows, site.VersionRecord{
-						Name: fmt.Sprintf("v%03d", i), RefDoctype: "Server Script", Docname: "S",
-						Creation: versionCreation(i),
+						Name: name, RefDoctype: "Server Script", Docname: "S", Creation: versionCreation(i),
 					})
 				}
 			}
 			rows = rows[min(start, len(rows)):min(start+size, len(rows))]
+			if prune != nil {
+				for _, name := range prune(len(*starts)) {
+					gone[name] = true
+				}
+			}
 		}
 		writeJSON(t, w, map[string]any{"data": rows})
 	}))
@@ -407,10 +413,10 @@ func TestFetchDoctypeVersionsStagesPages(t *testing.T) {
 	if got := readCursor(versionCursorPath(dir, "Server Script")); !reflect.DeepEqual(got, want) {
 		t.Errorf("cursor = %+v, want %+v", got, want)
 	}
-	// Each page after the first starts at the last creation taken and skips
-	// the one row taken at it.
-	if fmt.Sprint(starts) != "[0 1 1]" || fmt.Sprint(counts) != "[100 200 230]" {
-		t.Errorf("page starts = %v, progress = %v; want [0 1 1], [100 200 230]", starts, counts)
+	// Each page after the first starts at the last creation taken, less
+	// the one row taken at it, and is read from its first row.
+	if fmt.Sprint(starts) != "[0 0 0]" || fmt.Sprint(counts) != "[100 200 230]" {
+		t.Errorf("page starts = %v, progress = %v; want [0 0 0], [100 200 230]", starts, counts)
 	}
 
 	if err := f.fetchDoctypeVersions(t.Context(), dir, "Report", HistoryWindow{}, nil); err != nil {
@@ -441,13 +447,40 @@ func TestFetchDoctypeVersionsResumesFromCursor(t *testing.T) {
 	if err := f.fetchDoctypeVersions(t.Context(), dir, "Server Script", HistoryWindow{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(starts) != "[1 1]" {
-		t.Errorf("page starts = %v, want [1 1]", starts)
+	if fmt.Sprint(starts) != "[0 0]" {
+		t.Errorf("page starts = %v, want [0 0]", starts)
 	}
 	names := stagedNames(t, versionJSONLPath(dir, "Server Script"))
 	for i, n := range names {
 		if want := fmt.Sprintf("v%03d", i); n != want {
 			t.Fatalf("record %d = %s, want %s", i, n, want)
+		}
+	}
+	if len(names) != 230 {
+		t.Errorf("staged %d records, want 230", len(names))
+	}
+}
+
+// A Version taken at the cursor's creation and pruned before the next
+// page moves nothing: the next page leaves it out by name instead of
+// skipping a count of rows, which would skip the first newer Version.
+func TestFetchDoctypeVersionsKeepsTheRowAfterAPrunedCursorRow(t *testing.T) {
+	var starts []int
+	f := pruningVersionSite(t, 230, &starts, func(page int) []string {
+		if page == 1 {
+			return []string{"v099"} // the last row of the first page
+		}
+		return nil
+	})
+	dir := t.TempDir()
+
+	if err := f.fetchDoctypeVersions(t.Context(), dir, "Server Script", HistoryWindow{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	names := stagedNames(t, versionJSONLPath(dir, "Server Script"))
+	for i, n := range names {
+		if want := fmt.Sprintf("v%03d", i); n != want {
+			t.Fatalf("record %d = %s, want %s: the row after the pruned v099 was skipped", i, n, want)
 		}
 	}
 	if len(names) != 230 {
