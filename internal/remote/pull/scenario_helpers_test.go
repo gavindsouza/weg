@@ -134,7 +134,7 @@ func inCache(rel string) bool {
 
 // A clone replays the whole history from nothing onto an unborn branch
 // and reaches the pinned tip.
-func TestCloneReplayBothWriters(t *testing.T) {
+func TestCloneReplayScenario(t *testing.T) {
 	fx := newReconstructFixture(t)
 	dir := t.TempDir()
 	gitRun(t, dir, "init", "-q", "-b", "main")

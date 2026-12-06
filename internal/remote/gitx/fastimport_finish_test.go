@@ -48,7 +48,7 @@ func writeFile(t *testing.T, path, data string) {
 	}
 }
 
-// perCommit records cs in the export at dir as the per-commit writer did:
+// perCommit is the reference model: it records cs in the export at dir with plain git:
 // git rm, then write and git add each file, then git commit --only the
 // commit's paths when any of them is staged.
 func perCommit(t *testing.T, dir string, cs []ReplayCommit) {
@@ -115,15 +115,15 @@ func treeFiles(t *testing.T, top string) map[string]string {
 func assertSameRepos(t *testing.T, got, want string) {
 	t.Helper()
 	if g, w := revOf(t, got, "HEAD"), revOf(t, want, "HEAD"); g != w {
-		t.Errorf("HEAD %s, per-commit writer %s\n%s", g, w, gitOut(t, got, "log", "--format=raw", "-3"))
+		t.Errorf("HEAD %s, reference model %s\n%s", g, w, gitOut(t, got, "log", "--format=raw", "-3"))
 	}
 	for _, args := range [][]string{{"ls-files", "-s"}, {"status", "--porcelain"}, {"symbolic-ref", "HEAD"}} {
 		if g, w := gitOut(t, got, args...), gitOut(t, want, args...); g != w {
-			t.Errorf("git %v:\n%s\nper-commit writer:\n%s", args, g, w)
+			t.Errorf("git %v:\n%s\nreference model:\n%s", args, g, w)
 		}
 	}
 	if g, w := treeFiles(t, got), treeFiles(t, want); !mapsEqual(g, w) {
-		t.Errorf("work tree:\n%q\nper-commit writer:\n%q", g, w)
+		t.Errorf("work tree:\n%q\nreference model:\n%q", g, w)
 	}
 }
 
@@ -302,7 +302,7 @@ func TestFastImportFinishLeavesADirectoryAtARemovedPath(t *testing.T) {
 }
 
 // TestFastImportFinishKeepsAnUntrackedFileAboveARemovedPath checks that
-// removing a path below an untracked file, which the per-commit writer
+// removing a path below an untracked file, which plain git
 // could not have written, leaves that file alone.
 func TestFastImportFinishKeepsAnUntrackedFileAboveARemovedPath(t *testing.T) {
 	fastImportEnv(t)

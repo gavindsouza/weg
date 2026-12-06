@@ -318,7 +318,7 @@ func (f *FastImport) hashBlobs(ctx context.Context, paths, oids []string) error 
 	return nil
 }
 
-// check refuses a commit the per-commit writer could not have made, before
+// check refuses a commit git could not record, before
 // anything changes, and returns its quoted removals and files.
 func (f *FastImport) check(c ReplayCommit) ([]string, []importFile, error) {
 	removed := make([]string, len(c.Removed))

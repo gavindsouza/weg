@@ -26,8 +26,8 @@ import (
 
 // Finish ends the stream, moves HEAD's branch from start to the replayed
 // tip only if it is still at start, and brings the index entry and working
-// tree file of every path the replay wrote or removed to the tip, as the
-// per-commit writer left them. Staged changes to other paths are kept.
+// tree file of every path the replay wrote or removed to the tip, as plain
+// git add, git rm and git commit would leave them. Staged changes to other paths are kept.
 //
 // It returns the paths it may have changed, sorted, or none when it failed
 // before changing anything. When the index or working tree cannot follow,
@@ -61,9 +61,9 @@ func (f *FastImport) Finish(ctx context.Context) ([]string, error) {
 }
 
 // end ends the stream when commits were made and returns the replayed tip
-// (start when none were) and the paths under dir in the start index. The
-// per-commit writer removed a path with git rm --ignore-unmatch, which
-// removes only tracked files, and every path it wrote it also added.
+// (start when none were) and the paths under dir in the start index. Removing
+// a path follows git rm --ignore-unmatch, which removes only tracked files,
+// and every path written is also added.
 func (f *FastImport) end(ctx context.Context) (string, map[string]bool, error) {
 	tip := f.start
 	if f.commits > 0 {
@@ -139,7 +139,7 @@ func (f *FastImport) dropRef(ctx context.Context) error {
 // checkout sets the index entry of each touched path to tip's, then removes
 // the files gone at tip that git rm would have removed, then writes the rest
 // as export.WriteFile does, so a directory or a file in the way fails as it
-// failed the per-commit writer. Writing the files here, not with git
+// fails under plain git. Writing the files here, not with git
 // checkout, applies no smudge filter and never removes an untracked
 // directory in the way.
 func (f *FastImport) checkout(ctx context.Context, tip string, touched []string, tracked map[string]bool) error {

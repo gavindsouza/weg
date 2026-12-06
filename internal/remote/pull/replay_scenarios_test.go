@@ -2,8 +2,7 @@
 Copyright © 2025 Gavin <me@gavv.in>
 
 The replay writer, fed awkward commits on a starting repository, must
-reach the tip pinned for each scenario, which both writers reached before
-the per-commit one was deleted.
+reach the tip pinned for each scenario.
 */
 package pull
 
@@ -126,7 +125,7 @@ func rc(msg string, removed []string, writes ...gitx.FileWrite) gitx.ReplayCommi
 	}
 }
 
-func TestReplayWritersDual(t *testing.T) {
+func TestReplayWriterScenarios(t *testing.T) {
 	awkward := []string{
 		"with space.json", `quote"d.json`, `back\slash.json`, "tab\tname.json",
 		"ü/naïve.json", "-rf.json", "sales_[old].json", "*.json",
