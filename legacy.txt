@@ -11,8 +11,6 @@
 #
 # Entries may only ever be removed. Adding one fails the gate comparison.
 
-# Phase 4: workspace discovery and remote sync move behind the new layers.
-internal/remote/     4  remote pull and push engine, rebuilt on the run and fsutil layers
 
 # Phase 6: configuration becomes one typed loader.
 internal/config/        6  legacy config loader, replaced by the typed config package
