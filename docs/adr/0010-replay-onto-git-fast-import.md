@@ -32,4 +32,5 @@ Chosen option: a writer interface with a `git fast-import` implementation, built
   * an abort finishes the stream with `done` and deletes the scratch ref, so fast-import writes no crash report;
   * replayed commits are not signed and run no hooks;
   * paths containing a newline are refused;
+  * when an untracked file stands where a replay writes a directory and later removes it, the replay succeeds and leaves the file alone, where the per-commit writer stopped with an error at the write below the file;
   * binary comparisons pin the replay tip and the reconcile commit field by field, because `site.toml` holds wall-clock fields.
