@@ -1,0 +1,202 @@
+package wegtoml
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/gavindsouza/weg/internal/errs"
+)
+
+func read(t *testing.T, name string) []byte {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return src
+}
+
+func wantConfigError(t *testing.T, err error, contains string) {
+	t.Helper()
+	var e *errs.Error
+	if !errors.As(err, &e) || e.Code != errs.CodeConfig {
+		t.Fatalf("error = %v, want an errs config error", err)
+	}
+	if !strings.Contains(e.Message, contains) {
+		t.Fatalf("message = %q, want it to contain %q", e.Message, contains)
+	}
+}
+
+func TestDecodeBenchLayout(t *testing.T) {
+	cfg, err := Decode("weg.toml", read(t, "bench.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Frappe.Version != "16" || cfg.Frappe.Database != "mariadb" {
+		t.Errorf("frappe = %+v", cfg.Frappe)
+	}
+	if got := cfg.Apps["erpnext"].URL; got != "https://github.com/frappe/erpnext" {
+		t.Errorf("erpnext url = %q", got)
+	}
+	if got := cfg.Apps["mine"].Path; got != "../mine" {
+		t.Errorf("mine path = %q", got)
+	}
+	if len(cfg.Sites) != 2 || !cfg.Sites[0].DefaultSite || cfg.Sites[0].Domains[0] != "dev.example.test" {
+		t.Errorf("sites = %+v", cfg.Sites)
+	}
+	if cfg.Sites[0].Config["developer_mode"] != int64(1) {
+		t.Errorf("site config = %v", cfg.Sites[0].Config)
+	}
+	if cfg.Services.Redis.CachePort != 13000 || cfg.Services.Workers["long"] != 2 {
+		t.Errorf("services = %+v", cfg.Services)
+	}
+	if dm := cfg.Services.Web.DeveloperMode; dm == nil || *dm {
+		t.Errorf("developer_mode = %v, want explicit false", dm)
+	}
+	if err := Validate(cfg); err != nil {
+		t.Errorf("Validate: %v", err)
+	}
+}
+
+func TestDecodeAppLayout(t *testing.T) {
+	cfg, err := Decode("/some/app/pyproject.toml", read(t, "pyproject.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Frappe.Version != "15" {
+		t.Errorf("frappe = %+v", cfg.Frappe)
+	}
+	if cfg.Apps["mine"].Path != "." {
+		t.Errorf("apps = %+v", cfg.Apps)
+	}
+	if len(cfg.Sites) != 1 || cfg.Sites[0].Name != "mine.localhost" {
+		t.Errorf("sites = %+v", cfg.Sites)
+	}
+	if err := Validate(cfg); err != nil {
+		t.Errorf("Validate: %v", err)
+	}
+}
+
+func TestDecodePyprojectWithoutWeg(t *testing.T) {
+	cfg, err := Decode("pyproject.toml", []byte("[project]\nname = \"x\"\n\n[tool.black]\nanything = 1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cfg, Config{}) {
+		t.Errorf("cfg = %+v, want zero", cfg)
+	}
+}
+
+func TestUnknownKeys(t *testing.T) {
+	tests := []struct {
+		name, file, src, want string
+	}{
+		{"bench top level", "weg.toml", "version = \"1\"\n", "weg.toml: unknown key version"},
+		{"bench table", "weg.toml", "[bench]\nname = \"x\"\n", "unknown key bench"},
+		{"bench env", "weg.toml", "[env]\nA = \"b\"\n", "unknown key env"},
+		{"bench frappe", "weg.toml", "[frappe]\nvrsion = \"15\"\n", "unknown key frappe.vrsion"},
+		{"typo in apps", "weg.toml", "[apps.erpnext]\nurl = \"u\"\nbranc = \"b\"\n", "unknown key apps.erpnext.branc"},
+		{"typo in services", "weg.toml", "[services.redis]\ncache_prot = 1\n", "unknown key services.redis.cache_prot"},
+		{
+			"app layout", "pyproject.toml", "[tool.weg.frappe]\nflavour = \"x\"\n",
+			"pyproject.toml: unknown key tool.weg.frappe.flavour",
+		},
+		{
+			"typo in app layout apps", "pyproject.toml", "[tool.weg.apps.mine]\npaht = \".\"\n",
+			"unknown key tool.weg.apps.mine.paht",
+		},
+		{"unknown table in app layout", "pyproject.toml", "[tool.weg.bench]\nname = \"x\"\n", "unknown key tool.weg.bench"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Decode(tc.file, []byte(tc.src))
+			wantConfigError(t, err, tc.want)
+		})
+	}
+}
+
+func TestParseErrorHasPosition(t *testing.T) {
+	_, err := Decode("weg.toml", []byte("[frappe]\nversion = \n"))
+	wantConfigError(t, err, "line 2, column")
+}
+
+func TestValidate(t *testing.T) {
+	apps := map[string]AppSettings{"erpnext": {URL: "u"}}
+	site := func(name string, def bool, apps ...string) SiteConfig {
+		return SiteConfig{Name: name, DefaultSite: def, Apps: apps}
+	}
+	cfg := func(version string, apps map[string]AppSettings, sites ...SiteConfig) Config {
+		return Config{Frappe: FrappeSettings{Version: version}, Apps: apps, Sites: sites}
+	}
+	tests := []struct {
+		name string
+		cfg  Config
+		want string // empty means valid
+	}{
+		{"major", cfg("16", nil), ""},
+		{"prefixed branch", cfg("version-16", nil), ""},
+		{"develop", cfg("develop", nil), ""},
+		{"unsupported", cfg("14", nil), "frappe.version"},
+		{"missing version", Config{}, "frappe.version"},
+		{"frappe needs no url", cfg("15", map[string]AppSettings{"frappe": {}}), ""},
+		{"app without url or path", cfg("15", map[string]AppSettings{"x": {Branch: "b"}}), "apps.x"},
+		{"empty site name", cfg("15", nil, site("", false)), "sites[0].name"},
+		{"duplicate site", cfg("15", nil, site("a", false), site("a", false)), "sites[1].name"},
+		{"two defaults", cfg("15", nil, site("a", true), site("b", true)), "sites[1].default"},
+		{"unknown app", cfg("15", apps, site("a", false, "hrms")), "sites[0].apps"},
+		{"known apps", cfg("15", apps, site("a", false, "frappe", "erpnext")), ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := Validate(tc.cfg)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("Validate: %v", err)
+				}
+				return
+			}
+			wantConfigError(t, err, tc.want)
+		})
+	}
+}
+
+func TestLoad(t *testing.T) {
+	dir := t.TempDir()
+	good := filepath.Join(dir, "weg.toml")
+	if err := os.WriteFile(good, read(t, "bench.toml"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(good); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(dir, "pyproject.toml")
+	if err := os.WriteFile(bad, []byte("[tool.weg.frappe]\nversion = \"14\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(bad)
+	wantConfigError(t, err, "frappe.version")
+	_, err = Load(filepath.Join(dir, "missing.toml"))
+	wantConfigError(t, err, "missing.toml")
+}
+
+func TestEncodeRoundTrip(t *testing.T) {
+	want, err := Decode("weg.toml", read(t, "bench.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Encode(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Decode("weg.toml", out)
+	if err != nil {
+		t.Fatalf("decode of encoded output: %v\n%s", err, out)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("round trip changed the config\n got: %+v\nwant: %+v\n%s", got, want, out)
+	}
+}

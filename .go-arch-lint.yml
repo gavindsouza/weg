@@ -68,6 +68,9 @@ components:
   credtoml:
     in: internal/files/credtoml
 
+  wegtoml:
+    in: internal/files/wegtoml
+
   state:
     in: internal/files/state
 
@@ -188,6 +191,11 @@ deps:
     mayDependOn:
       - errs
       - fsutil
+  wegtoml:
+    mayDependOn:
+      - errs
+      - fsutil
+      - compat
   state:
     mayDependOn:
       - errs

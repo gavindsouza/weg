@@ -1,0 +1,160 @@
+// Package wegtoml reads weg's project configuration into one typed Config.
+//
+// The same schema lives in two files: weg.toml in a bench layout, where the
+// tables sit at the top level, and pyproject.toml in an app layout, where
+// they sit under [tool.weg]. Decode accepts both and reports every key
+// outside the schema, so a typo is an error rather than a silent default.
+package wegtoml
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/gavindsouza/weg/internal/errs"
+)
+
+// pyprojectFile is the base name of a pyproject, whose tables for weg sit
+// under [tool.weg].
+const pyprojectFile = "pyproject.toml"
+
+// Config is the content of weg.toml, or of [tool.weg] in a pyproject.toml.
+type Config struct {
+	Frappe   FrappeSettings         `toml:"frappe"`
+	Apps     map[string]AppSettings `toml:"apps"`
+	Sites    []SiteConfig           `toml:"sites"`
+	Services ServicesConfig         `toml:"services"`
+}
+
+// FrappeSettings contains Frappe framework configuration.
+type FrappeSettings struct {
+	Version  string `toml:"version"`  // e.g., "15" or "version-15"
+	Database string `toml:"database"` // mariadb, postgres, sqlite
+}
+
+// AppSettings represents configuration for a single app.
+type AppSettings struct {
+	URL      string `toml:"url,omitempty"`
+	Branch   string `toml:"branch,omitempty"`
+	Path     string `toml:"path,omitempty"` // For local development
+	Excluded bool   `toml:"excluded,omitempty"`
+}
+
+// SiteConfig represents a site configuration.
+type SiteConfig struct {
+	Name        string   `toml:"name"`
+	Apps        []string `toml:"apps,omitempty"` // Apps to install on site
+	AdminPass   string   `toml:"admin_password,omitempty"`
+	DefaultSite bool     `toml:"default,omitempty"`
+	Domains     []string `toml:"domains,omitempty"`
+	// Config is merged into the site's site_config.json after new-site and
+	// before the apps are installed.
+	Config map[string]any `toml:"config,omitempty"`
+}
+
+// ServicesConfig contains service configuration overrides.
+type ServicesConfig struct {
+	Redis    RedisConfig    `toml:"redis,omitempty"`
+	Database DatabaseConfig `toml:"database,omitempty"`
+	Web      WebConfig      `toml:"web,omitempty"`
+	Workers  map[string]int `toml:"workers,omitempty"` // Queue name -> instance count
+}
+
+// RedisConfig contains Redis service configuration.
+type RedisConfig struct {
+	CachePort int `toml:"cache_port,omitempty"`
+	QueuePort int `toml:"queue_port,omitempty"`
+}
+
+// DatabaseConfig contains database service configuration.
+type DatabaseConfig struct {
+	Host     string `toml:"host,omitempty"`
+	Port     int    `toml:"port,omitempty"`
+	RootPass string `toml:"root_password,omitempty"`
+	Version  string `toml:"version,omitempty"` // MariaDB version, e.g. "10.6"
+}
+
+// WebConfig contains web server configuration.
+type WebConfig struct {
+	Port          int   `toml:"port,omitempty"`
+	SocketPort    int   `toml:"socket_port,omitempty"`
+	DeveloperMode *bool `toml:"developer_mode,omitempty"` // nil = default (true), explicit false = disabled
+}
+
+type pyproject struct {
+	Tool struct {
+		Weg Config `toml:"weg"`
+	} `toml:"tool"`
+}
+
+// Decode parses src as the file name, which is weg.toml or pyproject.toml
+// by its base. It reports keys the schema does not know and does not
+// validate values; see Validate.
+func Decode(name string, src []byte) (Config, error) {
+	file := filepath.Base(name)
+	var (
+		cfg    Config
+		md     toml.MetaData
+		err    error
+		pyp    pyproject
+		prefix string
+	)
+	if file == pyprojectFile {
+		md, err = toml.NewDecoder(bytes.NewReader(src)).Decode(&pyp)
+		cfg = pyp.Tool.Weg
+		prefix = "tool.weg"
+	} else {
+		md, err = toml.NewDecoder(bytes.NewReader(src)).Decode(&cfg)
+	}
+	if err != nil {
+		return Config{}, parseError(file, err)
+	}
+	for _, key := range md.Undecoded() {
+		dotted := key.String()
+		if prefix != "" && dotted != prefix && !strings.HasPrefix(dotted, prefix+".") {
+			continue
+		}
+		return Config{}, errs.Usage(errs.CodeConfig, fmt.Sprintf("%s: unknown key %s", file, dotted))
+	}
+	return cfg, nil
+}
+
+func parseError(file string, err error) error {
+	var perr toml.ParseError
+	if errors.As(err, &perr) {
+		return errs.Usage(errs.CodeConfig, fmt.Sprintf("%s: line %d, column %d: %s",
+			file, perr.Position.Line, perr.Position.Col, perr.Message))
+	}
+	return errs.Usage(errs.CodeConfig, fmt.Sprintf("%s: %v", file, err))
+}
+
+// Load reads the file at path, decodes it by its base name and validates it.
+func Load(path string) (Config, error) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, errs.Failure(errs.CodeConfig, "read "+filepath.Base(path), err)
+	}
+	cfg, err := Decode(path, src)
+	if err != nil {
+		return Config{}, err
+	}
+	if err := Validate(cfg); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+// Encode renders cfg as a fresh weg.toml. It does not keep comments; edits to
+// an existing file belong to the config editor.
+func Encode(cfg Config) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
+		return nil, errs.Failure(errs.CodeConfig, "encode weg.toml", err)
+	}
+	return buf.Bytes(), nil
+}
