@@ -86,6 +86,13 @@ const (
 	// CodeMissingModified is an update built without the modified value it
 	// was based on, which weg never sends (exit 1).
 	CodeMissingModified = "missing_modified"
+	// CodeNoSite is a local command with no site to act on: no --site, no
+	// WEG_SITE, no default site and not exactly one site (exit 2).
+	CodeNoSite = "no_site"
+	// CodeHelperNoReply is a helper call that exited without a reply on
+	// either channel (exit 1). weg never reruns it, because it may have
+	// written to the database.
+	CodeHelperNoReply = "helper_no_reply"
 )
 
 // Error is a failure with a stable code and an exit status.

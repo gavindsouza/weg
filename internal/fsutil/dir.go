@@ -52,3 +52,18 @@ func AppendSync(path string, data []byte, perm os.FileMode) error {
 	}
 	return werr
 }
+
+// CreateTemp creates a new, empty file with mode 0600 in dir (the system
+// temporary directory when dir is empty), named by pattern as
+// os.CreateTemp names it, and returns its path. The caller removes it.
+func CreateTemp(dir, pattern string) (string, error) {
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", fmt.Errorf("create temporary file: %w", err)
+	}
+	path := f.Name()
+	if err := f.Close(); err != nil {
+		return "", errors.Join(fmt.Errorf("close %s: %w", path, err), Remove(path))
+	}
+	return path, nil
+}

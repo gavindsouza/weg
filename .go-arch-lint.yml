@@ -46,7 +46,7 @@ components:
   iostreams:
     in: internal/iostreams
 
-  # Not internal/frappe/**: internal/frappe is a layer 3 package later.
+  # Not internal/frappe/**: internal/frappe is the layer 3 component below.
   compat:
     in: internal/frappe/compat
 
@@ -89,6 +89,11 @@ components:
   # Service that never answers. It imports no project package.
   creds-stall:
     in: internal/creds/testdata/stall
+
+  # The local Frappe path: launches the embedded helper in a bench's
+  # Python. The exact path keeps compat a component of its own.
+  frappe:
+    in: internal/frappe
 
   site:
     in: internal/remote/site
@@ -223,6 +228,13 @@ deps:
       - errs
       - fsutil
       - credtoml
+  frappe:
+    mayDependOn:
+      - errs
+      - fsutil
+      - run
+      - project
+      - wegtoml
   site:
     mayDependOn:
       - errs

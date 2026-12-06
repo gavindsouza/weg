@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -115,5 +116,39 @@ func TestAppendSyncModeOnCreate(t *testing.T) {
 		if info.Mode().Perm() != perm {
 			t.Errorf("mode = %o, want %o", info.Mode().Perm(), perm)
 		}
+	}
+}
+
+func TestCreateTemp(t *testing.T) {
+	dir := t.TempDir()
+	path, err := CreateTemp(dir, "reply-*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(path) != dir {
+		t.Errorf("CreateTemp made %s, want it in %s", path, dir)
+	}
+	if name := filepath.Base(path); !strings.HasPrefix(name, "reply-") || !strings.HasSuffix(name, ".json") {
+		t.Errorf("name %q does not follow the pattern", name)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() != 0 || info.Mode().Perm() != 0o600 {
+		t.Errorf("size %d mode %v, want an empty 0600 file", info.Size(), info.Mode().Perm())
+	}
+	other, err := CreateTemp(dir, "reply-*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other == path {
+		t.Errorf("two calls returned the same path %s", path)
+	}
+}
+
+func TestCreateTempInMissingDirFails(t *testing.T) {
+	if _, err := CreateTemp(filepath.Join(t.TempDir(), "missing"), "x-*"); err == nil {
+		t.Fatal("expected an error for a directory that does not exist")
 	}
 }
