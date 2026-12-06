@@ -71,6 +71,9 @@ components:
   state:
     in: internal/files/state
 
+  project:
+    in: internal/project
+
   creds:
     in: internal/creds
 
@@ -186,6 +189,10 @@ deps:
       - errs
       - fsutil
   state:
+    mayDependOn:
+      - errs
+      - fsutil
+  project:
     mayDependOn:
       - errs
       - fsutil

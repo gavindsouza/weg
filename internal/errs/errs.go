@@ -34,6 +34,8 @@ const (
 	CodeExportExists       = "export_exists"
 	CodeNoCredentials      = "no_credentials"
 	CodeConfig             = "config"
+	// CodeAmbiguousProject is a directory with markers of two layouts.
+	CodeAmbiguousProject = "ambiguous_project"
 	// CodeKeyringUnavailable is a refusal (exit 3): the keyring cannot be
 	// used in this session, so the credential is not read or written.
 	CodeKeyringUnavailable = "keyring_unavailable"
