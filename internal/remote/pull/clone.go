@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gavindsouza/weg/internal/creds"
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/gitx"
@@ -33,13 +34,15 @@ import (
 // CloneOptions holds the clone command's flags. Events receives the clone's
 // progress, and Prompt asks for the credentials the flags, environment and
 // saved credentials do not give; without a Prompt the clone cannot ask, as
-// with NonInteractive. Runner starts git.
+// with NonInteractive. Runner starts git. Creds resolves the saved
+// credentials; nil means creds.Default, whose notice becomes a warning.
 type CloneOptions struct {
 	APIKey, APISecret, Modules, Exclude string
 	NonInteractive, NoHistory           bool
 	Events                              Sink
 	Prompt                              Prompter
 	Runner                              run.Runner
+	Creds                               *creds.Manager
 }
 
 // cloneJob is one clone in progress: what each step of Clone works out
@@ -77,7 +80,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	if err := e.prepareTarget(c.dir); err != nil {
 		return err
 	}
-	if err := e.resolveCredentials(c); err != nil {
+	if err := e.resolveCredentials(ctx, c); err != nil {
 		return err
 	}
 	if err := e.connect(ctx, c); err != nil {
@@ -149,23 +152,33 @@ func exists(path string) bool {
 }
 
 // resolveCredentials takes the API key and secret from, in order: the
-// flags, WEG_API_KEY and WEG_API_SECRET, the saved global credentials for
-// the site (~/.config/weg/credentials.toml), and a prompt.
-func (e *engine) resolveCredentials(c *cloneJob) error {
+// flags, WEG_API_KEY and WEG_API_SECRET, the credentials saved for the site
+// (the credentials file, or the keyring it records), and a prompt. A
+// keyring this session cannot use is an error before anything is asked.
+func (e *engine) resolveCredentials(ctx context.Context, c *cloneJob) error {
+	cred, err := e.credentials(c.opts.Creds).Lookup(ctx, creds.Request{
+		Host: c.siteHost, Key: c.opts.APIKey, Secret: creds.Secret(c.opts.APISecret),
+	})
+	if err == nil {
+		c.apiKey, c.apiSecret = cred.Key, cred.Secret.Reveal()
+		if cred.Source == creds.SourceFile || cred.Source == creds.SourceKeyring {
+			c.fromGlobal = true
+			e.step("Using saved credentials for %s", c.siteHost)
+		}
+		return nil
+	}
+	if ce, ok := errors.AsType[*errs.Error](err); !ok || ce.Code != errs.CodeNoCredentials {
+		return err
+	}
 	c.apiKey, c.apiSecret = c.opts.APIKey, c.opts.APISecret
 	if c.apiKey == "" {
-		c.apiKey = os.Getenv("WEG_API_KEY")
+		c.apiKey = os.Getenv(creds.EnvKeyVar)
 	}
 	if c.apiSecret == "" {
-		c.apiSecret = os.Getenv("WEG_API_SECRET")
+		c.apiSecret = os.Getenv(creds.EnvSecretVar)
 	}
-	if c.apiKey == "" || c.apiSecret == "" {
-		e.useSavedCredentials(c)
-	}
-	if c.apiKey == "" || c.apiSecret == "" {
-		if err := e.promptCredentials(c); err != nil {
-			return err
-		}
+	if err := e.promptCredentials(c); err != nil {
+		return err
 	}
 	if c.apiKey == "" || c.apiSecret == "" {
 		return errs.Usage(errs.CodeNoCredentials, "invalid credentials: API key and secret are required")
@@ -173,22 +186,13 @@ func (e *engine) resolveCredentials(c *cloneJob) error {
 	return nil
 }
 
-// useSavedCredentials takes the site's saved global credentials, when
-// there are any and they can be read.
-func (e *engine) useSavedCredentials(c *cloneJob) {
-	if !remote.HasGlobalCredentials(c.siteHost) {
-		return
+// credentials returns m, or the process's Manager reporting its notice as
+// a warning when m is nil.
+func (e *engine) credentials(m *creds.Manager) *creds.Manager {
+	if m != nil {
+		return m
 	}
-	globalCreds, err := remote.LoadGlobalCredentials()
-	if err != nil {
-		return
-	}
-	auth := globalCreds.Sites[c.siteHost]
-	if auth == nil {
-		return
-	}
-	c.apiKey, c.apiSecret, c.fromGlobal = auth.APIKey, auth.APISecret, true
-	e.step("Using saved credentials for %s", c.siteHost)
+	return creds.Default(func(line string) { e.warn("%s", line) })
 }
 
 // securitySetup is what a clone says before it asks for credentials.
@@ -326,8 +330,8 @@ func (e *engine) initExport(ctx context.Context, c *cloneJob) error {
 	if err := c.config.Save(c.dir); err != nil {
 		return errs.Failure(errs.CodeConfig, "failed to write site.toml", err)
 	}
-	creds := &remote.Credentials{Auth: remote.CredentialAuth{APIKey: c.apiKey, APISecret: c.apiSecret}}
-	if err := creds.Save(c.dir); err != nil {
+	local := &remote.Credentials{Auth: remote.CredentialAuth{APIKey: c.apiKey, APISecret: c.apiSecret}}
+	if err := local.Save(c.dir); err != nil {
 		return errs.Failure(errs.CodeConfig, "failed to write credentials", err)
 	}
 	if err := export.WriteStateIgnore(c.dir); err != nil {

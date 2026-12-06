@@ -60,15 +60,6 @@ func httpTimeout() time.Duration {
 	return 120 * time.Second
 }
 
-// NewClientFromConfig creates a client from site config and credentials
-func NewClientFromConfig(config *SiteConfig, creds *Credentials) *Client {
-	return NewClient(
-		config.Site.URL,
-		creds.Auth.APIKey,
-		creds.Auth.APISecret,
-	)
-}
-
 // APIResponse represents a standard Frappe API response
 type APIResponse struct {
 	Message any    `json:"message"`

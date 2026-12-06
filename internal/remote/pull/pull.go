@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gavindsouza/weg/internal/creds"
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/gitx"
@@ -19,13 +20,15 @@ import (
 )
 
 // PullOptions holds the pull command's flags. Events receives the pull's
-// progress, and Runner starts git.
+// progress, and Runner starts git. Creds resolves the export's credentials;
+// nil means creds.Default, whose notice becomes a warning.
 type PullOptions struct {
 	DryRun    bool
 	Message   string
 	NoHistory bool
 	Events    Sink
 	Runner    run.Runner
+	Creds     *creds.Manager
 }
 
 // DryRun is what a dry-run pull would change: the entities it would write
@@ -41,11 +44,11 @@ type DryRun struct {
 func Pull(ctx context.Context, opts PullOptions) (*DryRun, error) {
 	e := newEngine(opts.Events)
 	e.git = gitx.New(opts.Runner)
-	config, creds, err := loadExport()
+	config, cred, err := loadExport(ctx, e.credentials(opts.Creds))
 	if err != nil {
 		return nil, err
 	}
-	client, err := e.connectExport(ctx, config, creds)
+	client, err := e.connectExport(ctx, config, cred)
 	if err != nil {
 		return nil, err
 	}
@@ -59,29 +62,30 @@ func Pull(ctx context.Context, opts PullOptions) (*DryRun, error) {
 	return nil, e.apply(ctx, opts, config, f)
 }
 
-// loadExport reads the site.toml and credentials of the export in the
-// current directory.
-func loadExport() (*remote.SiteConfig, *remote.Credentials, error) {
+// loadExport reads the site.toml of the export in the current directory,
+// and its site's credentials: from the environment, the export's own file,
+// then the store the credentials file records for the site's host.
+func loadExport(ctx context.Context, m *creds.Manager) (*remote.SiteConfig, creds.Credential, error) {
 	if !remote.IsRemoteSite(".") {
-		return nil, nil, errs.Usage(errs.CodeNoProject, `remote clone ".weg/site.toml" not found`)
+		return nil, creds.Credential{}, errs.Usage(errs.CodeNoProject, `remote clone ".weg/site.toml" not found`)
 	}
 	config, err := remote.LoadSiteConfig(".")
 	if err != nil {
-		return nil, nil, errs.Failure(errs.CodeConfig, "failed to read site.toml", err)
+		return nil, creds.Credential{}, errs.Failure(errs.CodeConfig, "failed to read site.toml", err)
 	}
-	creds, err := remote.LoadCredentials(".")
+	cred, err := m.Lookup(ctx, creds.Request{Host: remote.ExtractHost(config.Site.URL), ExportDir: "."})
 	if err != nil {
-		return nil, nil, errs.Failure(errs.CodeConfig, "failed to read credentials", err)
+		return nil, creds.Credential{}, err
 	}
-	return config, creds, nil
+	return config, cred, nil
 }
 
 // connectExport checks that the export's site answers with its credentials.
 func (e *engine) connectExport(
-	ctx context.Context, config *remote.SiteConfig, creds *remote.Credentials,
+	ctx context.Context, config *remote.SiteConfig, cred creds.Credential,
 ) (*remote.Client, error) {
 	e.note("Connecting to %s...\n", config.Site.URL)
-	client := remote.NewClientFromConfig(config, creds)
+	client := remote.NewClient(config.Site.URL, cred.Key, cred.Secret.Reveal())
 	if err := client.Ping(ctx); err != nil {
 		return nil, fmt.Errorf("failed to connect: %w", err)
 	}

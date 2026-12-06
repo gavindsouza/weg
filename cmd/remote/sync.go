@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gavindsouza/weg/internal/creds"
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/iostreams"
 	"github.com/gavindsouza/weg/internal/output"
@@ -61,7 +62,8 @@ func runSync(cobraCmd *cobra.Command, args []string) error {
 		return wegerrors.Config("site.toml", "read", err)
 	}
 
-	creds, err := remote.LoadCredentials(".")
+	cred, err := creds.Default(nil).Lookup(cobraCmd.Context(),
+		creds.Request{Host: remote.ExtractHost(config.Site.URL), ExportDir: "."})
 	if err != nil {
 		return wegerrors.Config("credentials", "read", err)
 	}
@@ -82,7 +84,7 @@ func runSync(cobraCmd *cobra.Command, args []string) error {
 
 	// Connect
 	output.Infof("Connecting to %s...\n", config.Site.URL)
-	client := remote.NewClientFromConfig(config, creds)
+	client := remote.NewClient(config.Site.URL, cred.Key, cred.Secret.Reveal())
 	if err := client.Ping(cobraCmd.Context()); err != nil {
 		return fmt.Errorf("failed to connect: %w", err)
 	}

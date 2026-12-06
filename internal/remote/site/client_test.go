@@ -31,26 +31,6 @@ func TestNewClient(t *testing.T) {
 	}
 }
 
-func TestNewClientFromConfig(t *testing.T) {
-	config := NewSiteConfig("https://test.frappe.cloud", "test")
-	creds := &Credentials{
-		Auth: CredentialAuth{
-			APIKey:    "config-key",
-			APISecret: "config-secret",
-		},
-	}
-
-	client := NewClientFromConfig(config, creds)
-
-	if client.BaseURL != "https://test.frappe.cloud" {
-		t.Errorf("expected BaseURL from config, got %s", client.BaseURL)
-	}
-
-	if client.APIKey != "config-key" {
-		t.Errorf("expected APIKey from creds, got %s", client.APIKey)
-	}
-}
-
 func TestClientPing(t *testing.T) {
 	// Create mock server
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

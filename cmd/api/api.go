@@ -1,11 +1,15 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 
 	"github.com/gavindsouza/weg/internal/config"
+	"github.com/gavindsouza/weg/internal/creds"
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
+	"github.com/gavindsouza/weg/internal/errs"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/gavindsouza/weg/internal/state"
 	"github.com/spf13/cobra"
@@ -139,18 +143,18 @@ func isRemoteMode() bool {
 // resolveRemoteCredentials resolves API credentials using the standard hierarchy:
 // 1. CLI flags (--api-key, --api-secret)
 // 2. Environment (WEG_API_KEY, WEG_API_SECRET)
-// 3. Global config (~/.config/weg/credentials.toml by hostname)
+// 3. The export in the current directory (.weg/credentials.toml)
+// 4. Global config (~/.config/weg/credentials.toml by hostname, or the keyring it records)
 func resolveRemoteCredentials() (key, secret string, err error) {
-	// 1. CLI flags have highest priority
-	if apiKey != "" && apiSecret != "" {
-		return apiKey, apiSecret, nil
-	}
-
-	// 2. Use existing credential resolution (env → global config)
 	siteHost := remote.ExtractHost(apiURL)
-	creds, err := remote.LoadCredentialsForSite(".", siteHost)
-	if err == nil && creds.Auth.APIKey != "" && creds.Auth.APISecret != "" {
-		return creds.Auth.APIKey, creds.Auth.APISecret, nil
+	cred, err := creds.Default(nil).Lookup(context.Background(), creds.Request{
+		Host: siteHost, ExportDir: ".", Key: apiKey, Secret: creds.Secret(apiSecret),
+	})
+	if err == nil {
+		return cred.Key, cred.Secret.Reveal(), nil
+	}
+	if e, ok := errors.AsType[*errs.Error](err); ok && e.Code != errs.CodeNoCredentials {
+		return "", "", err
 	}
 
 	return "", "", fmt.Errorf("no credentials found for %s\n\nProvide via:\n  - Flags: --api-key and --api-secret\n  - Environment: WEG_API_KEY and WEG_API_SECRET\n  - Config: ~/.config/weg/credentials.toml", siteHost)

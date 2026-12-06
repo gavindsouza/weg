@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gavindsouza/weg/internal/creds"
 	"github.com/gavindsouza/weg/internal/remote/export"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/gavindsouza/weg/internal/remote/workspace"
@@ -39,13 +40,12 @@ func TestRemoteSiteSetupWorkflow(t *testing.T) {
 	}
 
 	// Step 3: Save credentials
-	creds := &remote.Credentials{
-		Auth: remote.CredentialAuth{
-			APIKey:    "test-key-12345",
-			APISecret: "test-secret-67890",
-		},
-	}
-	if err := creds.Save(tmpDir); err != nil {
+	m := creds.New(creds.Options{
+		Getenv:    func(string) string { return "" },
+		ConfigDir: t.TempDir(),
+		Keyring:   noKeyring{t},
+	})
+	if err := m.SaveExport(tmpDir, "test-key-12345", creds.Secret("test-secret-67890")); err != nil {
 		t.Fatalf("Failed to save credentials: %v", err)
 	}
 
@@ -55,7 +55,9 @@ func TestRemoteSiteSetupWorkflow(t *testing.T) {
 		t.Fatalf("Failed to load site config: %v", err)
 	}
 
-	loadedCreds, err := remote.LoadCredentials(tmpDir)
+	loadedCreds, err := m.Lookup(t.Context(), creds.Request{
+		Host: remote.ExtractHost(loadedConfig.Site.URL), ExportDir: tmpDir,
+	})
 	if err != nil {
 		t.Fatalf("Failed to load credentials: %v", err)
 	}
@@ -69,8 +71,8 @@ func TestRemoteSiteSetupWorkflow(t *testing.T) {
 	}
 
 	// Verify credentials
-	if loadedCreds.Auth.APIKey != "test-key-12345" {
-		t.Errorf("Credentials API key mismatch: got %s", loadedCreds.Auth.APIKey)
+	if loadedCreds.Key != "test-key-12345" || loadedCreds.Secret.Reveal() != "test-secret-67890" {
+		t.Errorf("Credentials mismatch: got key %s", loadedCreds.Key)
 	}
 
 	// Step 5: Ensure gitignore is created and protects credentials
@@ -86,6 +88,25 @@ func TestRemoteSiteSetupWorkflow(t *testing.T) {
 	if !strings.Contains(string(gitignoreContent), "credentials.toml") {
 		t.Error("Gitignore should protect credentials.toml")
 	}
+}
+
+// noKeyring fails the test that reaches it: an export's own credentials
+// are read without the keyring.
+type noKeyring struct{ t *testing.T }
+
+func (k noKeyring) Get(string, string) (string, error) {
+	k.t.Fatal("the keyring was called")
+	return "", nil
+}
+
+func (k noKeyring) Set(string, string, string) error {
+	k.t.Fatal("the keyring was called")
+	return nil
+}
+
+func (k noKeyring) Delete(string, string) error {
+	k.t.Fatal("the keyring was called")
+	return nil
 }
 
 // TestWorkspaceExpandCollapseWorkflow tests the workspace expansion and state tracking workflow

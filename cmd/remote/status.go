@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/gavindsouza/weg/internal/creds"
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/remote/history"
@@ -108,12 +109,13 @@ func runStatus(cobraCmd *cobra.Command, args []string) error {
 		output.Print("")
 		output.Print("Checking remote...")
 
-		creds, err := remote.LoadCredentials(".")
+		cred, err := creds.Default(nil).Lookup(cobraCmd.Context(),
+			creds.Request{Host: remote.ExtractHost(config.Site.URL), ExportDir: "."})
 		if err != nil {
 			return wegerrors.Config("credentials", "read", err)
 		}
 
-		client := remote.NewClientFromConfig(config, creds)
+		client := remote.NewClient(config.Site.URL, cred.Key, cred.Secret.Reveal())
 		if err := client.Ping(cobraCmd.Context()); err != nil {
 			return fmt.Errorf("failed to connect: %w", err)
 		}

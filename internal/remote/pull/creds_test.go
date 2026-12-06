@@ -1,0 +1,137 @@
+package pull
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/gavindsouza/weg/internal/creds"
+	"github.com/gavindsouza/weg/internal/errs"
+)
+
+// trapKeyring counts the calls that reach it and fails each one.
+type trapKeyring struct{ calls atomic.Int32 }
+
+func (k *trapKeyring) Get(string, string) (string, error) {
+	k.calls.Add(1)
+	return "", os.ErrPermission
+}
+
+func (k *trapKeyring) Set(string, string, string) error {
+	k.calls.Add(1)
+	return os.ErrPermission
+}
+
+func (k *trapKeyring) Delete(string, string) error {
+	k.calls.Add(1)
+	return os.ErrPermission
+}
+
+// writeGlobalCreds writes the credentials file in configDir.
+func writeGlobalCreds(t *testing.T, configDir, content string) {
+	t.Helper()
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "credentials.toml"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A headless clone of a site whose credentials file says its secret is in
+// the keyring refuses before it creates anything, without calling the
+// keyring.
+func TestCloneRefusesKeyringRecordHeadless(t *testing.T) {
+	root := t.TempDir()
+	configDir := filepath.Join(root, "config")
+	writeGlobalCreds(t, configDir, "[site.\"127.0.0.1\"]\nstore = \"keyring\"\n")
+	ring := &trapKeyring{}
+	env := map[string]string{"CI": "1", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent", "DISPLAY": ":0"}
+	m := creds.New(creds.Options{
+		Getenv: func(k string) string { return env[k] }, GOOS: "linux",
+		ConfigDir: configDir, Keyring: ring,
+	})
+	target := filepath.Join(root, "site")
+
+	err := Clone(t.Context(), []string{"http://127.0.0.1:1/", target}, CloneOptions{NonInteractive: true, Creds: m})
+
+	wantCode(t, err, errs.CodeKeyringUnavailable, errs.ExitRefused)
+	if n := ring.calls.Load(); n != 0 {
+		t.Errorf("the keyring was called %d times", n)
+	}
+	if _, serr := os.Stat(target); !os.IsNotExist(serr) {
+		t.Errorf("the clone left %s behind (stat: %v)", target, serr)
+	}
+}
+
+// prePhaseCredentials is the global credentials file as the previous phase
+// writes it for the fake site's host: no store key.
+const prePhaseCredentials = "[site]\n" +
+	"  [site.\"127.0.0.1\"]\n" +
+	"    api_key = \"key\"\n" +
+	"    api_secret = \"secret\"\n" +
+	"    username = \"\"\n" +
+	"    password = \"\"\n"
+
+// A pull in an export without its own credentials reads the site's entry
+// from a credentials file written before stores existed; without that file
+// it stops with no_credentials.
+func TestPullReadsPrePhaseCredentialsFile(t *testing.T) {
+	s := newSequence(t)
+	s.clone(CloneOptions{})
+	if err := os.Remove(filepath.Join(s.dir, ".weg", "credentials.toml")); err != nil {
+		t.Fatal(err)
+	}
+	configHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	s.change()
+
+	t.Chdir(s.dir)
+	_, err := Pull(t.Context(), PullOptions{Runner: s.git})
+	wantCode(t, err, errs.CodeNoCredentials, errs.ExitUsage)
+
+	writeGlobalCreds(t, filepath.Join(configHome, "weg"), prePhaseCredentials)
+	s.git.argv = nil
+	s.pull(PullOptions{})
+	if got := gitRun(t, s.dir, "log", "-1", "--format=%an", "HEAD^"); got != "Bob" {
+		t.Errorf("the pull replayed %q's change, want Bob's", got)
+	}
+}
+
+// No event a clone reports carries the secret, whether it came from the
+// flags or from the credentials file.
+func TestCloneEventsCarryNoSecret(t *testing.T) {
+	const marker = "s3cr3t-7f2c9e1d-do-not-print"
+	for name, saved := range map[string]bool{"flags": false, "saved": true} {
+		t.Run(name, func(t *testing.T) {
+			s := newSequence(t)
+			configDir := t.TempDir()
+			opts := CloneOptions{
+				NonInteractive: true, Exclude: cloneExcludes, Runner: s.git,
+				Creds: creds.New(creds.Options{
+					Getenv: func(string) string { return "" }, ConfigDir: configDir, Keyring: &trapKeyring{},
+				}),
+			}
+			if saved {
+				writeGlobalCreds(t, configDir, "[site.\"127.0.0.1\"]\napi_key = \"key\"\napi_secret = \""+marker+"\"\n")
+			} else {
+				opts.APIKey, opts.APISecret = "key", marker
+			}
+			events := &recorder{}
+			opts.Events = events
+			if err := Clone(t.Context(), []string{s.srv.URL, s.dir}, opts); err != nil {
+				t.Fatalf("clone: %v", err)
+			}
+			if len(events.events) == 0 {
+				t.Fatal("the clone reported no events")
+			}
+			for _, ev := range events.events {
+				if strings.Contains(ev.Text, marker) {
+					t.Errorf("event %d carries the secret: %q", ev.Kind, ev.Text)
+				}
+			}
+		})
+	}
+}
