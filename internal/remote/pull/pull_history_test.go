@@ -52,7 +52,11 @@ type fakeHistorySite struct {
 	docs map[string]map[string]any
 	// docStatus, keyed like docs, is the status a document read answers
 	// with instead (403: the API user may not read it; 5xx: a failure).
-	docStatus    map[string]int
+	docStatus map[string]int
+	// listed are the doctypes a list request (GET /api/resource/<doctype>)
+	// answers 200 for, with the names of the docs of that doctype; a list
+	// request for any other doctype is unexpected.
+	listed       map[string]bool
 	versionCalls atomic.Int32 // Version requests come in parallel
 	// beforeVersions, when set, is called with each Version list request's
 	// query before it is answered, so a test can change the rows between
@@ -184,7 +188,12 @@ func pageRows(rows []map[string]any, q url.Values) []map[string]any {
 
 func (s *fakeHistorySite) serveDocument(w http.ResponseWriter, r *http.Request) {
 	rest, ok := strings.CutPrefix(r.URL.Path, "/api/resource/")
-	if doctype, name, isDoc := strings.Cut(rest, "/"); ok && isDoc && r.Method == http.MethodGet {
+	doctype, name, isDoc := strings.Cut(rest, "/")
+	if ok && !isDoc && r.Method == http.MethodGet && s.listed[doctype] {
+		s.reply(w, map[string]any{"data": s.names(doctype)})
+		return
+	}
+	if ok && isDoc && r.Method == http.MethodGet {
 		if s.failWith(w, s.docStatus[doctype+"/"+name]) {
 			return
 		}
@@ -198,6 +207,23 @@ func (s *fakeHistorySite) serveDocument(w http.ResponseWriter, r *http.Request) 
 	}
 	s.t.Errorf("unexpected request %s %s", r.Method, r.URL)
 	w.WriteHeader(http.StatusNotFound)
+}
+
+// names lists the names of the site's documents of doctype, sorted, as a
+// list request returns them.
+func (s *fakeHistorySite) names(doctype string) []map[string]any {
+	var names []string
+	for key := range s.docs {
+		if dt, name, _ := strings.Cut(key, "/"); dt == doctype {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	rows := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		rows = append(rows, map[string]any{"name": name})
+	}
+	return rows
 }
 
 // deletedRows answers a Deleted Document list request: its filter list

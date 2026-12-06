@@ -136,16 +136,22 @@ func (f *Fetcher) newHistoryWalker(
 }
 
 // replayPlan is what the planning pass learns: each document's last change,
-// the owners to resolve, and the changes needed to rebuild uncommitted
-// documents backwards. A document deleted in the window and created again is
-// rebuilt from its current state with only the changes after the deletion
-// undone.
+// the owners to resolve, the documents with an insert Version, and the
+// changes needed to rebuild uncommitted documents backwards. A document
+// deleted in the window and created again is rebuilt from its current state
+// with only the changes after the deletion undone.
 type replayPlan struct {
 	index     *historyIndex
 	last      map[string]string           // unit -> id of its last event
 	undo      map[string][]map[string]any // unit -> diffs to undo, oldest first
 	owners    map[string]bool             // owner emails seen
 	recreated map[string]bool             // units deleted earlier in the window
+	// inserted marks the units with an insert Version in the window after
+	// their last deletion. That Version is their create commit, so the one
+	// synthesized from the document's creation (which comes before it, as
+	// Frappe writes the Version after inserting the document) is dropped,
+	// and their state is rebuilt from the current one.
+	inserted map[string]bool
 }
 
 func newReplayPlan(h *historyIndex) *replayPlan {
@@ -155,22 +161,28 @@ func newReplayPlan(h *historyIndex) *replayPlan {
 		undo:      make(map[string][]map[string]any),
 		owners:    make(map[string]bool),
 		recreated: make(map[string]bool),
+		inserted:  make(map[string]bool),
 	}
 }
 
 // observe records one event of the planning pass. It never fails; the error
 // is the walker's callback signature.
 func (p *replayPlan) observe(ev historyEvent) error {
-	p.last[ev.ref.unit] = ev.id()
+	unit := ev.ref.unit
+	p.last[unit] = ev.id()
 	if ev.rec.Owner != "" {
 		p.owners[ev.rec.Owner] = true
 	}
+	if ev.isInsertVersion() {
+		p.inserted[unit] = true
+	}
 	switch {
 	case ev.deleted:
-		delete(p.undo, ev.ref.unit)
-		p.recreated[ev.ref.unit] = true
-	case !ev.created && (p.index.rebuildsBackwards(ev.ref) || p.recreated[ev.ref.unit]):
-		p.undo[ev.ref.unit] = append(p.undo[ev.ref.unit], ev.data)
+		delete(p.undo, unit)
+		delete(p.inserted, unit)
+		p.recreated[unit] = true
+	case !ev.created && (p.index.rebuildsBackwards(ev.ref) || p.recreated[unit] || p.inserted[unit]):
+		p.undo[unit] = append(p.undo[unit], ev.data)
 	}
 	return nil
 }
@@ -199,8 +211,9 @@ func ownerInfo(
 type historyReplay struct {
 	deletionReplay
 
-	last map[string]string           // from the plan: unit -> id of its last event
-	undo map[string][]map[string]any // from the plan: diffs to undo
+	last     map[string]string           // from the plan: unit -> id of its last event
+	undo     map[string][]map[string]any // from the plan: diffs to undo
+	inserted map[string]bool             // from the plan: units with an insert Version
 
 	// unknownAfterDeletion counts changes to documents created again after
 	// their deletion and gone again now.
@@ -228,8 +241,9 @@ func newHistoryReplay(
 			userInfo: userInfo,
 			emit:     emit,
 		},
-		last: plan.last,
-		undo: plan.undo,
+		last:     plan.last,
+		undo:     plan.undo,
+		inserted: plan.inserted,
 	}
 }
 
@@ -237,6 +251,9 @@ func newHistoryReplay(
 func (r *historyReplay) replay(ev historyEvent) error {
 	if ev.deleted {
 		return r.apply(ev)
+	}
+	if ev.created && r.inserted[ev.ref.unit] {
+		return nil // the document's insert Version is its create commit
 	}
 	state, ok := r.fileState(ev.ref)
 	if !ok {
@@ -246,7 +263,8 @@ func (r *historyReplay) replay(ev historyEvent) error {
 	state, entityData := r.applyChange(ev, state, isLast)
 	r.files[ev.ref.file] = state
 	if len(state) == 0 {
-		// An insert Version replayed from nothing: no content to commit.
+		// Nothing is known of the document: it is not exported now and
+		// nothing committed it, so there is no content to commit.
 		return nil
 	}
 	return r.emitChange(ev, state, entityData)
@@ -269,7 +287,7 @@ func (r *historyReplay) fileState(ref unitRef) (map[string]any, bool) {
 		}
 		state = r.h.restartFile(ref, r.undo)
 	} else {
-		state = r.h.initialFile(ref, r.undo)
+		state = r.h.initialFile(ref, r.undo, r.inserted[ref.unit])
 	}
 	delete(r.removed, ref.file)
 	return state, true
@@ -293,7 +311,7 @@ func (r *historyReplay) applyChange(
 	if def, _ := site.Lookup(ev.ref.et); def.RowsKey != "" {
 		return state, r.applyRowChange(ev, state, def.RowsKey, isLast)
 	}
-	if ev.created {
+	if ev.creates() {
 		stampCreation(state, ev.rec)
 	} else {
 		state = applyVersionForward(state, ev.data)
@@ -316,7 +334,7 @@ func (r *historyReplay) applyRowChange(
 		row = r.h.initialRow(ref, r.undo)
 		state[rowsKey] = insertRow(state[rowsKey], row, r.h.rowOrder[ref.file])
 	}
-	if ev.created {
+	if ev.creates() {
 		stampCreation(row, ev.rec)
 	} else {
 		applyVersionForward(row, ev.data)
@@ -336,7 +354,7 @@ func (r *historyReplay) emitChange(ev historyEvent, state, entityData map[string
 	r.present[filePath] = true
 
 	action := ""
-	if ev.created || isInsertVersion(ev.data) {
+	if ev.creates() {
 		action = "create"
 	}
 	entry := HistoryEntry{
@@ -524,6 +542,19 @@ type historyEvent struct {
 	created bool // synthesized from the document's own creation/owner
 	deleted bool // a Deleted Document row: the document was deleted
 }
+
+// isInsertVersion reports whether the event is a Version recording the
+// document's insert (ADR 0012, decision 3): it has none of the four diff
+// lists.
+func (ev historyEvent) isInsertVersion() bool {
+	return !ev.created && !ev.deleted && isInsertVersion(ev.data)
+}
+
+// creates reports whether the event commits the document's creation: a
+// creation synthesized from the document, or an insert Version. Either
+// stamps the state as Frappe saves a new document instead of applying a
+// diff.
+func (ev historyEvent) creates() bool { return ev.created || ev.isInsertVersion() }
 
 // id identifies the event among a document's changes.
 func (ev historyEvent) id() string {
@@ -904,8 +935,11 @@ func (h *historyIndex) rebuildsBackwards(ref unitRef) bool {
 	return cur && !base
 }
 
-// initialFile is a file's state before the first replayed change to it.
-func (h *historyIndex) initialFile(ref unitRef, undo map[string][]map[string]any) map[string]any {
+// initialFile is a file's state before the first replayed change to it:
+// the committed file, else the document as it is now with the replayed
+// changes undone when it rebuilds backwards or has an insert Version
+// (inserted), else nothing.
+func (h *historyIndex) initialFile(ref unitRef, undo map[string][]map[string]any, inserted bool) map[string]any {
 	if doc, ok := h.baseDoc[ref.file]; ok {
 		return deepCopyMap(doc)
 	}
@@ -913,8 +947,8 @@ func (h *historyIndex) initialFile(ref unitRef, undo map[string][]map[string]any
 		target := strings.TrimPrefix(ref.file, string(ref.et)+":")
 		return map[string]any{"doctype": target, def.RowsKey: []any{}}
 	}
-	if h.rebuildsBackwards(ref) {
-		return undoChanges(h.current[ref.file].Data, undo[ref.unit])
+	if cur, ok := h.current[ref.file]; ok && (inserted || h.rebuildsBackwards(ref)) {
+		return undoChanges(cur.Data, undo[ref.unit])
 	}
 	return map[string]any{}
 }
@@ -964,8 +998,10 @@ func (h *historyIndex) initialRow(ref unitRef, undo map[string][]map[string]any)
 // creations synthesizes a creation record for every document (or row)
 // exported now, created inside the window, and either missing from the
 // baseline or created again after a deletion in the window (lastDeletion).
-// Frappe writes no Version on insert, so without these a new document would
-// first appear in whichever later change touched it, credited to that editor.
+// v15 and v16 write no Version on insert, so without these a new document
+// would first appear in whichever later change touched it, credited to that
+// editor. Where the window holds an insert Version for the document, the
+// replay drops this record and commits the Version instead.
 func (h *historyIndex) creations(
 	window HistoryWindow, lastDeletion map[string]site.VersionRecord,
 ) []site.VersionRecord {

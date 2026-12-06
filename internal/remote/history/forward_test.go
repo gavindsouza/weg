@@ -184,3 +184,56 @@ func TestIsInsertVersion(t *testing.T) {
 		}
 	}
 }
+
+// A context key is never applied as a field, forward or backward, even
+// when a diff list names it.
+func TestSetFieldsIgnoresContextKeys(t *testing.T) {
+	for key := range contextKeys {
+		data := diff(t, `{"changed":[["`+key+`","a","b"],["label","A","B"]],`+
+			`"row_changed":[["fields",1,"r1",[["`+key+`","a","b"]]]]}`)
+		state := map[string]any{"label": "A", "fields": []any{map[string]any{"name": "r1"}}}
+		state = applyVersionForward(state, data)
+		row := findRow(state["fields"], "r1")
+		if _, set := state[key]; set || row[key] != nil || state["label"] != "B" {
+			t.Errorf("forward with %s: %v", key, state)
+		}
+		state = revertVersion(state, data)
+		if _, set := state[key]; set || state["label"] != "A" {
+			t.Errorf("backward with %s: %v", key, state)
+		}
+	}
+}
+
+// Rows a Version adds or removes shift the idx of the rows after them, as
+// Frappe renumbers them on save; tables it does not touch keep theirs.
+func TestApplyVersionForward_RenumbersRows(t *testing.T) {
+	row := func(name string, idx float64) map[string]any { return map[string]any{"name": name, "idx": idx} }
+	idxs := func(table any) []float64 {
+		var out []float64
+		for _, r := range rowList(table) {
+			idx, _ := r["idx"].(float64)
+			out = append(out, idx)
+		}
+		return out
+	}
+	state := map[string]any{
+		"states":  []any{row("a", 1), row("b", 2), row("c", 3)},
+		"columns": []any{row("x", 5)},
+	}
+	data := diff(t, `{"added":[["states",{"name":"n","idx":2}]],"removed":[["states",{"name":"c","idx":3}]]}`)
+	state = applyVersionForward(state, data)
+	if got := idxs(state["states"]); len(got) != 3 || got[0] != 1 || got[1] != 2 || got[2] != 3 {
+		t.Errorf("states idx after the change = %v, want [1 2 3]", got)
+	}
+	if got := idxs(state["columns"]); got[0] != 5 {
+		t.Errorf("untouched table renumbered: %v", got)
+	}
+	state = revertVersion(state, data)
+	names := ""
+	for _, r := range rowList(state["states"]) {
+		names += getString(r, "name")
+	}
+	if got := idxs(state["states"]); names != "abc" || got[1] != 2 || got[2] != 3 {
+		t.Errorf("states after undoing the change = %s %v, want abc [1 2 3]", names, got)
+	}
+}

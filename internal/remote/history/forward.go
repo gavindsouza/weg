@@ -17,6 +17,10 @@ A Version's data is the diff Frappe's get_diff produced:
 
 An insert Version (only written for data imports and similar) carries no diff
 keys at all, just creation metadata.
+
+Besides the diff, data may carry context keys about the save itself (who
+saved it through which agent, an import it came from); they are never
+document fields.
 */
 
 package history
@@ -44,6 +48,7 @@ func applyVersionForward(state map[string]any, versionData map[string]any) map[s
 	// Child row edits: set each changed field on the named row.
 	applyRowChanges(state, versionData["row_changed"], 2)
 
+	renumberRows(state, versionData["added"], versionData["removed"])
 	return state
 }
 
@@ -65,6 +70,7 @@ func revertVersion(state map[string]any, versionData map[string]any) map[string]
 	addRows(state, versionData["removed"])
 
 	setFields(state, versionData["changed"], 1)
+	renumberRows(state, versionData["added"], versionData["removed"])
 	return state
 }
 
@@ -96,6 +102,41 @@ func dropRows(state map[string]any, entries any) {
 	}
 }
 
+// renumberRows numbers the rows of every child table an added/removed list
+// touched 1, 2, 3... in their order, as Frappe numbers them on save: a
+// Version records the rows it adds or removes, never the idx it shifts in
+// the rows around them. Rows without an idx stay without one.
+func renumberRows(state map[string]any, lists ...any) {
+	for _, entries := range lists {
+		list, _ := entries.([]any)
+		for _, item := range list {
+			if table, _, ok := childRow(item); ok {
+				renumberTable(state[table])
+			}
+		}
+	}
+}
+
+// renumberTable sets the idx of each row of a child table that has one to
+// its position, from 1.
+func renumberTable(table any) {
+	rows, _ := table.([]any)
+	for i, r := range rows {
+		row, _ := r.(map[string]any)
+		if _, has := row["idx"]; has {
+			row["idx"] = float64(i + 1)
+		}
+	}
+}
+
+// contextKeys are the keys a Version's data carries about the save rather
+// than the document: the agent and impersonation Frappe develop records,
+// the audit user, and the data import a document came from. They are
+// never applied as fields, whatever list names them.
+var contextKeys = map[string]bool{
+	"agent": true, "impersonated_by": true, "audit_user": true, "data_import": true, "updater_reference": true,
+}
+
 // isInsertVersion reports whether a Version records a document's creation
 // rather than a change: Frappe's insert Versions carry no diff at all.
 func isInsertVersion(versionData map[string]any) bool {
@@ -120,7 +161,7 @@ func setFields(state map[string]any, changes any, pick int) {
 			continue
 		}
 		field, ok := arr[0].(string)
-		if !ok {
+		if !ok || contextKeys[field] {
 			continue
 		}
 		state[field] = matchKind(state[field], arr[pick])

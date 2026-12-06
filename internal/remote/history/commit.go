@@ -70,13 +70,10 @@ func parseVersionData(data string) (action string, changes []versionChange, adde
 	addedRows = listLen(versionData["added"])     // child table row additions
 	removedRows = listLen(versionData["removed"]) // child table row removals
 
-	// Determine action - creation if no field changes but rows added
-	action = "update"
-	if len(changes) == 0 && addedRows > 0 && removedRows == 0 {
-		action = "create"
-	}
-
-	return action, changes, addedRows, removedRows
+	// A diff that only adds rows is still an update of the document: an
+	// insert has no diff at all (ADR 0012, decision 3), and the replay
+	// marks it with the entry's action.
+	return "update", changes, addedRows, removedRows
 }
 
 // fieldChanges extracts the changed fields with their values from a
@@ -231,8 +228,14 @@ func isTruthy(v any) bool {
 	return false
 }
 
-// generateCommitMessage creates a conventional commit message for a history entry
+// generateCommitMessage creates a conventional commit message for a history
+// entry, with the trailers its Version's context keys give.
 func generateCommitMessage(entry HistoryEntry) string {
+	return commitSubject(entry) + versionTrailers(entry.VersionData)
+}
+
+// commitSubject is the conventional commit subject of a history entry.
+func commitSubject(entry HistoryEntry) string {
 	action, changes, addedRows, removedRows := parseVersionData(entry.VersionData)
 
 	// Override action if entry has one
@@ -255,6 +258,44 @@ func generateCommitMessage(entry HistoryEntry) string {
 		}
 		return fmt.Sprintf("%s(%s): update %s", prefix, scope, entry.DocName)
 	}
+}
+
+// versionTrailers returns the trailers, after a blank line, that a
+// Version's context keys give its commit: "Agent: <name> via <via>" from
+// data.agent and "Impersonated-By: <user>" from data.impersonated_by, or ""
+// when it has neither.
+//
+// Both are provisional (ADR 0012, decision 5): only Frappe develop records
+// these keys, and their shape may change before a v17 release ships them.
+func versionTrailers(data string) string {
+	var v map[string]any
+	if data == "" || json.Unmarshal([]byte(data), &v) != nil {
+		return ""
+	}
+	var lines []string
+	if agent, ok := v["agent"].(map[string]any); ok {
+		if name := trailerValue(agent["name"]); name != "" {
+			line := "Agent: " + name
+			if via := trailerValue(agent["via"]); via != "" {
+				line += " via " + via
+			}
+			lines = append(lines, line)
+		}
+	}
+	if user := trailerValue(v["impersonated_by"]); user != "" {
+		lines = append(lines, "Impersonated-By: "+user)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "\n\n" + strings.Join(lines, "\n")
+}
+
+// trailerValue is a string value on one line, its whitespace runs
+// collapsed, or "" for anything else.
+func trailerValue(v any) string {
+	s, _ := v.(string)
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // buildSmartCommitParts extracts scope, description, and prefix from entity metadata
