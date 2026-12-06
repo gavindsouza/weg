@@ -702,7 +702,7 @@ func pushDoc(client *remote.Client, doctype, name string, data map[string]any, f
 	}
 
 	// Already in sync (ignoring volatile fields): nothing to do
-	if docsEqual(data, existing) {
+	if docsEqual(doctype, data, existing) {
 		return existing, outcomeSkipped, nil
 	}
 
@@ -807,19 +807,24 @@ func pushGrouped(client *remote.Client, e localEntity, key, doctype string, forc
 	return stats, nil
 }
 
-// docsEqual reports whether two documents match, ignoring fields the server
-// rewrites on every save (modified, modified_by) and server-only "__" keys.
-func docsEqual(local, remoteDoc map[string]any) bool {
-	return string(normalizeDoc(local)) == string(normalizeDoc(remoteDoc))
+// docsEqual reports whether two documents of doctype match, ignoring fields
+// the server rewrites on every save (modified, modified_by), server-only "__"
+// keys, and the difference between an empty, null and absent script or
+// template field: an empty one has no sibling file and reads back as "".
+func docsEqual(doctype string, local, remoteDoc map[string]any) bool {
+	return string(normalizeDoc(doctype, local)) == string(normalizeDoc(doctype, remoteDoc))
 }
 
-func normalizeDoc(doc map[string]any) []byte {
+func normalizeDoc(doctype string, doc map[string]any) []byte {
 	clean := make(map[string]any, len(doc))
 	for k, v := range doc {
 		if k == "modified" || k == "modified_by" || strings.HasPrefix(k, "__") {
 			continue
 		}
 		clean[k] = v
+	}
+	if def, ok := remote.ByDoctype(doctype); ok {
+		dropEmptyCode(def.Type, clean)
 	}
 	data, _ := json.Marshal(clean)
 	return data

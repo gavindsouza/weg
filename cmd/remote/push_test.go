@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gavindsouza/weg/internal/remote/export"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
 
@@ -331,6 +332,60 @@ func TestPushEntityPropertySettersUseRemoteTimestamp(t *testing.T) {
 	}
 	if f.docs["Property Setter/Task-status-options"]["value"] != "Open\nBlocked\nDone" {
 		t.Errorf("property setter value not updated on remote")
+	}
+}
+
+// TestPushSkipsUnchangedEmptyCodeFields pushes an exported Report Builder
+// report whose script and template fields are empty, so the export holds
+// no sibling file for them. Whether the site leaves those fields out or
+// holds null, the document is unchanged and must not be written: a write
+// would bump `modified` and add a Version on every push. A sibling file
+// the user deleted still clears a field the site holds.
+func TestPushSkipsUnchangedEmptyCodeFields(t *testing.T) {
+	const rel = "core/report/open_tasks/open_tasks.json"
+	report := func() map[string]any {
+		return map[string]any{
+			"doctype": "Report", "name": "Open Tasks", "report_type": "Report Builder",
+			"module": "Core", "modified": "2026-07-01 10:00:00.000000",
+		}
+	}
+	cases := []struct {
+		name      string
+		site      map[string]any // the code fields the site holds
+		wantPuts  int
+		wantStats pushStats
+	}{
+		{"site omits the fields", nil, 0, pushStats{skipped: 1}},
+		{"site holds null", map[string]any{"report_script": nil, "javascript": nil, "query": nil}, 0, pushStats{skipped: 1}},
+		{"site holds empty strings", map[string]any{"report_script": "", "javascript": "", "query": ""}, 0, pushStats{skipped: 1}},
+		{"sibling deleted locally", map[string]any{"query": "select 1"}, 1, pushStats{updated: 1}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := export.WriteEntity(dir, remote.Entity{Type: remote.EntityReport, FilePath: rel, Data: report()}); err != nil {
+				t.Fatalf("WriteEntity: %v", err)
+			}
+			f := newFakeFrappe(t)
+			onSite := report()
+			for k, v := range tc.site {
+				onSite[k] = v
+			}
+			f.docs["Report/Open Tasks"] = onSite
+
+			entities, err := findLocalEntities(dir)
+			if err != nil || len(entities) != 1 {
+				t.Fatalf("findLocalEntities = %d entities, %v; want 1", len(entities), err)
+			}
+			stats, err := pushEntity(f.client(), entities[0], false)
+			if err != nil {
+				t.Fatalf("pushEntity: %v", err)
+			}
+			if stats != tc.wantStats || f.puts != tc.wantPuts {
+				t.Errorf("stats=%+v puts=%d body=%v; want stats=%+v puts=%d",
+					stats, f.puts, f.putBody, tc.wantStats, tc.wantPuts)
+			}
+		})
 	}
 }
 
