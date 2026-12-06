@@ -17,7 +17,7 @@ import (
 	"github.com/gavindsouza/weg/internal/run"
 )
 
-const docLong = `Read documents from a Frappe site.
+const docLong = `Read, create, change and delete documents on a Frappe site.
 
 Where it runs: with --url the command goes over the site's REST API with the
 API key and secret from --api-key and --api-secret, WEG_API_KEY and
@@ -34,6 +34,9 @@ error; 3 when the request was refused; 130 when interrupted.
 Examples:
   weg doc get User Administrator
   weg doc list ToDo --filters '{"status":"Open"}' --fields name,description
+  weg doc new ToDo description="Write the docs"
+  weg doc set ToDo x status=Closed
+  weg doc delete ToDo x --allow-delete
   weg doc get ToDo x --url https://erp.example.com --json`
 
 // NewCmdDoc returns the doc group. It has no PersistentPreRunE: cobra runs
@@ -41,11 +44,11 @@ Examples:
 func NewCmdDoc(f *cmdutil.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "doc <command>",
-		Short: "Read documents",
+		Short: "Read, create, change and delete documents",
 		Long:  docLong,
 		Args:  cmdutil.NoArgs,
 	}
-	cmd.AddCommand(NewCmdGet(f, nil), NewCmdList(f, nil))
+	cmd.AddCommand(NewCmdGet(f, nil), NewCmdList(f, nil), NewCmdNew(f, nil), NewCmdSet(f, nil), NewCmdDelete(f, nil))
 	return cmd
 }
 
@@ -80,6 +83,11 @@ func (c *common) addFlags(cmd *cobra.Command) {
 // run opens the target, says on stderr which remote site it uses, runs verb
 // and, with --debug, prints the traceback of its error.
 func (c *common) run(ctx context.Context, verb func(context.Context, target.Site) error) error {
+	return c.runAt(ctx, func(ctx context.Context, s target.Site, _ target.Where) error { return verb(ctx, s) })
+}
+
+// runAt is run for a verb that also wants to know where it runs.
+func (c *common) runAt(ctx context.Context, verb func(context.Context, target.Site, target.Where) error) error {
 	ctx, stop := cmdutil.InterruptContext(ctx)
 	defer stop()
 	open := c.open
@@ -98,7 +106,7 @@ func (c *common) run(ctx context.Context, verb func(context.Context, target.Site
 	if where.Remote && !c.Chatter().Quiet {
 		_, _ = fmt.Fprintln(c.IO.ErrOut, "Using "+where.String())
 	}
-	return c.fail(verb(ctx, site))
+	return c.fail(verb(ctx, site, where))
 }
 
 // fail returns err, after --debug printed the Python traceback it carries.

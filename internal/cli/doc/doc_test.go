@@ -23,6 +23,8 @@ type fakeSite struct {
 	docs          []map[string]any
 	err           error
 	openErr       error
+	calls         []string
+	fields        map[string]any
 }
 
 func (f *fakeSite) Get(_ context.Context, doctype, name string) (map[string]any, error) {
@@ -33,6 +35,21 @@ func (f *fakeSite) Get(_ context.Context, doctype, name string) (map[string]any,
 func (f *fakeSite) List(_ context.Context, doctype string, q frappe.ListQuery) ([]map[string]any, error) {
 	f.doctype, f.query = doctype, q
 	return f.docs, f.err
+}
+
+func (f *fakeSite) Insert(_ context.Context, doctype string, doc map[string]any) (map[string]any, error) {
+	f.calls, f.doctype, f.fields = append(f.calls, "insert"), doctype, doc
+	return f.doc, f.err
+}
+
+func (f *fakeSite) Update(_ context.Context, doctype, name string, patch map[string]any) (map[string]any, error) {
+	f.calls, f.doctype, f.name, f.fields = append(f.calls, "update"), doctype, name, patch
+	return f.doc, f.err
+}
+
+func (f *fakeSite) Delete(_ context.Context, doctype, name string) error {
+	f.calls, f.doctype, f.name = append(f.calls, "delete"), doctype, name
+	return f.err
 }
 
 func testFactory() (*cmdutil.Factory, *bytes.Buffer, *bytes.Buffer, *bytes.Buffer) {
@@ -55,6 +72,9 @@ func runGroup(t *testing.T, f *cmdutil.Factory, site *fakeSite, where target.Whe
 	cmd.AddCommand(
 		NewCmdGet(f, func(o *GetOptions) error { run(&o.common); return runGet(context.Background(), o) }),
 		NewCmdList(f, func(o *ListOptions) error { run(&o.common); return runList(context.Background(), o) }),
+		NewCmdNew(f, func(o *NewOptions) error { run(&o.common); return runNew(context.Background(), o) }),
+		NewCmdSet(f, func(o *SetOptions) error { run(&o.common); return runSet(context.Background(), o) }),
+		NewCmdDelete(f, func(o *DeleteOptions) error { run(&o.common); return runDelete(context.Background(), o) }),
 	)
 	cmd.SetArgs(args)
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true

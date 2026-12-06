@@ -1,4 +1,4 @@
-Read documents from a Frappe site.
+Read, create, change and delete documents on a Frappe site.
 
 Where it runs: with --url the command goes over the site's REST API with the
 API key and secret from --api-key and --api-secret, WEG_API_KEY and
@@ -15,14 +15,20 @@ error; 3 when the request was refused; 130 when interrupted.
 Examples:
   weg doc get User Administrator
   weg doc list ToDo --filters '{"status":"Open"}' --fields name,description
+  weg doc new ToDo description="Write the docs"
+  weg doc set ToDo x status=Closed
+  weg doc delete ToDo x --allow-delete
   weg doc get ToDo x --url https://erp.example.com --json
 
 Usage:
   weg doc [command]
 
 Available Commands:
+  delete      Delete a document
   get         Print a document as JSON
   list        List documents of a doctype
+  new         Create a document
+  set         Change fields of a document
 
 Flags:
   -h, --help   help for doc

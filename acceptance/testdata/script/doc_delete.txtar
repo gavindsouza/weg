@@ -1,0 +1,45 @@
+# Contract: doc delete needs a terminal to ask or --allow-delete. Without
+# either it exits 3 naming the flag and nothing runs; with the flag it
+# deletes, prints nothing on stdout and notes it on stderr.
+chmod 755 bench/env/bin/python
+cd bench
+exits 3 weg doc delete ToDo x --site site1.localhost
+stderr 'allow-delete'
+! stdout .
+! exists $CALLS/python.log
+exits 0 weg doc delete ToDo x --allow-delete --site site1.localhost
+! stdout .
+stderr 'Deleted ToDo x'
+grep '"verb":"delete"' $CALLS/request.json
+exits 0 weg doc delete ToDo x --allow-delete --json --site site1.localhost
+stdout-json doctype name deleted
+stdout '"deleted": true'
+
+-- bench/env/bin/python --
+#!/bin/sh
+printf '%s\n' "$*" >>"$CALLS/python.log"
+cat >"$CALLS/request.json"
+printf '%s\n' '{"ok":true,"channel":"fd3","data":null}' >&3
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --
+-- bench/devbox.json --
+{"packages": []}

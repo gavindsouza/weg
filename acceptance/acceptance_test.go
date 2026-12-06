@@ -471,7 +471,7 @@ var ownerCommands = []string{
 	// Remote sites.
 	"remote_clone", "remote_pull", "remote_push",
 	// Shell access.
-	"doc", "api", "db_query", "py", "exec", "bench",
+	"doc", "call", "db_query", "py", "exec", "bench",
 }
 
 func TestOwnerCommandsCovered(t *testing.T) {

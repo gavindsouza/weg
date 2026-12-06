@@ -16,7 +16,6 @@ import (
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/prompt"
 
-	"github.com/gavindsouza/weg/cmd/api"
 	"github.com/gavindsouza/weg/cmd/app"
 	"github.com/gavindsouza/weg/cmd/db"
 	"github.com/gavindsouza/weg/cmd/log"
@@ -145,7 +144,6 @@ func init() {
 	// (verbose count is handled differently)
 
 	// Add subcommand groups
-	rootCmd.AddCommand(api.ApiCmd)
 	rootCmd.AddCommand(app.AppCmd)
 	// Note: benchCmd is registered in cmd/bench.go (passthrough to bench CLI)
 	rootCmd.AddCommand(db.DbCmd)
@@ -168,7 +166,7 @@ func init() {
 	}{
 		{groupGettingStarted, []*cobra.Command{newCmd, initCmd, bootstrapCmd}},
 		{groupDailyDev, []*cobra.Command{startCmd, stopCmd, restartCmd, statusCmd, syncCmd, testCmd, log.LogCmd, doctorCmd}},
-		{groupSiteData, []*cobra.Command{site.SiteCmd, db.DbCmd, api.ApiCmd, pyCmd, execCmd}},
+		{groupSiteData, []*cobra.Command{site.SiteCmd, db.DbCmd, pyCmd, execCmd}},
 		{groupApps, []*cobra.Command{addCmd, removeCmd, app.AppCmd, updateCmd}},
 		{groupDeployment, []*cobra.Command{benchCmd}},
 		{groupWegItself, []*cobra.Command{selfCmd, versionCmd, convertCmd}},
