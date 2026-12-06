@@ -76,37 +76,6 @@ type HistoryResult struct {
 	DeletionsUnexported int // deletions of documents the export did not hold
 }
 
-// aggregatedRows names the row list of the entity types that are exported as
-// one file per target DocType rather than one file per document. It reports
-// false for every other type.
-func aggregatedRows(et site.EntityType) (rowsKey string, ok bool) {
-	switch et {
-	case site.EntityCustomField:
-		return "custom_fields", true
-	case site.EntityPropertySetter:
-		return "property_setters", true
-	case site.EntityDocType, site.EntityClientScript, site.EntityServerScript, site.EntityReport,
-		site.EntityPrintFormat, site.EntityWorkflow, site.EntityNotification, site.EntityWorkspace,
-		site.EntityLetterHead, site.EntityWebTemplate, site.EntityNumberCard, site.EntityDashboard,
-		site.EntityDashboardChart:
-		return "", false
-	}
-	return "", false
-}
-
-// rowsKeyOf is aggregatedRows' row list key, "" for a type exported one
-// file per document.
-func rowsKeyOf(et site.EntityType) string {
-	rowsKey, _ := aggregatedRows(et)
-	return rowsKey
-}
-
-// isAggregated reports whether et is exported as rows of a per-DocType file.
-func isAggregated(et site.EntityType) bool {
-	_, ok := aggregatedRows(et)
-	return ok
-}
-
 // StreamHistory merges the staged per-doctype JSONL and calls emit once per
 // replayed version, in global chronological order, with the whole file's
 // reconstructed state. customDoctypes gates DocType versions to
@@ -310,7 +279,8 @@ func (r *historyReplay) fileState(ref unitRef) (map[string]any, bool) {
 // deletion removed is not exported now either.
 func (r *historyReplay) goneAgain(ref unitRef) bool {
 	_, cur := r.h.current[ref.file]
-	return !cur && !isAggregated(ref.et) && !r.h.clone
+	def, _ := site.Lookup(ref.et)
+	return !cur && def.RowsKey == "" && !r.h.clone
 }
 
 // applyChange applies an event to its file's state. It returns the file's
@@ -320,8 +290,8 @@ func (r *historyReplay) goneAgain(ref unitRef) bool {
 func (r *historyReplay) applyChange(
 	ev historyEvent, state map[string]any, isLast bool,
 ) (newState, entityData map[string]any) {
-	if rowsKey, agg := aggregatedRows(ev.ref.et); agg {
-		return state, r.applyRowChange(ev, state, rowsKey, isLast)
+	if def, _ := site.Lookup(ev.ref.et); def.RowsKey != "" {
+		return state, r.applyRowChange(ev, state, def.RowsKey, isLast)
 	}
 	if ev.created {
 		stampCreation(state, ev.rec)
@@ -491,8 +461,9 @@ func (r *deletionReplay) apply(ev historyEvent) error {
 func (r *deletionReplay) dropRow(
 	ref unitRef, state map[string]any,
 ) (deleted map[string]any, write string, ok bool) {
-	rowsKey, agg := aggregatedRows(ref.et)
-	if !agg {
+	def, _ := site.Lookup(ref.et)
+	rowsKey := def.RowsKey
+	if rowsKey == "" {
 		return state, "", true
 	}
 	row := findRow(state[rowsKey], ref.docname)
@@ -531,11 +502,11 @@ func (r *deletionReplay) removeFile(ref unitRef, paths []string, c *Reconstructe
 func lastDeletions(deletions []site.VersionRecord) map[string]site.VersionRecord {
 	last := make(map[string]site.VersionRecord)
 	for _, d := range deletions {
-		et, ok := DoctypeToEntityType[d.RefDoctype]
+		def, ok := shippedDoctype(d.RefDoctype)
 		if !ok {
 			continue
 		}
-		unit := entityKey(et, d.Docname)
+		unit := entityKey(def.Type, d.Docname)
 		if prev, ok := last[unit]; !ok || lessVersion(prev, d) {
 			last[unit] = d
 		}
@@ -695,7 +666,8 @@ func recordStream(recs []site.VersionRecord) (io.Reader, error) {
 func (w *historyWalker) event(
 	v site.VersionRecord, skipUntil map[string]string, stats *walkStats,
 ) (historyEvent, bool) {
-	et, ok := DoctypeToEntityType[v.RefDoctype]
+	def, ok := shippedDoctype(v.RefDoctype)
+	et := def.Type
 	if !ok || !w.inScope(et, v) {
 		return historyEvent{}, false
 	}
@@ -798,8 +770,9 @@ func newHistoryIndex(entities []site.Entity, baseline map[string][]byte) *histor
 func (h *historyIndex) addCurrent(e site.Entity) {
 	key := entityKey(e.Type, e.Name)
 	h.current[key] = e
-	rowsKey, agg := aggregatedRows(e.Type)
-	if !agg {
+	def, _ := site.Lookup(e.Type)
+	rowsKey := def.RowsKey
+	if rowsKey == "" {
 		return
 	}
 	order := make(map[string]int)
@@ -828,9 +801,10 @@ func (h *historyIndex) addCommitted(p string, content []byte) {
 	if json.Unmarshal(content, &doc) != nil || doc == nil {
 		return
 	}
-	rowsKey, agg := aggregatedRows(et)
+	def, _ := site.Lookup(et)
+	rowsKey := def.RowsKey
 	nameField := "name"
-	if agg {
+	if rowsKey != "" {
 		nameField = "doctype"
 	}
 	key := entityKey(et, getString(doc, nameField))
@@ -842,7 +816,7 @@ func (h *historyIndex) addCommitted(p string, content []byte) {
 	}
 	h.basePath[key] = p
 	h.baseDoc[key] = doc
-	if agg {
+	if rowsKey != "" {
 		h.addCommittedRows(et, key, doc[rowsKey])
 	}
 }
@@ -876,7 +850,7 @@ func (h *historyIndex) currentPath(key string) string {
 // that is neither committed nor exported now.
 func (h *historyIndex) resolve(et site.EntityType, docname string) (unitRef, bool) {
 	unit := entityKey(et, docname)
-	if isAggregated(et) {
+	if def, _ := site.Lookup(et); def.RowsKey != "" {
 		file, ok := h.rowFile[unit]
 		if !ok {
 			return unitRef{}, false
@@ -918,7 +892,7 @@ func (h *historyIndex) module(ref unitRef) string {
 // its current state by undoing the replayed changes: a row exported now but
 // not committed, or, on a pull, a document exported now but not committed.
 func (h *historyIndex) rebuildsBackwards(ref unitRef) bool {
-	if isAggregated(ref.et) {
+	if def, _ := site.Lookup(ref.et); def.RowsKey != "" {
 		_, cur := h.currentRows[ref.unit]
 		return cur && !h.baseRows[ref.unit]
 	}
@@ -935,9 +909,9 @@ func (h *historyIndex) initialFile(ref unitRef, undo map[string][]map[string]any
 	if doc, ok := h.baseDoc[ref.file]; ok {
 		return deepCopyMap(doc)
 	}
-	if rowsKey, agg := aggregatedRows(ref.et); agg {
+	if def, _ := site.Lookup(ref.et); def.RowsKey != "" {
 		target := strings.TrimPrefix(ref.file, string(ref.et)+":")
-		return map[string]any{"doctype": target, rowsKey: []any{}}
+		return map[string]any{"doctype": target, def.RowsKey: []any{}}
 	}
 	if h.rebuildsBackwards(ref) {
 		return undoChanges(h.current[ref.file].Data, undo[ref.unit])
@@ -949,9 +923,9 @@ func (h *historyIndex) initialFile(ref unitRef, undo map[string][]map[string]any
 // replayed deletion removed its file: the document as it is now with the
 // changes since the deletion undone, or an empty DocType file for a row.
 func (h *historyIndex) restartFile(ref unitRef, undo map[string][]map[string]any) map[string]any {
-	if rowsKey, agg := aggregatedRows(ref.et); agg {
+	if def, _ := site.Lookup(ref.et); def.RowsKey != "" {
 		target := strings.TrimPrefix(ref.file, string(ref.et)+":")
-		return map[string]any{"doctype": target, rowsKey: []any{}}
+		return map[string]any{"doctype": target, def.RowsKey: []any{}}
 	}
 	if cur, ok := h.current[ref.file]; ok {
 		return undoChanges(cur.Data, undo[ref.unit])
@@ -968,7 +942,7 @@ func (h *historyIndex) unknownBeforeDeletion(lastDeletion map[string]site.Versio
 	for unit, d := range lastDeletion {
 		et := site.EntityType(strings.SplitN(unit, ":", 2)[0])
 		held := h.baseRows[unit]
-		if !isAggregated(et) {
+		if def, _ := site.Lookup(et); def.RowsKey == "" {
 			_, held = h.basePath[unit]
 		}
 		if !held {
@@ -997,7 +971,7 @@ func (h *historyIndex) creations(
 ) []site.VersionRecord {
 	var recs []site.VersionRecord
 	for key, e := range h.current {
-		if isAggregated(e.Type) || entityTypeDoctype(e.Type) == "" {
+		if def, ok := shippedType(e.Type); !ok || def.RowsKey != "" {
 			continue
 		}
 		if _, base := h.basePath[key]; base && !hasDeletion(lastDeletion, key) {
@@ -1036,8 +1010,9 @@ func appendCreation(
 			return recs // this document predates its deletion: it is not a new one
 		}
 	}
+	def, _ := shippedType(et)
 	return append(recs, site.VersionRecord{
-		RefDoctype: entityTypeDoctype(et),
+		RefDoctype: def.Doctype,
 		Docname:    docname,
 		Owner:      getString(doc, "owner"),
 		Creation:   creation,
@@ -1077,44 +1052,23 @@ func undoChanges(doc map[string]any, diffs []map[string]any) map[string]any {
 func EntityTypeOfPath(p string) (site.EntityType, bool) { return entityTypeOfPath(p) }
 
 // entityTypeOfPath recognises an exported entity file by its layout:
-// <module>/<type>/<name>.json, or <module>/<type>/<name>/<name>.json for
-// DocTypes and Reports.
+// <module>/<type>/<name>.json, or <module>/<type>/<name>/<name>.json for a
+// type the registry files in a folder per document.
 func entityTypeOfPath(p string) (site.EntityType, bool) {
 	parts := strings.Split(p, "/")
 	if len(parts) < 3 || !strings.HasSuffix(p, ".json") || strings.HasPrefix(parts[0], ".") {
 		return "", false
 	}
 	et := site.EntityType(parts[1])
-	if entityTypeDoctype(et) == "" || !inEntityLayout(et, parts) {
+	def, ok := shippedType(et)
+	inLayout := len(parts) == 3
+	if def.FolderPerDoc {
+		inLayout = len(parts) == 4 && parts[2]+".json" == parts[3]
+	}
+	if !ok || !inLayout {
 		return "", false
 	}
 	return et, true
-}
-
-// inEntityLayout reports whether a path, split at "/", has the layout of
-// et's files: a folder per document for DocTypes and Reports, one file per
-// document otherwise.
-func inEntityLayout(et site.EntityType, parts []string) bool {
-	switch et {
-	case site.EntityDocType, site.EntityReport:
-		return len(parts) == 4 && parts[2]+".json" == parts[3]
-	case site.EntityCustomField, site.EntityPropertySetter, site.EntityClientScript, site.EntityServerScript,
-		site.EntityPrintFormat, site.EntityWorkflow, site.EntityNotification, site.EntityWorkspace,
-		site.EntityLetterHead, site.EntityWebTemplate, site.EntityNumberCard, site.EntityDashboard,
-		site.EntityDashboardChart:
-		return len(parts) == 3
-	}
-	return len(parts) == 3
-}
-
-// entityTypeDoctype is the Frappe doctype an entity type's Versions carry.
-func entityTypeDoctype(et site.EntityType) string {
-	for dt, t := range DoctypeToEntityType {
-		if t == et {
-			return dt
-		}
-	}
-	return ""
 }
 
 // rowList returns the map rows of a child-table-like list value: []any as

@@ -450,7 +450,7 @@ func findDeletedEntities(baseDir string, includeUncommitted bool) ([]localEntity
 		}
 
 		key := typeName + ":" + name
-		if typeName == "custom_field" || typeName == "property_setter" {
+		if isRowsType(typeName) {
 			key = typeName + ":" + filepath.Base(filePath)
 		}
 		if live[key] {
@@ -482,10 +482,10 @@ func committedDocs(committed map[string][]byte) map[string]bool {
 				break
 			}
 		}
-		switch typeName {
-		case "":
+		if typeName == "" {
 			continue
-		case "custom_field", "property_setter":
+		}
+		if isRowsType(typeName) {
 			docs[typeName+":"+filepath.Base(p)] = true
 			continue
 		}
@@ -521,29 +521,25 @@ func docNameFromGit(baseDir, rev, filePath string) string {
 
 // deleteEntity deletes an entity on the remote site
 func deleteEntity(client *remote.Client, e localEntity) error {
-	switch e.entityType {
-	case "custom_field", "property_setter":
+	if isRowsType(e.entityType) {
 		// These are grouped files - can't delete individual items this way
 		// Would need special handling
 		return wegerrors.Validation("entity", "deletion of grouped entities not yet supported")
-	default:
-		return client.DeleteDoc(context.Background(), e.doctype, e.name)
 	}
+	return client.DeleteDoc(context.Background(), e.doctype, e.name)
 }
 
-// isEntityType checks if a directory name is an entity type
+// isEntityType checks if a directory name is an entity type weg exports.
 func isEntityType(name string) bool {
-	types := []string{
-		"doctype", "custom_field", "property_setter", "client_script",
-		"server_script", "report", "print_format", "workflow",
-		"notification", "letter_head", "web_template",
-	}
-	for _, t := range types {
-		if name == t {
-			return true
-		}
-	}
-	return false
+	def, ok := remote.Lookup(remote.EntityType(name))
+	return ok && def.Shipped
+}
+
+// isRowsType reports whether the registry exports an entity type as rows of
+// one file per DocType (Custom Field, Property Setter).
+func isRowsType(name string) bool {
+	def, _ := remote.Lookup(remote.EntityType(name))
+	return def.RowsKey != ""
 }
 
 func findLocalEntities(baseDir string) ([]localEntity, error) {
@@ -617,33 +613,13 @@ func findLocalEntities(baseDir string) ([]localEntity, error) {
 	return entities, nil
 }
 
+// typeToDocType returns the Frappe doctype the registry declares for an
+// entity type, or typeName itself for a type it does not declare.
 func typeToDocType(typeName string) string {
-	switch typeName {
-	case "doctype":
-		return "DocType"
-	case "custom_field":
-		return "Custom Field"
-	case "property_setter":
-		return "Property Setter"
-	case "client_script":
-		return "Client Script"
-	case "server_script":
-		return "Server Script"
-	case "report":
-		return "Report"
-	case "print_format":
-		return "Print Format"
-	case "workflow":
-		return "Workflow"
-	case "notification":
-		return "Notification"
-	case "letter_head":
-		return "Letter Head"
-	case "web_template":
-		return "Web Template"
-	default:
-		return typeName
+	if def, ok := remote.Lookup(remote.EntityType(typeName)); ok {
+		return def.Doctype
 	}
+	return typeName
 }
 
 // pushOutcome describes what pushing a single document did
@@ -669,15 +645,11 @@ func (s *pushStats) add(o pushStats) {
 }
 
 func pushEntity(client *remote.Client, e localEntity, force bool) (pushStats, error) {
-	// Handle special cases
-	switch e.entityType {
-	case "custom_field":
-		return pushGrouped(client, e, "custom_fields", "Custom Field", force)
-	case "property_setter":
-		return pushGrouped(client, e, "property_setters", "Property Setter", force)
-	default:
-		return pushDocument(client, e, force)
+	// Custom Fields and Property Setters are rows of one file per DocType.
+	if def, _ := remote.Lookup(remote.EntityType(e.entityType)); def.RowsKey != "" {
+		return pushGrouped(client, e, def.RowsKey, def.Doctype, force)
 	}
+	return pushDocument(client, e, force)
 }
 
 // pushDoc creates or updates a single document on the remote and returns the

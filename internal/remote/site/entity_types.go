@@ -6,12 +6,6 @@ Core entity types for syncing customizations from remote Frappe sites.
 
 package site
 
-import "github.com/gavindsouza/weg/internal/files/sitetoml"
-
-// EntityType represents a type of syncable entity. It is the entity's key
-// in the [sync.entities] table of site.toml.
-type EntityType = sitetoml.EntityType
-
 // Entity represents a fetched entity with metadata
 type Entity struct {
 	Type     EntityType

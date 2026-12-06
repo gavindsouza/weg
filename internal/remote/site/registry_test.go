@@ -1,0 +1,102 @@
+package site
+
+import "testing"
+
+// Every row is complete and reachable by its key and its doctype, and its
+// list filter holds only values the exportability check understands.
+func TestRegistryRows(t *testing.T) {
+	types, doctypes := make(map[EntityType]bool), make(map[string]bool)
+	for _, def := range Entities() {
+		if types[def.Type] || doctypes[def.Doctype] {
+			t.Errorf("%s (%s) is declared twice", def.Type, def.Doctype)
+		}
+		types[def.Type], doctypes[def.Doctype] = true, true
+		checkRow(t, def)
+	}
+	if _, ok := Lookup("unknown"); ok {
+		t.Error("Lookup of an undeclared type must fail")
+	}
+	if _, ok := ByDoctype("ToDo"); ok {
+		t.Error("ByDoctype of an undeclared doctype must fail")
+	}
+}
+
+func checkRow(t *testing.T, def EntityDef) {
+	t.Helper()
+	if def.Doctype == "" || def.Label == "" || def.Setting == nil {
+		t.Errorf("%s lacks a doctype, label or setting", def.Type)
+	}
+	if def.Shipped && def.Place == nil {
+		t.Errorf("%s is shipped with no placement", def.Type)
+	}
+	if (def.RowsKey == "") != (def.RowTarget == "") {
+		t.Errorf("%s: RowsKey %q and RowTarget %q must be set together", def.Type, def.RowsKey, def.RowTarget)
+	}
+	for field, v := range def.ListFilters {
+		switch v.(type) {
+		case int, string:
+		default:
+			t.Errorf("%s filters %s on %T; only int and string values are matched", def.Type, field, v)
+		}
+	}
+	if got, ok := Lookup(def.Type); !ok || got.Doctype != def.Doctype {
+		t.Errorf("Lookup(%s) = %q, %v", def.Type, got.Doctype, ok)
+	}
+	if got, ok := ByDoctype(def.Doctype); !ok || got.Type != def.Type {
+		t.Errorf("ByDoctype(%q) = %s, %v", def.Doctype, got.Type, ok)
+	}
+}
+
+// The shipped types, in the order the fetch runs them.
+func TestRegistryShippedOrder(t *testing.T) {
+	want := []EntityType{
+		EntityDocType, EntityCustomField, EntityPropertySetter, EntityClientScript, EntityServerScript,
+		EntityReport, EntityPrintFormat, EntityWorkflow, EntityNotification, EntityLetterHead,
+	}
+	var got []EntityType
+	for _, def := range Entities() {
+		if def.Shipped {
+			got = append(got, def.Type)
+		}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("shipped = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("shipped = %v, want %v", got, want)
+		}
+	}
+}
+
+// Place files each type where the fetch has always filed it.
+func TestRegistryPlace(t *testing.T) {
+	doc := map[string]any{
+		"module": "Own", "dt": "Dt", "doc_type": "Doc Type", "ref_doctype": "Ref",
+		"document_type": "Document Type", "reference_doctype": "Reference",
+	}
+	cases := []struct {
+		et          EntityType
+		doc         map[string]any
+		module, ref string
+	}{
+		{EntityDocType, doc, "Own", ""},
+		{EntityCustomField, doc, "", "Dt"},
+		{EntityPropertySetter, doc, "", "Doc Type"},
+		{EntityClientScript, doc, "", "Dt"},
+		{EntityServerScript, doc, "Own", ""},
+		{EntityServerScript, map[string]any{"script_type": "DocType Event", "reference_doctype": "Ref"}, "", "Ref"},
+		{EntityServerScript, map[string]any{"script_type": "API"}, "", ""},
+		{EntityReport, doc, "", "Ref"},
+		{EntityPrintFormat, doc, "", "Doc Type"},
+		{EntityWorkflow, doc, "", "Document Type"},
+		{EntityNotification, doc, "", "Document Type"},
+		{EntityLetterHead, doc, "Custom", ""},
+	}
+	for _, c := range cases {
+		def, _ := Lookup(c.et)
+		if module, ref := def.Place(c.doc); module != c.module || ref != c.ref {
+			t.Errorf("%s Place(%v) = %q, %q, want %q, %q", c.et, c.doc, module, ref, c.module, c.ref)
+		}
+	}
+}

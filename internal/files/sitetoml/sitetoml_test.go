@@ -170,11 +170,3 @@ func TestLoadRejectsUnknownKeys(t *testing.T) {
 		t.Errorf("Load of known keys only = %v", err)
 	}
 }
-
-func TestEnabled(t *testing.T) {
-	e := Entities{Report: true}
-	if !e.Enabled("report") || e.Enabled("doctype") || e.Enabled("unknown") {
-		t.Errorf("Enabled with only report on: report=%v doctype=%v unknown=%v",
-			e.Enabled("report"), e.Enabled("doctype"), e.Enabled("unknown"))
-	}
-}

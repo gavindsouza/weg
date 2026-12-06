@@ -297,27 +297,13 @@ func (e *engine) buildConfig(ctx context.Context, c *cloneJob) {
 	excludeEntities(&c.config.Sync.Entities, c.opts.Exclude)
 }
 
-// excludable maps each entity kind --exclude accepts to its sync setting.
-var excludable = map[string]func(*remote.EntitySyncSettings) *bool{
-	"doctype":         func(s *remote.EntitySyncSettings) *bool { return &s.DocType },
-	"custom_field":    func(s *remote.EntitySyncSettings) *bool { return &s.CustomField },
-	"property_setter": func(s *remote.EntitySyncSettings) *bool { return &s.PropertySetter },
-	"client_script":   func(s *remote.EntitySyncSettings) *bool { return &s.ClientScript },
-	"server_script":   func(s *remote.EntitySyncSettings) *bool { return &s.ServerScript },
-	"report":          func(s *remote.EntitySyncSettings) *bool { return &s.Report },
-	"print_format":    func(s *remote.EntitySyncSettings) *bool { return &s.PrintFormat },
-	"workflow":        func(s *remote.EntitySyncSettings) *bool { return &s.Workflow },
-	"notification":    func(s *remote.EntitySyncSettings) *bool { return &s.Notification },
-	"workspace":       func(s *remote.EntitySyncSettings) *bool { return &s.Workspace },
-	"letter_head":     func(s *remote.EntitySyncSettings) *bool { return &s.LetterHead },
-}
-
 // excludeEntities turns off the sync of each kind in the comma-separated
-// list. Kinds --exclude does not accept are ignored.
+// list. --exclude accepts every entity type the registry declares and
+// ignores any other kind.
 func excludeEntities(settings *remote.EntitySyncSettings, list string) {
 	for _, kind := range strings.Split(list, ",") {
-		if field, ok := excludable[strings.TrimSpace(kind)]; ok {
-			*field(settings) = false
+		if def, ok := remote.Lookup(remote.EntityType(strings.TrimSpace(kind))); ok {
+			*def.Setting(settings) = false
 		}
 	}
 }

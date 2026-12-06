@@ -83,31 +83,6 @@ type Entities struct {
 	DashboardChart bool `toml:"dashboard_chart"`
 }
 
-// EntityType names an entity type by its key in [sync.entities].
-type EntityType string
-
-// Enabled reports whether the entity type et is synced. An unknown type is
-// not.
-func (e Entities) Enabled(et EntityType) bool {
-	return map[EntityType]bool{
-		"doctype":         e.DocType,
-		"custom_field":    e.CustomField,
-		"property_setter": e.PropertySetter,
-		"client_script":   e.ClientScript,
-		"server_script":   e.ServerScript,
-		"report":          e.Report,
-		"print_format":    e.PrintFormat,
-		"workflow":        e.Workflow,
-		"notification":    e.Notification,
-		"letter_head":     e.LetterHead,
-		"workspace":       e.Workspace,
-		"web_template":    e.WebTemplate,
-		"number_card":     e.NumberCard,
-		"dashboard":       e.Dashboard,
-		"dashboard_chart": e.DashboardChart,
-	}[et]
-}
-
 // Exclude holds the patterns of paths left out of the sync.
 type Exclude struct {
 	Patterns []string `toml:"patterns"`

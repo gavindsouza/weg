@@ -203,26 +203,14 @@ func describeFieldChange(c versionChange, entityType site.EntityType) string {
 	return fmt.Sprintf("update %s", cleanField)
 }
 
-// describeRowType returns a human-readable name for child table rows
+// describeRowType returns a human-readable name for child table rows: the
+// registry's row noun for the entity type, or "row".
 func describeRowType(entityType site.EntityType, count int) string {
-	return pluralize(rowNoun(entityType), count)
-}
-
-// rowNoun names one child table row of an entity type.
-func rowNoun(entityType site.EntityType) string {
-	switch entityType {
-	case site.EntityDocType:
-		return "field"
-	case site.EntityReport:
-		return "column"
-	case site.EntityWorkflow:
-		return "state"
-	case site.EntityCustomField, site.EntityPropertySetter, site.EntityClientScript, site.EntityServerScript,
-		site.EntityPrintFormat, site.EntityNotification, site.EntityWorkspace, site.EntityLetterHead,
-		site.EntityWebTemplate, site.EntityNumberCard, site.EntityDashboard, site.EntityDashboardChart:
-		return "row"
+	noun := "row"
+	if def, _ := site.Lookup(entityType); def.RowNoun != "" {
+		noun = def.RowNoun
 	}
-	return "row"
+	return pluralize(noun, count)
 }
 
 // isTruthy checks if a value represents a truthy state
@@ -275,25 +263,25 @@ func buildSmartCommitParts(
 ) (scope, description, prefix string) {
 	data := entry.EntityData
 
-	switch entry.EntityType {
-	case site.EntityServerScript:
+	def, _ := site.Lookup(entry.EntityType)
+	switch def.Style {
+	case site.StyleServerScript:
 		return buildServerScriptCommit(entry, data, changes, addedRows, removedRows)
-	case site.EntityClientScript:
+	case site.StyleClientScript:
 		return buildClientScriptCommit(entry, data, changes)
-	case site.EntityReport:
+	case site.StyleReport:
 		return buildReportCommit(entry, changes, addedRows, removedRows)
-	case site.EntityDocType:
+	case site.StyleDocType:
 		return buildDocTypeCommit(entry, changes, addedRows, removedRows)
-	case site.EntityWorkflow:
+	case site.StyleWorkflow:
 		return buildWorkflowCommit(entry, data, changes, addedRows, removedRows)
-	case site.EntityCustomField:
+	case site.StyleCustomField:
 		return buildCustomFieldCommit(entry, data, changes, addedRows, removedRows)
-	case site.EntityPropertySetter:
+	case site.StylePropertySetter:
 		return buildPropertySetterCommit(entry, data)
-	case site.EntityNotification:
+	case site.StyleNotification:
 		return buildNotificationCommit(entry, data)
-	case site.EntityPrintFormat, site.EntityWorkspace, site.EntityLetterHead, site.EntityWebTemplate,
-		site.EntityNumberCard, site.EntityDashboard, site.EntityDashboardChart:
+	case site.StyleGeneric:
 		return buildGenericCommit(entry, changes, addedRows, removedRows)
 	}
 	return buildGenericCommit(entry, changes, addedRows, removedRows)

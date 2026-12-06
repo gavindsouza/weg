@@ -75,16 +75,11 @@ func runInfo(cobraCmd *cobra.Command, args []string) error {
 	output.Printf("  Last sync: %s", config.Sync.LastSync.Format("2006-01-02 15:04:05"))
 	output.Print("")
 	output.Print("  Entity types:")
-	printEntityStatus("    DocTypes", config.Sync.Entities.DocType)
-	printEntityStatus("    Custom Fields", config.Sync.Entities.CustomField)
-	printEntityStatus("    Property Setters", config.Sync.Entities.PropertySetter)
-	printEntityStatus("    Client Scripts", config.Sync.Entities.ClientScript)
-	printEntityStatus("    Server Scripts", config.Sync.Entities.ServerScript)
-	printEntityStatus("    Reports", config.Sync.Entities.Report)
-	printEntityStatus("    Print Formats", config.Sync.Entities.PrintFormat)
-	printEntityStatus("    Workflows", config.Sync.Entities.Workflow)
-	printEntityStatus("    Notifications", config.Sync.Entities.Notification)
-	printEntityStatus("    Letter Heads", config.Sync.Entities.LetterHead)
+	for _, def := range remote.Entities() {
+		if def.Shipped {
+			printEntityStatus("    "+def.Label, remote.Enabled(config, def.Type))
+		}
+	}
 
 	// Exclusions
 	if len(config.Sync.Exclude.Patterns) > 0 {

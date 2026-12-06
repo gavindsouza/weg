@@ -1,11 +1,17 @@
 /*
 Copyright © 2025 Gavin <me@gavv.in>
 
-The entity types weg declares, keyed as in the [sync.entities] table of
-site.toml.
+The entity registry: the one table that declares every doctype weg exports,
+where its files go and how its history is described.
 */
 
 package site
+
+import "github.com/gavindsouza/weg/internal/files/sitetoml"
+
+// EntityType names an entity type by its key in the [sync.entities] table
+// of site.toml, which is also its folder in an export.
+type EntityType string
 
 const (
 	EntityDocType        EntityType = "doctype"
@@ -24,3 +30,205 @@ const (
 	EntityDashboard      EntityType = "dashboard"
 	EntityDashboardChart EntityType = "dashboard_chart"
 )
+
+// CommitStyle picks how a replayed commit of an entity type is described.
+type CommitStyle int
+
+// The commit styles. StyleGeneric describes a change by its fields.
+const (
+	StyleGeneric CommitStyle = iota
+	StyleServerScript
+	StyleClientScript
+	StyleReport
+	StyleDocType
+	StyleWorkflow
+	StyleCustomField
+	StylePropertySetter
+	StyleNotification
+)
+
+// Presence says how weg learns whether a site has an entity type's doctype.
+type Presence int
+
+const (
+	// PresenceAlways is a doctype every supported Frappe version has.
+	PresenceAlways Presence = iota
+	// PresenceDocTypeListed is a doctype only some sites have; one DocType
+	// list call decides it.
+	PresenceDocTypeListed
+)
+
+// CodeField is a field written as a sibling file of the document's JSON,
+// named <name><Suffix>.
+type CodeField struct{ Field, Suffix string }
+
+// EntityDef declares one entity type.
+type EntityDef struct {
+	Type    EntityType
+	Doctype string // the Frappe doctype, as Versions name it
+	Label   string // plural, for people
+	Shipped bool   // fetched, exported and replayed; false declares a type weg does not export yet
+
+	// ListFilters is the fetch's list filter. A site's copy of a document
+	// is exportable when it matches it.
+	ListFilters map[string]any
+	// Place reads a document's own module, or refDoctype, the DocType whose
+	// module it is filed under. Nil for a type with no export layout.
+	Place func(doc map[string]any) (module, refDoctype string)
+	// FolderPerDoc files a document at <module>/<type>/<name>/<name>.json
+	// instead of <module>/<type>/<name>.json.
+	FolderPerDoc bool
+	// RowsKey and RowTarget mark a type exported as rows of one file per
+	// DocType: the rows under RowsKey, grouped by the DocType in RowTarget.
+	RowsKey, RowTarget string
+
+	CodeFields  []CodeField
+	DropFields  []string
+	DropRowMeta bool
+
+	RowNoun   string // one child table row in commit messages; "" means "row"
+	Style     CommitStyle
+	MinFrappe string // the first Frappe version with the doctype; "" for every supported version
+	Presence  Presence
+
+	// Setting is the type's switch in [sync.entities].
+	Setting func(*sitetoml.Entities) *bool
+}
+
+// ownModule files a document under its own module.
+func ownModule(doc map[string]any) (module, refDoctype string) { return str(doc, "module"), "" }
+
+// moduleOf files a document under the module of the DocType in field.
+func moduleOf(field string) func(map[string]any) (string, string) {
+	return func(doc map[string]any) (string, string) { return "", str(doc, field) }
+}
+
+// fixedModule files every document under module.
+func fixedModule(module string) func(map[string]any) (string, string) {
+	return func(map[string]any) (string, string) { return module, "" }
+}
+
+// serverScriptPlace files a DocType Event script under its reference
+// DocType's module, and any other (Scheduler Event, API, Permission Query)
+// under its own.
+func serverScriptPlace(doc map[string]any) (module, refDoctype string) {
+	if str(doc, "script_type") == "DocType Event" {
+		return "", str(doc, "reference_doctype")
+	}
+	return str(doc, "module"), ""
+}
+
+func str(doc map[string]any, key string) string {
+	s, _ := doc[key].(string)
+	return s
+}
+
+// registry declares every entity type, shipped ones first in the order the
+// fetch runs them.
+var registry = []EntityDef{
+	{
+		Type: EntityDocType, Doctype: "DocType", Label: "DocTypes", Shipped: true,
+		ListFilters: map[string]any{"custom": 1}, Place: ownModule, FolderPerDoc: true,
+		RowNoun: "field", Style: StyleDocType,
+		Setting: func(e *sitetoml.Entities) *bool { return &e.DocType },
+	},
+	{
+		Type: EntityCustomField, Doctype: "Custom Field", Label: "Custom Fields", Shipped: true,
+		ListFilters: map[string]any{"is_system_generated": 0}, Place: moduleOf("dt"),
+		RowsKey: "custom_fields", RowTarget: "dt", Style: StyleCustomField,
+		Setting: func(e *sitetoml.Entities) *bool { return &e.CustomField },
+	},
+	{
+		Type: EntityPropertySetter, Doctype: "Property Setter", Label: "Property Setters", Shipped: true,
+		Place: moduleOf("doc_type"), RowsKey: "property_setters", RowTarget: "doc_type", Style: StylePropertySetter,
+		Setting: func(e *sitetoml.Entities) *bool { return &e.PropertySetter },
+	},
+	{
+		Type: EntityClientScript, Doctype: "Client Script", Label: "Client Scripts", Shipped: true,
+		Place: moduleOf("dt"), Style: StyleClientScript,
+		Setting: func(e *sitetoml.Entities) *bool { return &e.ClientScript },
+	},
+	{
+		Type: EntityServerScript, Doctype: "Server Script", Label: "Server Scripts", Shipped: true,
+		Place: serverScriptPlace, Style: StyleServerScript,
+		Setting: func(e *sitetoml.Entities) *bool { return &e.ServerScript },
+	},
+	{
+		Type: EntityReport, Doctype: "Report", Label: "Reports", Shipped: true,
+		ListFilters: map[string]any{"is_standard": "No"}, Place: moduleOf("ref_doctype"), FolderPerDoc: true,
+		RowNoun: "column", Style: StyleReport,
+		Setting: func(e *sitetoml.Entities) *bool { return &e.Report },
+	},
+	{
+		Type: EntityPrintFormat, Doctype: "Print Format", Label: "Print Formats", Shipped: true,
+		ListFilters: map[string]any{"standard": "No"}, Place: moduleOf("doc_type"),
+		Setting: func(e *sitetoml.Entities) *bool { return &e.PrintFormat },
+	},
+	{
+		Type: EntityWorkflow, Doctype: "Workflow", Label: "Workflows", Shipped: true,
+		Place: moduleOf("document_type"), RowNoun: "state", Style: StyleWorkflow,
+		Setting: func(e *sitetoml.Entities) *bool { return &e.Workflow },
+	},
+	{
+		Type: EntityNotification, Doctype: "Notification", Label: "Notifications", Shipped: true,
+		Place: moduleOf("document_type"), Style: StyleNotification,
+		Setting: func(e *sitetoml.Entities) *bool { return &e.Notification },
+	},
+	{
+		Type: EntityLetterHead, Doctype: "Letter Head", Label: "Letter Heads", Shipped: true,
+		Place:   fixedModule("Custom"),
+		Setting: func(e *sitetoml.Entities) *bool { return &e.LetterHead },
+	},
+	{
+		Type: EntityWorkspace, Doctype: "Workspace", Label: "Workspaces",
+		Setting: func(e *sitetoml.Entities) *bool { return &e.Workspace },
+	},
+	{
+		Type: EntityWebTemplate, Doctype: "Web Template", Label: "Web Templates",
+		Setting: func(e *sitetoml.Entities) *bool { return &e.WebTemplate },
+	},
+	{
+		Type: EntityNumberCard, Doctype: "Number Card", Label: "Number Cards",
+		Setting: func(e *sitetoml.Entities) *bool { return &e.NumberCard },
+	},
+	{
+		Type: EntityDashboard, Doctype: "Dashboard", Label: "Dashboards",
+		Setting: func(e *sitetoml.Entities) *bool { return &e.Dashboard },
+	},
+	{
+		Type: EntityDashboardChart, Doctype: "Dashboard Chart", Label: "Dashboard Charts",
+		Setting: func(e *sitetoml.Entities) *bool { return &e.DashboardChart },
+	},
+}
+
+// Entities returns every declared entity type, in registry order.
+func Entities() []EntityDef {
+	return append([]EntityDef(nil), registry...)
+}
+
+// Lookup returns the declaration of et.
+func Lookup(et EntityType) (EntityDef, bool) {
+	for _, def := range registry {
+		if def.Type == et {
+			return def, true
+		}
+	}
+	return EntityDef{}, false
+}
+
+// ByDoctype returns the declaration of the entity type of a Frappe doctype.
+func ByDoctype(doctype string) (EntityDef, bool) {
+	for _, def := range registry {
+		if def.Doctype == doctype {
+			return def, true
+		}
+	}
+	return EntityDef{}, false
+}
+
+// Enabled reports whether cfg turns on the sync of et. An undeclared type
+// is never on.
+func Enabled(cfg *SiteConfig, et EntityType) bool {
+	def, ok := Lookup(et)
+	return ok && *def.Setting(&cfg.Sync.Entities)
+}
