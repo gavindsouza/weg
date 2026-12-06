@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
@@ -440,7 +439,8 @@ func TestPullDeletionStaysInsideExport(t *testing.T) {
 }
 
 // A replayed removal is checked like a write: a path that leaves the export
-// or enters a hidden directory is refused before anything is removed.
+// or enters a hidden directory is refused while the reconstructed commit is
+// turned into the writer's, before anything is removed.
 func TestApplyReplayedCommitRefusesUnsafeRemoval(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "catalog")
@@ -452,17 +452,12 @@ func TestApplyReplayedCommitRefusesUnsafeRemoval(t *testing.T) {
 	gitRun(t, root, "commit", "-q", "-m", "base")
 
 	for _, p := range []string{"../evil.json", ".git/config", "/etc/passwd", "projects/../../evil.json"} {
-		touched := map[string]bool{}
-		c := gitx.ReplayCommit{
+		c := history.ReconstructedCommit{
 			Removed: []string{"projects/server_script/a.json", p}, Author: "A <a@example.com>",
 			Message: "chore: remove",
 		}
-		if ok, err := applyReplayedCommit(t.Context(), newTestEngine(t).git, dir, c, touched); err == nil || ok ||
-			!strings.Contains(err.Error(), "refusing") {
-			t.Errorf("removing %q: committed=%v err=%v, want a refusal", p, ok, err)
-		}
-		if len(touched) != 0 {
-			t.Errorf("removing %q touched %v", p, touched)
+		if got, err := replayCommitOf(c); err == nil || !strings.Contains(err.Error(), "refusing") {
+			t.Errorf("removing %q: %+v, err=%v, want a refusal", p, got, err)
 		}
 	}
 	for _, p := range []string{

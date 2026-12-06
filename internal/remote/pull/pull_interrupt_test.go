@@ -203,7 +203,7 @@ func TestReplayInterruptAfterEachCommit(t *testing.T) {
 			defer cancel()
 			runner := &cancelAfterCommits{Runner: run.Exec{}, cancel: cancel, n: n}
 			repo.eng.git = gitx.New(runner)
-			err := repo.pullContext(ctx, fx.until, deepCopyResult(&remote.FetchResult{Entities: fx.current}))
+			err := repo.pullContext(ctx, fx.until, &remote.FetchResult{Entities: fx.current})
 			if !errors.Is(err, context.Canceled) {
 				t.Fatalf("pull error = %v, want context.Canceled", err)
 			}

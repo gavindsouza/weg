@@ -281,7 +281,7 @@ func newHistoryRepoIn(t *testing.T, site *fakeHistorySite, lastSync time.Time, b
 	sub string,
 ) *historyRepo {
 	t.Helper()
-	// Both replay writers run every scenario and their tips are pinned, so
+	// Every scenario's tip is pinned, so
 	// git reads no config but the repository's and stamps every commit
 	// not dated by the replay with the same date, and site.toml holds
 	// nothing that changes from run to run. Requests still go to

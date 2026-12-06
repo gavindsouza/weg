@@ -26,8 +26,6 @@ type PullOptions struct {
 	NoHistory bool
 	Events    Sink
 	Runner    run.Runner
-
-	writer writerKind // how the history replay records its commits
 }
 
 // DryRun is what a dry-run pull would change: the entities it would write
@@ -43,7 +41,6 @@ type DryRun struct {
 func Pull(ctx context.Context, opts PullOptions) (*DryRun, error) {
 	e := newEngine(opts.Events)
 	e.git = gitx.New(opts.Runner)
-	e.writer = opts.writer
 	config, creds, err := loadExport()
 	if err != nil {
 		return nil, err

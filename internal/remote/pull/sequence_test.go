@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,6 +30,11 @@ func (r *argvRecorder) Run(ctx context.Context, c run.Cmd) error {
 func (r *argvRecorder) Output(ctx context.Context, c run.Cmd) ([]byte, error) {
 	r.argv = append(r.argv, strings.Join(append([]string{c.Name}, c.Args...), " "))
 	return r.Runner.Output(ctx, c)
+}
+
+func (r *argvRecorder) Stream(ctx context.Context, c run.Cmd) (run.Stream, error) {
+	r.argv = append(r.argv, strings.Join(append([]string{c.Name}, c.Args...), " "))
+	return r.Runner.Stream(ctx, c)
 }
 
 // serveClone answers what a clone and a pull read besides the history: the
@@ -115,8 +121,12 @@ func newSequence(t *testing.T) *sequence {
 	dir := filepath.Join(t.TempDir(), "site")
 	return &sequence{
 		t: t, site: site, srv: srv, dir: dir, calc: calc, berlin: berlin,
-		git:  &argvRecorder{Runner: run.Exec{}},
-		subs: []string{srv.URL, "<url>", dir, "<dir>"},
+		git: &argvRecorder{Runner: run.Exec{}},
+		// The replay's scratch ref is named after this process.
+		subs: []string{
+			srv.URL, "<url>", dir, "<dir>",
+			"refs/weg/replay/" + fmt.Sprint(os.Getpid()), "refs/weg/replay/<pid>",
+		},
 	}
 }
 
@@ -127,9 +137,6 @@ func (s *sequence) clone(opts CloneOptions) (argv []string, events *recorder) {
 	events = &recorder{}
 	opts.APIKey, opts.APISecret, opts.NonInteractive = "key", "secret", true
 	opts.Exclude, opts.Events, opts.Runner = cloneExcludes, events, s.git
-	// The pinned argv is the per-commit writer's until that writer is
-	// deleted.
-	opts.writer = writerPerCommit
 	if err := Clone(s.t.Context(), []string{s.srv.URL, s.dir}, opts); err != nil {
 		s.t.Fatalf("clone: %v", err)
 	}
@@ -138,8 +145,7 @@ func (s *sequence) clone(opts CloneOptions) (argv []string, events *recorder) {
 	return argv, events
 }
 
-// change has Bob edit the script on the site now. His commit date reads as
-// <pull-date>.
+// change has Bob edit the script on the site now.
 func (s *sequence) change() {
 	s.t.Helper()
 	when := time.Now().In(s.berlin)
@@ -149,7 +155,6 @@ func (s *sequence) change() {
 		Owner: "bob@example.com", Creation: when.Format("2006-01-02 15:04:05.000000"),
 		Data: `{"changed":[["script","x = 2","x = 3"]]}`,
 	})
-	s.subs = append(s.subs, when.Format(time.RFC3339), "<pull-date>")
 }
 
 // pull pulls in s.dir and returns the git commands it ran and the events it
@@ -159,15 +164,20 @@ func (s *sequence) pull(opts PullOptions) (argv []string, events *recorder) {
 	s.t.Chdir(s.dir)
 	events = &recorder{}
 	opts.Events, opts.Runner = events, s.git
-	// The pinned argv is the per-commit writer's until that writer is
-	// deleted.
-	opts.writer = writerPerCommit
 	if _, err := Pull(s.t.Context(), opts); err != nil {
 		s.t.Fatalf("pull: %v", err)
 	}
 	argv, s.git.argv = s.git.argv, nil
 	s.subs = append(s.subs, gitRun(s.t, s.dir, "rev-parse", "HEAD"), "<pull-head>")
 	return argv, events
+}
+
+// replayTip makes the commit the history replay left, the parent of the
+// reconcile commit at HEAD, read as name: the replay moves the branch to
+// it by ID.
+func (s *sequence) replayTip(name string) {
+	s.t.Helper()
+	s.subs = append(s.subs, gitRun(s.t, s.dir, "rev-parse", "HEAD^"), name)
 }
 
 // check compares recorded lines, made stable, with want.
@@ -200,8 +210,10 @@ func lines(rec *recorder) []string {
 func TestCloneAndPullCommandSequence(t *testing.T) {
 	s := newSequence(t)
 	cloneArgv, cloneEvents := s.clone(CloneOptions{})
+	s.replayTip("<clone-replay>")
 	s.change()
 	pullArgv, pullEvents := s.pull(PullOptions{})
+	s.replayTip("<pull-replay>")
 
 	s.check("clone git commands", cloneArgv, wantCloneArgv)
 	s.check("pull git commands", pullArgv, wantPullArgv)
@@ -268,14 +280,23 @@ func TestSnapshotCloneAndPullCommandSequence(t *testing.T) {
 	})
 }
 
-// wantCloneArgv replays the one Version as Alice's commit, then commits
-// the reconcile and reads HEAD for the baseline.
+// wantCloneArgv reads the export's prefix, the config and the identities
+// the replay's commits need, streams the one Version as Alice's commit into
+// fast-import on a scratch ref, moves the unborn branch to it, brings the
+// index to it, then commits the reconcile and reads HEAD for the baseline.
 var wantCloneArgv = []string{
 	"git init",
-	"git add -- projects/server_script/calc.json",
-	"git diff --cached --quiet -- projects/server_script/calc.json",
-	"git commit --quiet --no-verify --author=Alice <alice@example.com> --date=2025-03-01T09:00:00+01:00 " +
-		"--message=fix(api): update calc endpoint --only -- projects/server_script/calc.json",
+	"git rev-parse --show-prefix",
+	"git config -z --get-regexp " + replayConfigKeys,
+	"git var GIT_COMMITTER_IDENT",
+	"git var GIT_AUTHOR_IDENT",
+	"git fast-import --done --quiet --force --date-format=raw",
+	"git rev-parse --verify --quiet refs/weg/replay/<pid>^{commit}",
+	"git ls-files -z",
+	"git update-ref -m weg: replay 1 commits HEAD <clone-replay> ",
+	"git update-ref -d refs/weg/replay/<pid>",
+	"git rev-parse --show-toplevel --show-prefix",
+	"git reset -q <clone-replay> --pathspec-from-file=- --pathspec-file-nul",
 	"git add -A -- .",
 	"git diff --cached --quiet -- .",
 	"git commit --quiet --no-verify --author=Weg <noreply@weg.io> " +
@@ -284,7 +305,9 @@ var wantCloneArgv = []string{
 }
 
 // wantPullArgv reads the start, the local work and the committed export,
-// replays Bob's change, commits the reconcile and checks the baseline.
+// reads what the replay needs and the start's tree, streams Bob's change
+// into fast-import, moves the branch from the clone's tip to it, commits
+// the reconcile and checks the baseline.
 var wantPullArgv = []string{
 	"git rev-parse --verify --quiet HEAD^{commit}",
 	"git status --porcelain -- .",
@@ -296,10 +319,19 @@ var wantPullArgv = []string{
 	"git rev-parse --verify --quiet HEAD^{commit}",
 	"git ls-tree -r -z HEAD",
 	"git cat-file --batch",
-	"git add -- projects/server_script/calc.json",
-	"git diff --cached --quiet -- projects/server_script/calc.json",
-	"git commit --quiet --no-verify --author=Bob <bob@example.com> --date=<pull-date> " +
-		"--message=fix(api): update calc endpoint --only -- projects/server_script/calc.json",
+	"git rev-parse --show-prefix",
+	"git config -z --get-regexp " + replayConfigKeys,
+	"git var GIT_COMMITTER_IDENT",
+	"git ls-tree -r -z <clone-head>",
+	"git cat-file --batch",
+	"git var GIT_AUTHOR_IDENT",
+	"git fast-import --done --quiet --force --date-format=raw",
+	"git rev-parse --verify --quiet refs/weg/replay/<pid>^{commit}",
+	"git ls-files -z",
+	"git update-ref -m weg: replay 1 commits HEAD <pull-replay> <clone-head>",
+	"git update-ref -d refs/weg/replay/<pid>",
+	"git rev-parse --show-toplevel --show-prefix",
+	"git reset -q <pull-replay> --pathspec-from-file=- --pathspec-file-nul",
 	"git add -A -- .",
 	"git diff --cached --quiet -- .",
 	"git commit --quiet --no-verify --author=Weg <noreply@weg.io> " +
@@ -307,6 +339,9 @@ var wantPullArgv = []string{
 	"git rev-parse --verify --quiet HEAD^{commit}",
 	"git diff --name-only -z --relative --diff-filter=D <clone-head> <pull-head> -- .",
 }
+
+// replayConfigKeys is the pattern of the commit config the replay reads.
+const replayConfigKeys = `^(commit\.cleanup|core\.commentchar|core\.commentstring|i18n\.commitencoding|core\.filemode)$`
 
 // The event lines are what lines renders.
 var wantCloneEvents = []string{

@@ -1,18 +1,16 @@
 /*
 Copyright © 2025 Gavin <me@gavv.in>
 
-Both replay writers, fed the same commits on two copies of one starting
-repository, must leave the same export: the same tip, index, status and
-working tree.
+The replay writer, fed awkward commits on a starting repository, must
+reach the tip pinned for each scenario, which both writers reached before
+the per-commit one was deleted.
 */
 package pull
 
 import (
 	"context"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -24,71 +22,40 @@ import (
 // the export dir in it and the start commit ("" for an unborn branch).
 type startSetup func(t *testing.T, root string) (dir, start string)
 
-// dualWriters builds the start under a temp root, copies it, records
-// commits with the per-commit writer on one copy and the fast-import writer
-// on the other, fails the test unless both made the same commits and left
-// the same export, and checks the tip against its pin. When a commit fails
-// in both, the per-commit writer's partial replay is left to the engine's
-// restore, so only the fast-import copy must still be at the start.
-func dualWriters(t *testing.T, setup startSetup, commits []gitx.ReplayCommit) string {
+// replayScenario builds the start under a temp root, records commits with
+// the fast-import writer and checks the tip against its pin. When a commit
+// is refused, the writer is aborted and the export must still be as it
+// started.
+func replayScenario(t *testing.T, setup startSetup, commits []gitx.ReplayCommit) {
 	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_AUTHOR_DATE", fixedGitDate)
 	t.Setenv("GIT_COMMITTER_DATE", fixedGitDate)
-	rootA := t.TempDir()
-	dirA, start := setup(t, rootA)
-	rel, err := filepath.Rel(rootA, dirA)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rootB := copyTree(t, rootA)
-	before := exportState(t, rootA)
+	root := t.TempDir()
+	dir, start := setup(t, root)
+	before := exportState(t, root)
 	ctx := t.Context()
-	old := &commitWriter{git: gitx.New(run.Exec{}), dir: dirA, touched: map[string]bool{}}
-	fast := newTestEngine(t).git.FastImport(filepath.Join(rootB, rel), start)
-	writers := []replayWriter{old, fast}
+	w := newTestEngine(t).git.FastImport(dir, start)
 	for i, c := range commits {
-		madeA, errA := old.Commit(ctx, c)
-		madeB, errB := fast.Commit(ctx, c)
-		if madeA != madeB || (errA == nil) != (errB == nil) {
-			t.Fatalf("commit %d: per-commit made %v, %v; fast-import made %v, %v", i, madeA, errA, madeB, errB)
-		}
-		if errA != nil {
-			t.Logf("commit %d failed in both writers: %v; %v", i, errA, errB)
-			abortAll(ctx, t, writers)
-			requireSameState(t, before, exportState(t, rootB))
-			tip := gitRun(t, rootB, "rev-parse", "HEAD")
-			t.Logf("the fast-import writer left the export as it started, at %s", tip)
+		if _, err := w.Commit(ctx, c); err != nil {
+			t.Logf("commit %d failed: %v", i, err)
+			if err := w.Abort(ctx); err != nil {
+				t.Fatalf("Abort: %v", err)
+			}
+			requireSameState(t, before, exportState(t, root))
+			tip := gitRun(t, root, "rev-parse", "HEAD")
+			t.Logf("the writer left the export as it started, at %s", tip)
 			checkPinnedTip(t, tip)
-			return tip
+			return
 		}
 	}
-	if _, errA := old.Finish(ctx); errA != nil {
-		t.Fatalf("per-commit Finish: %v", errA)
+	if _, err := w.Finish(ctx); err != nil {
+		t.Fatalf("Finish: %v", err)
 	}
-	touched, err := fast.Finish(ctx)
-	if err != nil {
-		t.Fatalf("fast-import Finish: %v", err)
-	}
-	if want := slices.Sorted(maps.Keys(old.touched)); !slices.Equal(touched, want) {
-		t.Errorf("fast-import touched %q, per-commit touched %q", touched, want)
-	}
-	stateA, stateB := exportState(t, rootA), exportState(t, rootB)
-	requireSameState(t, stateA, stateB)
-	tip := gitRun(t, rootA, "rev-parse", "HEAD")
-	t.Logf("both writers: tip %s; HEAD, refs, ls-files -s, status and working tree identical", tip)
+	tip := gitRun(t, root, "rev-parse", "HEAD")
+	t.Logf("tip %s", tip)
 	checkPinnedTip(t, tip)
-	return tip
-}
-
-func abortAll(ctx context.Context, t *testing.T, writers []replayWriter) {
-	t.Helper()
-	for _, w := range writers {
-		if err := w.Abort(ctx); err != nil {
-			t.Fatalf("Abort: %v", err)
-		}
-	}
 }
 
 // initRepo makes root a repository on main with the replay's identity and
@@ -253,7 +220,7 @@ func TestReplayWritersDual(t *testing.T) {
 		}},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) { dualWriters(t, tt.setup, tt.commits) })
+		t.Run(tt.name, func(t *testing.T) { replayScenario(t, tt.setup, tt.commits) })
 	}
 }
 
@@ -384,9 +351,9 @@ func (s *streamCounter) Stream(ctx context.Context, c run.Cmd) (run.Stream, erro
 	return s.Runner.Stream(ctx, c)
 }
 
-// The per-commit writer accepted a path with a newline; a fast-import
-// stream cannot carry one, so the fast-import writer refuses it before it
-// starts fast-import, and the export is left as it was.
+// A fast-import stream cannot carry a path with a newline, so the writer
+// refuses it before it starts fast-import, and the export is left as it
+// was.
 func TestWritersFastImportRefusesNewlinePath(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")

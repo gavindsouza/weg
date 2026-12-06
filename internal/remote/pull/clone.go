@@ -40,8 +40,6 @@ type CloneOptions struct {
 	Events                              Sink
 	Prompt                              Prompter
 	Runner                              run.Runner
-
-	writer writerKind // how the history replay records its commits
 }
 
 // cloneJob is one clone in progress: what each step of Clone works out
@@ -71,7 +69,6 @@ type cloneJob struct {
 func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	e := newEngine(opts.Events)
 	e.git = gitx.New(opts.Runner)
-	e.writer = opts.writer
 	c, err := resolveSite(args)
 	if err != nil {
 		return err
@@ -517,12 +514,11 @@ func commitFinal(ctx context.Context, git gitx.Git, run historyRun, author, msg 
 // history was recorded for the window. A git failure while replaying stops
 // the run before the reconcile commit and, on a pull, leaves the export at
 // the commit it started from, so a rerun neither builds on a truncated
-// replay nor commits its changes twice. The per-commit writer has already
-// committed and written files by then, so they are rolled back. The
-// fast-import writer changes the branch, the index and the working tree
-// only in Finish: a replay stopped before it leaves nothing to roll back,
-// and a Finish that fails after moving the branch moves it back and names
-// the paths it changed, which are then restored.
+// replay nor commits its changes twice. The replay changes the branch, the
+// index and the working tree only once the whole history is in, so a replay
+// stopped before then leaves nothing to roll back. What is restored here is
+// a failure after that point: a move of the branch that failed part way
+// (the paths it changed) or a failed reconcile.
 func (e *engine) reconstructHistory(ctx context.Context, run historyRun) error {
 	// Ctrl-C or SIGTERM stops the run at the next commit boundary, so the
 	// rollback below runs instead of the process dying mid-replay.
@@ -601,7 +597,7 @@ func (e *engine) replayHistory(ctx context.Context, run historyRun, start string
 	gitCtx := context.WithoutCancel(ctx)
 	r := &replay{
 		historyRun: run, touched: touched, tmpDir: filepath.Join(run.dir, export.VersionCacheDir),
-		writer: e.newReplayWriter(run.dir, start, touched),
+		writer: e.git.FastImport(run.dir, start),
 	}
 	if err := e.replayWindow(ctx, r); err != nil {
 		return err
@@ -862,70 +858,6 @@ func (e *engine) dropFromHead(gitCtx context.Context, r *replay, hist *history.H
 		}
 		r.touched[p] = true
 		if err := e.git.Run(gitCtx, r.dir, "rm", "-q", "-f", "--ignore-unmatch", "--", p); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// applyReplayedCommit writes or removes a replayed commit's files and
-// commits only those, with the commit's author and date: anything else
-// already staged must not be credited to the site user. Every path is
-// checked to stay inside the export before it is touched. It reports
-// whether a commit was made (none when the files were already as replayed).
-func applyReplayedCommit(
-	ctx context.Context, git gitx.Git, dir string, c gitx.ReplayCommit, touched map[string]bool,
-) (bool, error) {
-	paths := append([]string(nil), c.Removed...)
-	for _, w := range c.Writes {
-		paths = append(paths, w.Path)
-	}
-	if len(paths) == 0 {
-		return false, nil
-	}
-	for _, p := range paths {
-		if err := export.CheckExportPath(p); err != nil {
-			return false, err
-		}
-	}
-	for _, w := range c.Writes {
-		if w.Mode != gitx.ModeFile {
-			return false, fmt.Errorf("refusing to write %s with mode %o: a replay writes only plain files", w.Path, w.Mode)
-		}
-	}
-	if err := stageReplayedCommit(ctx, git, dir, c, touched); err != nil {
-		return false, err
-	}
-	staged, err := git.HasStaged(ctx, dir, paths...)
-	if err != nil || !staged {
-		return false, err
-	}
-	if err := git.CommitAuthored(ctx, dir, c.Author, c.Date, c.Message, paths...); err != nil {
-		return false, fmt.Errorf("commit %s (%s): %w", strings.Join(paths, ", "), c.Label, err)
-	}
-	return true, nil
-}
-
-// stageReplayedCommit removes a replayed commit's removed files and writes
-// and stages its files, recording each in touched.
-func stageReplayedCommit(
-	ctx context.Context, git gitx.Git, dir string, c gitx.ReplayCommit, touched map[string]bool,
-) error {
-	if len(c.Removed) > 0 {
-		for _, p := range c.Removed {
-			touched[p] = true
-		}
-		args := append([]string{"rm", "-q", "-f", "--ignore-unmatch", "--"}, c.Removed...)
-		if err := git.Run(ctx, dir, args...); err != nil {
-			return err
-		}
-	}
-	for _, w := range c.Writes {
-		touched[w.Path] = true
-		if err := export.WriteFile(dir, w.Path, w.Data); err != nil {
-			return err
-		}
-		if err := git.Run(ctx, dir, "add", "--", w.Path); err != nil {
 			return err
 		}
 	}

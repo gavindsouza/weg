@@ -1,7 +1,7 @@
 /*
 Copyright © 2025 Gavin <me@gavv.in>
 
-Benchmark of the two replay writers on one long history.
+Benchmark of the replay writer on one long history.
 */
 package pull
 
@@ -82,31 +82,26 @@ func benchStart(b *testing.B) (string, []gitx.ReplayCommit) {
 }
 
 // BenchmarkReplayWriters replays the same 2,000 commits onto a copy of the
-// same repository with each writer.
+// same repository.
 func BenchmarkReplayWriters(b *testing.B) {
 	start, commits := benchStart(b)
-	for _, w := range []struct {
-		name string
-		kind writerKind
-	}{{"per-commit", writerPerCommit}, {"fast-import", writerFastImport}} {
-		b.Run(w.name, func(b *testing.B) {
-			e := &engine{git: gitx.New(run.Exec{}), writer: w.kind}
-			for range b.N {
-				b.StopTimer()
-				dir := copyTree(b, start)
-				head := gitRun(b, dir, "rev-parse", "HEAD")
-				b.StartTimer()
-				wr := e.newReplayWriter(dir, head, map[string]bool{})
-				for _, c := range commits {
-					if _, err := wr.Commit(b.Context(), c); err != nil {
-						b.Fatal(err)
-					}
-				}
-				if _, err := wr.Finish(b.Context()); err != nil {
+	b.Run("fast-import", func(b *testing.B) {
+		git := gitx.New(run.Exec{})
+		for range b.N {
+			b.StopTimer()
+			dir := copyTree(b, start)
+			head := gitRun(b, dir, "rev-parse", "HEAD")
+			b.StartTimer()
+			wr := git.FastImport(dir, head)
+			for _, c := range commits {
+				if _, err := wr.Commit(b.Context(), c); err != nil {
 					b.Fatal(err)
 				}
 			}
-			b.ReportMetric(float64(benchCommits*b.N)/b.Elapsed().Seconds(), "commits/s")
-		})
-	}
+			if _, err := wr.Finish(b.Context()); err != nil {
+				b.Fatal(err)
+			}
+		}
+		b.ReportMetric(float64(benchCommits*b.N)/b.Elapsed().Seconds(), "commits/s")
+	})
 }
