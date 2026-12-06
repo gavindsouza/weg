@@ -529,7 +529,7 @@ func (e *engine) reconstructHistory(ctx context.Context, run historyRun) error {
 		startHead = e.git.Head(gitCtx, run.dir)
 	}
 	touched := make(map[string]bool)
-	err := e.replayHistory(ctx, run, touched)
+	err := e.replayHistory(ctx, run, startHead, touched)
 	var fallback *historyFallbackError
 	if err == nil || startHead == "" || errors.As(err, &fallback) {
 		return err
@@ -559,6 +559,7 @@ func (e *historyFallbackError) Unwrap() error { return e.err }
 type replay struct {
 	historyRun
 	touched map[string]bool // paths written or removed, relative to dir
+	writer  replayWriter    // records the replayed commits
 	tmpDir  string          // the staged version cache
 	window  history.HistoryWindow
 
@@ -584,12 +585,16 @@ func (r *replay) touchExport() {
 	r.touched[".weg/site.toml"] = true
 }
 
-// replayHistory does the work of reconstructHistory, recording in touched
-// every path (relative to run.dir) it writes or removes. Its git commands
-// are not cancelled with ctx; see reconstructHistory.
-func (e *engine) replayHistory(ctx context.Context, run historyRun, touched map[string]bool) error {
+// replayHistory does the work of reconstructHistory on top of the commit
+// start ("" for a clone), recording in touched every path (relative to
+// run.dir) it writes or removes. Its git commands are not cancelled with
+// ctx; see reconstructHistory.
+func (e *engine) replayHistory(ctx context.Context, run historyRun, start string, touched map[string]bool) error {
 	gitCtx := context.WithoutCancel(ctx)
-	r := &replay{historyRun: run, touched: touched, tmpDir: filepath.Join(run.dir, export.VersionCacheDir)}
+	r := &replay{
+		historyRun: run, touched: touched, tmpDir: filepath.Join(run.dir, export.VersionCacheDir),
+		writer: e.newReplayWriter(run.dir, start, touched),
+	}
 	if err := e.replayWindow(ctx, r); err != nil {
 		return err
 	}
@@ -722,6 +727,17 @@ func (e *engine) replayCommits(
 	hist, err := r.fetcher.StreamHistory(r.tmpDir, customDoctypes, r.result.Entities, users, opts,
 		func(c history.ReconstructedCommit) error { return e.replayCommit(ctx, gitCtx, r, c) })
 	if err != nil {
+		if abortErr := r.writer.Abort(gitCtx); abortErr != nil {
+			err = errors.Join(err, abortErr)
+		}
+	} else {
+		var paths []string
+		paths, err = r.writer.Finish(gitCtx)
+		for _, p := range paths {
+			r.touched[p] = true
+		}
+	}
+	if err != nil {
 		return nil, fmt.Errorf("history replay stopped after %d commits, before the reconcile commit: %w",
 			r.commits, err)
 	}
@@ -741,7 +757,11 @@ func (e *engine) replayCommit(ctx, gitCtx context.Context, r *replay, c history.
 				"committed ones stay in git history", p, c.Author)
 		}
 	}
-	made, err := applyReplayedCommit(gitCtx, e.git, r.dir, c, r.touched)
+	rc, err := replayCommitOf(c)
+	if err != nil {
+		return err
+	}
+	made, err := r.writer.Commit(gitCtx, rc)
 	if made {
 		r.commits++
 	}
@@ -846,11 +866,11 @@ func (e *engine) dropFromHead(gitCtx context.Context, r *replay, hist *history.H
 // checked to stay inside the export before it is touched. It reports
 // whether a commit was made (none when the files were already as replayed).
 func applyReplayedCommit(
-	ctx context.Context, git gitx.Git, dir string, c history.ReconstructedCommit, touched map[string]bool,
+	ctx context.Context, git gitx.Git, dir string, c gitx.ReplayCommit, touched map[string]bool,
 ) (bool, error) {
 	paths := append([]string(nil), c.Removed...)
-	if c.FilePath != "" {
-		paths = append(paths, c.FilePath)
+	for _, w := range c.Writes {
+		paths = append(paths, w.Path)
 	}
 	if len(paths) == 0 {
 		return false, nil
@@ -860,6 +880,11 @@ func applyReplayedCommit(
 			return false, err
 		}
 	}
+	for _, w := range c.Writes {
+		if w.Mode != gitx.ModeFile {
+			return false, fmt.Errorf("refusing to write %s with mode %o: a replay writes only plain files", w.Path, w.Mode)
+		}
+	}
 	if err := stageReplayedCommit(ctx, git, dir, c, touched); err != nil {
 		return false, err
 	}
@@ -867,16 +892,16 @@ func applyReplayedCommit(
 	if err != nil || !staged {
 		return false, err
 	}
-	if err := git.CommitAuthored(ctx, dir, c.Author, formatGitDate(c.When), c.Message, paths...); err != nil {
-		return false, fmt.Errorf("commit %s (%s): %w", strings.Join(paths, ", "), c.VersionName, err)
+	if err := git.CommitAuthored(ctx, dir, c.Author, c.Date, c.Message, paths...); err != nil {
+		return false, fmt.Errorf("commit %s (%s): %w", strings.Join(paths, ", "), c.Label, err)
 	}
 	return true, nil
 }
 
 // stageReplayedCommit removes a replayed commit's removed files and writes
-// and stages its file, recording each in touched.
+// and stages its files, recording each in touched.
 func stageReplayedCommit(
-	ctx context.Context, git gitx.Git, dir string, c history.ReconstructedCommit, touched map[string]bool,
+	ctx context.Context, git gitx.Git, dir string, c gitx.ReplayCommit, touched map[string]bool,
 ) error {
 	if len(c.Removed) > 0 {
 		for _, p := range c.Removed {
@@ -887,14 +912,16 @@ func stageReplayedCommit(
 			return err
 		}
 	}
-	if c.FilePath == "" {
-		return nil
+	for _, w := range c.Writes {
+		touched[w.Path] = true
+		if err := export.WriteFile(dir, w.Path, w.Data); err != nil {
+			return err
+		}
+		if err := git.Run(ctx, dir, "add", "--", w.Path); err != nil {
+			return err
+		}
 	}
-	touched[c.FilePath] = true
-	if err := writeFileContent(dir, c.FilePath, c.Content); err != nil {
-		return err
-	}
-	return git.Run(ctx, dir, "add", "--", c.FilePath)
+	return nil
 }
 
 // removeExportFiles removes the given files from the index and the working
@@ -1177,13 +1204,6 @@ func (e *engine) writeAllEntities(dirName string, entities []remote.Entity, modu
 		return fmt.Errorf("failed to write %d entities: %s", len(failed), strings.Join(failed, ", "))
 	}
 	return nil
-}
-
-// writeFileContent writes JSON content to a file path through
-// export.WriteEntity, so a replayed file matches the exported one byte for
-// byte and passes the same path check.
-func writeFileContent(baseDir, filePath string, content map[string]any) error {
-	return export.WriteEntity(baseDir, remote.Entity{FilePath: filePath, Data: content})
 }
 
 // formatGitDate formats a replayed commit's time for git --date, keeping

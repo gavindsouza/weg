@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
@@ -452,7 +453,7 @@ func TestApplyReplayedCommitRefusesUnsafeRemoval(t *testing.T) {
 
 	for _, p := range []string{"../evil.json", ".git/config", "/etc/passwd", "projects/../../evil.json"} {
 		touched := map[string]bool{}
-		c := history.ReconstructedCommit{
+		c := gitx.ReplayCommit{
 			Removed: []string{"projects/server_script/a.json", p}, Author: "A <a@example.com>",
 			Message: "chore: remove",
 		}

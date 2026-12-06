@@ -195,8 +195,8 @@ func TestWriteFileContentRefusesEscapingPath(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "catalog")
 	for _, p := range []string{"../x.json", "/tmp/x.json", "a/../../x.json", ".git/x.json", ""} {
-		if err := writeFileContent(dir, p, map[string]any{"a": 1}); err == nil {
-			t.Errorf("writeFileContent(%q) succeeded", p)
+		if err := export.WriteFile(dir, p, []byte("{}")); err == nil {
+			t.Errorf("WriteFile(%q) succeeded", p)
 		}
 	}
 	if entries, _ := os.ReadDir(root); len(entries) != 0 {
