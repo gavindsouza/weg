@@ -7,6 +7,12 @@
 // exists, and only the group this package started; processes are never
 // selected by name.
 //
+// Stream starts a process with a pipe on its standard input, for a caller
+// that feeds one long-lived process instead of starting one per item. That
+// process gets its own process group like every other, so a Ctrl-C typed at
+// the terminal reaches weg and not the child, and weg decides when to stop
+// writing.
+//
 // Code that starts processes takes a Runner, so tests can pass a Fake.
 package run
 
@@ -46,6 +52,18 @@ type Runner interface {
 	Output(ctx context.Context, c Cmd) ([]byte, error)
 	// Start starts c and returns without waiting for it.
 	Start(ctx context.Context, c Cmd) (Process, error)
+	// Stream starts c with a pipe on its standard input and returns the
+	// pipe's writing end. c.Stdin must be nil. Close closes the pipe, waits
+	// for the process and returns what Run would. When c.Stderr is nil,
+	// standard error is captured into the *ExitError of a failed run.
+	Stream(ctx context.Context, c Cmd) (Stream, error)
+}
+
+// Stream is the writing end of a started process's standard input.
+type Stream interface {
+	io.Writer
+	// Close closes standard input and waits for the process to exit.
+	Close() error
 }
 
 // Process is a started process and the process group it leads.
