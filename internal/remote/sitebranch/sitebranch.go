@@ -237,8 +237,17 @@ func RefuseDirty(ctx context.Context, git gitx.Git, dir, tip, op string) error {
 // of paths has staged, unstaged or untracked changes.
 func RefuseDirtyPaths(ctx context.Context, git gitx.Git, dir string, paths []string, op string) error {
 	dirty, err := git.DirtyPaths(ctx, dir, paths)
-	if err != nil || len(dirty) == 0 {
+	if err != nil {
 		return err
+	}
+	return DirtyRefusal(dirty, op)
+}
+
+// DirtyRefusal is RefuseDirtyPaths for paths already known to have
+// uncommitted changes: nil when there are none.
+func DirtyRefusal(dirty []string, op string) error {
+	if len(dirty) == 0 {
+		return nil
 	}
 	named := dirty[:min(len(dirty), shownPaths)]
 	list := strings.Join(named, ", ")

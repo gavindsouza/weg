@@ -19,15 +19,25 @@ import (
 type moduleScope map[string]bool
 
 // scope returns the export's [scope] modules.
-func (f *Fetcher) scope() moduleScope {
-	if f.Config == nil || len(f.Config.Scope.Modules) == 0 {
+func (f *Fetcher) scope() moduleScope { return scopeOf(f.Config) }
+
+// scopeOf returns the [scope] modules of config.
+func scopeOf(config *site.SiteConfig) moduleScope {
+	if config == nil || len(config.Scope.Modules) == 0 {
 		return nil
 	}
-	s := make(moduleScope, len(f.Config.Scope.Modules))
-	for _, m := range f.Config.Scope.Modules {
+	s := make(moduleScope, len(config.Scope.Modules))
+	for _, m := range config.Scope.Modules {
 		s[export.Segment(m)] = true
 	}
 	return s
+}
+
+// InScope reports whether the export file at the slash path path, relative
+// to the export, lies inside config's [scope] modules: every file does
+// without a scope.
+func InScope(config *site.SiteConfig, path string) bool {
+	return scopeOf(config).holds(path)
 }
 
 // has reports whether a record filed under module is inside the scope. The
