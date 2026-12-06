@@ -328,3 +328,49 @@ func TestPullMigratesExportWithoutSiteBranch(t *testing.T) {
 		})
 	}
 }
+
+// A pull that must merge into local commits is refused while anything is
+// staged, even a file the pull does not change: git does not merge over a
+// staged change, so the pull would otherwise move the site branch and then
+// fail at the merge. Exit 3, and nothing changed.
+func TestPullRefusesStagedChangesBeforeMerge(t *testing.T) {
+	sc := cloneScripts(t, nil, "Calc", "Other")
+	sc.write(otherCode, "x = 9")
+	sc.git("commit", "-q", "-am", "feat: local edit")
+	sc.write("notes.txt", "mine\n")
+	sc.git("add", "notes.txt")
+	sc.editOnSite("x = 2")
+	before := sc.fullSnapshot("before")
+
+	_, err := sc.pull(PullOptions{})
+	ce := requireRefused(t, err, "uncommitted_changes")
+	if !strings.Contains(ce.Message, "staged") || ce.Hint == "" {
+		t.Errorf("refusal = %q (hint %q), want it to say staged changes block the merge and what to do", ce.Message, ce.Hint)
+	}
+	requireSameState(t, before, sc.fullSnapshot("after"))
+}
+
+// When the working branch lacks commits the site branch already has, as
+// after a merge that was undone, the merge brings those in too, so an
+// uncommitted edit to a file they changed stops the pull, although this
+// window does not change it.
+func TestPullRefusesDirtyPathTheSiteBranchChangedBefore(t *testing.T) {
+	sc := cloneScripts(t, nil, "Calc", "Other")
+	sc.write(otherCode, "x = 9")
+	sc.git("commit", "-q", "-am", "feat: local edit")
+	localCommit := sc.git("rev-parse", "HEAD")
+	sc.editOnSite("x = 2")
+	if _, err := sc.pull(PullOptions{}); err != nil {
+		t.Fatalf("first pull: %v", err)
+	}
+	sc.git("reset", "-q", "--hard", localCommit)
+	sc.write(calcCode, "x = mine")
+	before := sc.fullSnapshot("before")
+
+	_, err := sc.pull(PullOptions{})
+	ce := requireRefused(t, err, "uncommitted_changes")
+	if !strings.Contains(ce.Message, calcCode) {
+		t.Errorf("refusal = %q, want it to name %s", ce.Message, calcCode)
+	}
+	requireSameState(t, before, sc.fullSnapshot("after"))
+}

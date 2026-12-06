@@ -258,7 +258,7 @@ func (e *engine) land(ctx context.Context, dir string, s siteRef, w replayWriter
 		return nil
 	}
 	if !clone {
-		if err := e.refuseDirty(ctx, dir, s.start, tip); err != nil {
+		if err := e.refuseDirty(ctx, dir, tip); err != nil {
 			if discardErr := w.Discard(ctx); discardErr != nil {
 				e.warn("Could not drop the replay's scratch ref: %v", discardErr)
 			}
@@ -282,23 +282,55 @@ func (e *engine) land(ctx context.Context, dir string, s siteRef, w replayWriter
 	return nil
 }
 
-// refuseDirty refuses, with exit 3, a pull from start to tip that changes a
-// path with staged, unstaged or untracked changes.
-func (e *engine) refuseDirty(ctx context.Context, dir, start, tip string) error {
-	if start == tip {
+// refuseDirty refuses, with exit 3, a pull to tip whose merge would change
+// a path with staged, unstaged or untracked changes: every path the site
+// branch changed since it parted from HEAD, which is more than this pull's
+// replay when HEAD lacks earlier commits of the site branch. A merge that is
+// not a fast-forward is also refused while anything is staged, since git
+// does not merge over a staged change.
+func (e *engine) refuseDirty(ctx context.Context, dir, tip string) error {
+	head := e.git.Head(ctx, dir)
+	if head == "" {
+		out, err := e.git.ListTree(ctx, dir, tip, true)
+		if err != nil {
+			return errs.Failure(errs.CodeGit, "could not list the files the pull changes", err)
+		}
+		return e.refuseDirtyPaths(ctx, dir, nulSplit(out))
+	}
+	upToDate, err := e.git.IsAncestor(ctx, dir, tip, head)
+	if err != nil {
+		return errs.Failure(errs.CodeGit, "could not compare HEAD with the site branch", err)
+	}
+	if upToDate {
 		return nil
 	}
-	var out []byte
-	var err error
-	if start == "" {
-		out, err = e.git.ListTree(ctx, dir, tip, true)
-	} else {
-		out, err = e.git.DiffNameOnly(ctx, dir, "", start, tip)
-	}
+	out, err := e.git.DiffNameOnly(ctx, dir, "", head+"..."+tip)
 	if err != nil {
 		return errs.Failure(errs.CodeGit, "could not list the files the pull changes", err)
 	}
-	dirty, err := e.git.DirtyPaths(ctx, dir, nulSplit(out))
+	if err = e.refuseDirtyPaths(ctx, dir, nulSplit(out)); err != nil {
+		return err
+	}
+	fastForward, err := e.git.IsAncestor(ctx, dir, head, tip)
+	if err != nil {
+		return errs.Failure(errs.CodeGit, "could not compare HEAD with the site branch", err)
+	}
+	if fastForward {
+		return nil
+	}
+	staged, err := e.git.HasStaged(ctx, dir)
+	if err != nil || !staged {
+		return err
+	}
+	return errs.Refused(errs.CodeUncommittedChanges,
+		"the pull merges into local commits, and git does not merge while changes are staged, so it changed nothing").
+		WithHint("commit the staged changes, or unstage them with git restore --staged, then pull again")
+}
+
+// refuseDirtyPaths refuses, with exit 3, when any of paths has staged,
+// unstaged or untracked changes.
+func (e *engine) refuseDirtyPaths(ctx context.Context, dir string, paths []string) error {
+	dirty, err := e.git.DirtyPaths(ctx, dir, paths)
 	if err != nil || len(dirty) == 0 {
 		return err
 	}

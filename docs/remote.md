@@ -29,7 +29,7 @@ To share it with a team, send the branch to your git remote yourself (a plain gi
 
 Pull refuses before it contacts the site, changes nothing, and exits 3 when:
 
-- **`uncommitted_changes`**: a file the pull would change has staged, unstaged or untracked changes. The message names the files. Commit them or put them aside, then pull again. Edits to files the pull does not touch are left alone.
+- **`uncommitted_changes`**: a file the pull would change has staged, unstaged or untracked changes. The message names the files. Commit them or put them aside, then pull again. Edits to files the pull does not touch are left alone, except that when your branch has local commits, so the pull ends in a merge commit, anything staged stops it: git does not merge over staged changes.
 - **`site_branch_behind`**: a git remote's copy of the site branch holds commits the local one lacks, because a teammate pulled since. The hint is the `git fetch` that brings it up to date, or the merge when the two have diverged.
 
 ## The window

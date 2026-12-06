@@ -24,7 +24,8 @@ a fast-forward, a merge commit, or git's conflict state when you and the site
 changed the same file.
 
 Pull exits 3 and changes nothing when a file it would change has uncommitted
-changes (uncommitted_changes), when the site branch is behind the team's git
+changes, or anything is staged and the pull must merge into local commits
+(uncommitted_changes), when the site branch is behind the team's git
 remote (site_branch_behind), or when [scope] modules names a module the site
 does not have (unknown_module). Ctrl-C leaves the export unchanged.
 
