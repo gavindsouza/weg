@@ -1,8 +1,10 @@
 """Spawns weg_helper.py the way weg does: request on stdin, reply on fd 3.
 
-Each run starts `sys.executable weg_helper.py` through a small `sh` wrapper
+Each run starts `sys.executable weg_helper.py` through a small `bash` wrapper
 that places the descriptor under test on fd 3, and returns what arrived on
-fd 3, in the reply file, on stdout and on stderr.
+fd 3, in the reply file, on stdout and on stderr. The wrapper is bash, not
+sh: the pipe's write end sits at fd 10 or above, and a POSIX sh such as
+dash, Debian's sh, accepts only single-digit descriptors in a redirection.
 """
 
 import fcntl
@@ -112,10 +114,10 @@ class HelperSpawner:
         reader = PipeReader(descriptor.read_fd)
         process = subprocess.Popen(
             [
-                "sh",
+                "bash",
                 "-c",
                 f'exec "$@" {descriptor.redirect}',
-                "sh",
+                "bash",
                 sys.executable,
                 str(HELPER),
             ],
