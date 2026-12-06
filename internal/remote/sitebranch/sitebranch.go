@@ -34,6 +34,9 @@ type Ref struct {
 	// Baseline says Start is a known site state, so the changes from it to
 	// HEAD are local work.
 	Baseline bool
+	// FromFile says Start came from the push baseline file of an export
+	// made before the site branch, which has no branch yet.
+	FromFile bool
 }
 
 // Name names the site branch of the export at dir for config and checks
@@ -63,10 +66,12 @@ func Name(ctx context.Context, git gitx.Git, dir string, config *site.SiteConfig
 // weg never fetches or sends to the git remote itself. Without a local
 // branch, a remote's copy is the start, and the branch is created when the
 // pull lands. An export made before the site branch has neither; its first
-// pull starts the branch at the push baseline when that is an ancestor of
-// HEAD, and at HEAD when there is no push baseline. A push baseline that is
-// not a commit, or not an ancestor of HEAD, is refused: starting at HEAD
-// would record unpushed local commits as the site's.
+// pull or push starts the branch at the push baseline file's commit when
+// that is an ancestor of HEAD (FromFile), and at HEAD when there is no such
+// file; the pull or push that creates the branch then removes the file. A
+// push baseline that is not a commit, or not an ancestor of HEAD, is
+// refused: starting at HEAD would record unpushed local commits as the
+// site's.
 func Open(ctx context.Context, git gitx.Git, dir string, config *site.SiteConfig, op string) (Ref, error) {
 	s, err := Name(ctx, git, dir, config)
 	if err != nil {
@@ -102,7 +107,7 @@ func Open(ctx context.Context, git gitx.Git, dir string, config *site.SiteConfig
 	if !isAncestor {
 		return s, unknownBaseline(s.Branch, base, "is not an ancestor of HEAD", op)
 	}
-	s.Start, s.Baseline = commit, true
+	s.Start, s.Baseline, s.FromFile = commit, true, true
 	return s, nil
 }
 

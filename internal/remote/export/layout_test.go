@@ -32,26 +32,26 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// The baseline is the bare hash, as push writes it, and reads back trimmed.
-func TestPushBaselineRoundTrip(t *testing.T) {
+// An old export's push baseline reads back trimmed, and removing it twice
+// is not an error: a missing file is already migrated.
+func TestPushBaselineReadAndRemove(t *testing.T) {
 	dir := t.TempDir()
 	if _, ok := ReadPushBaseline(dir); ok {
 		t.Error("ReadPushBaseline found a baseline in an empty export")
 	}
 	const commit = "0123456789abcdef0123456789abcdef01234567"
-	if err := WritePushBaseline(dir, commit); err != nil {
-		t.Fatal(err)
-	}
 	path := filepath.Join(dir, ".weg", "last_push_commit")
-	if got := readFile(t, path); got != commit {
-		t.Errorf("file = %q, want %q", got, commit)
-	}
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o644 {
-		t.Errorf("mode = %v, %v; want 0644", fi, err)
-	}
 	writeFile(t, path, commit+"\n")
 	if got, ok := ReadPushBaseline(dir); !ok || got != commit {
 		t.Errorf("ReadPushBaseline = %q, %v; want %q", got, ok, commit)
+	}
+	for range 2 {
+		if err := RemovePushBaseline(dir); err != nil {
+			t.Fatalf("RemovePushBaseline: %v", err)
+		}
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("stat after RemovePushBaseline: %v, want the file gone", err)
 	}
 }
 

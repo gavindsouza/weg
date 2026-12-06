@@ -22,8 +22,8 @@ import (
 const (
 	// WegDir holds weg's own state: site.toml, credentials and caches.
 	WegDir = ".weg"
-	// PushBaselineFile names the commit the last push sent. Until push
-	// works from the site branch, a pull points it at the site branch.
+	// PushBaselineFile names the commit the last push sent: read once to
+	// start the site branch of an export made before it, then removed.
 	PushBaselineFile = ".weg/last_push_commit"
 	// SiteFile is the export's committed site.toml.
 	SiteFile = ".weg/site.toml"
@@ -52,10 +52,14 @@ func ReadPushBaseline(dir string) (string, bool) {
 	return strings.TrimSpace(string(data)), true
 }
 
-// WritePushBaseline records commit as the push baseline of the export at
-// dir: the hash alone, with no trailing newline.
-func WritePushBaseline(dir, commit string) error {
-	return fsutil.AtomicWrite(filepath.Join(dir, PushBaselineFile), []byte(commit), 0o644)
+// RemovePushBaseline removes the push baseline file of the export at dir
+// once its site branch exists. A missing file is not an error.
+func RemovePushBaseline(dir string) error {
+	err := fsutil.Remove(filepath.Join(dir, PushBaselineFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // CreateModules writes an empty modules file at path.

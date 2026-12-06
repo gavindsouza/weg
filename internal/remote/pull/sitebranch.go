@@ -99,8 +99,8 @@ func (s siteState) commit(author, msg string) (gitx.ReplayCommit, error) {
 // before anything changes. Otherwise the site branch moves to the replayed
 // tip and is merged in: on a clone's unborn branch as a fast-forward, else
 // as git merge would, so committed local work survives and a conflict stops
-// the pull with the site branch moved, as after a git fetch. Then the push
-// baseline follows the site branch and the version cache goes.
+// the pull with the site branch moved, as after a git fetch. Then an old
+// export's push baseline file and the version cache go.
 func (e *engine) land(ctx context.Context, dir string, s siteRef, w replayWriter, clone bool) error {
 	tip, err := w.End(ctx)
 	if err != nil {
@@ -123,11 +123,10 @@ func (e *engine) land(ctx context.Context, dir string, s siteRef, w replayWriter
 	if err := sitebranch.Merge(ctx, e.git, dir, s); err != nil {
 		return err
 	}
-	// The legacy push diffs HEAD against the push baseline, so until push
-	// works from the site branch the baseline mirrors it: everything on the
-	// site branch is the site's already.
-	if err := export.WritePushBaseline(dir, tip); err != nil {
-		e.warn("Could not record the push baseline: %v", err)
+	// The site branch exists now, so an old export's push baseline file
+	// has done its one job.
+	if err := export.RemovePushBaseline(dir); err != nil {
+		e.warn("Could not remove %s, which the site branch replaces: %v", export.PushBaselineFile, err)
 	}
 	// One left behind only takes disk space, and the next run replaces it.
 	_ = export.RemoveCache(dir)

@@ -98,10 +98,22 @@ func (sc *scenario) write(rel, data string) {
 	writeFile(sc.t, full, []byte(data))
 }
 
-// pushBaseline returns .weg/last_push_commit.
-func (sc *scenario) pushBaseline() string {
+// noPushBaseline fails the test when .weg/last_push_commit exists: the
+// site branch replaced it, and only an export made before the branch has
+// one, until its first pull or push.
+func (sc *scenario) noPushBaseline(after string) {
 	sc.t.Helper()
-	return strings.TrimSpace(sc.read(".weg/last_push_commit"))
+	if _, err := os.Stat(filepath.Join(sc.dir, ".weg", "last_push_commit")); !errors.Is(err, os.ErrNotExist) {
+		sc.t.Errorf("after %s, .weg/last_push_commit: %v; want no such file", after, err)
+	}
+}
+
+// writePushBaseline makes the export look like one made before the site
+// branch: no branch, and .weg/last_push_commit naming commit.
+func (sc *scenario) writePushBaseline(commit string) {
+	sc.t.Helper()
+	sc.git("update-ref", "-d", siteRefName)
+	sc.write(".weg/last_push_commit", commit+"\n")
 }
 
 // fullSnapshot is snapshot plus the commit HEAD names and every ref,
@@ -137,16 +149,14 @@ func requireRefused(t *testing.T, err error, code string) *errs.Error {
 }
 
 // A history clone leaves the site branch at HEAD: everything the clone
-// committed is the site's, and the push baseline names the same commit.
+// committed is the site's, and the branch is the only record of it.
 func TestCloneCreatesSiteBranch(t *testing.T) {
 	sc := cloneScripts(t, nil, "Calc")
 	head := sc.git("rev-parse", "HEAD")
 	if tip := sc.git("rev-parse", siteBranch); tip != head {
 		t.Errorf("%s = %s, want HEAD %s", siteBranch, tip, head)
 	}
-	if base := sc.pushBaseline(); base != head {
-		t.Errorf(".weg/last_push_commit = %s, want HEAD %s", base, head)
-	}
+	sc.noPushBaseline("the clone")
 	if branch := sc.git("symbolic-ref", "--short", "HEAD"); strings.HasPrefix(branch, "weg/") {
 		t.Errorf("HEAD names %s; the clone checked out the site branch instead of a branch of its own", branch)
 	}
@@ -172,9 +182,7 @@ func TestPullFastForwardsToSiteBranch(t *testing.T) {
 	if head := sc.git("rev-parse", "HEAD"); head != tip {
 		t.Errorf("HEAD = %s, want the site tip %s (a fast-forward)", head, tip)
 	}
-	if base := sc.pushBaseline(); base != tip {
-		t.Errorf(".weg/last_push_commit = %s, want the site tip %s", base, tip)
-	}
+	sc.noPushBaseline("the pull")
 	if got := sc.read(calcCode); got != "x = 2" {
 		t.Errorf("%s does not hold the site's edit: %q", calcCode, got)
 	}
@@ -182,7 +190,7 @@ func TestPullFastForwardsToSiteBranch(t *testing.T) {
 
 // Committed local work survives a pull: the site branch is merged into
 // the working branch, so HEAD is a merge of the local commit and the site
-// tip holding both changes, and the push baseline leaves only the local
+// tip holding both changes, and the site branch leaves only the local
 // change to push.
 func TestPullMergesSiteBranchIntoLocalCommits(t *testing.T) {
 	sc := cloneScripts(t, nil, "Calc", "Other")
@@ -205,12 +213,9 @@ func TestPullMergesSiteBranchIntoLocalCommits(t *testing.T) {
 	if sc.read(otherCode) != local {
 		t.Errorf("the local edit of %s is gone:\n%s", otherCode, sc.read(otherCode))
 	}
-	base := sc.pushBaseline()
-	if base != tip {
-		t.Errorf(".weg/last_push_commit = %s, want the site tip %s", base, tip)
-	}
-	if diff := sc.git("diff", "--name-only", base, "HEAD"); diff != otherCode {
-		t.Errorf("git diff --name-only %s HEAD = %q, want only %s", base, diff, otherCode)
+	sc.noPushBaseline("the pull")
+	if diff := sc.git("diff", "--name-only", tip, "HEAD"); diff != otherCode {
+		t.Errorf("git diff --name-only %s HEAD = %q, want only %s", tip, diff, otherCode)
 	}
 }
 
@@ -285,9 +290,10 @@ func TestPullMigratesExportWithoutSiteBranch(t *testing.T) {
 			gone["module"] = "Custom"
 			sc := cloneScripts(t, map[string]map[string]any{"Server Script/Gone": gone}, "Calc", "Other")
 			cloneHead := sc.git("rev-parse", "HEAD")
-			sc.git("update-ref", "-d", siteRefName)
-			if !withBaseline {
-				removeAll(t, filepath.Join(sc.dir, ".weg", "last_push_commit"))
+			if withBaseline {
+				sc.writePushBaseline(cloneHead)
+			} else {
+				sc.git("update-ref", "-d", siteRefName)
 			}
 			sc.write(otherCode, "x = 9")
 			sc.git("commit", "-q", "-am", "feat: local edit")
@@ -327,6 +333,34 @@ func TestPullMigratesExportWithoutSiteBranch(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The first pull of an export made before the site branch creates the
+// branch at its push baseline and removes .weg/last_push_commit: the
+// migration is one way, and the next pull starts from the branch alone.
+func TestPullRemovesPushBaselineOfOldExport(t *testing.T) {
+	sc := cloneScripts(t, nil, "Calc")
+	cloneHead := sc.git("rev-parse", "HEAD")
+	sc.writePushBaseline(cloneHead)
+	sc.editOnSite("x = 2")
+
+	if _, err := sc.pull(PullOptions{}); err != nil {
+		t.Fatalf("first pull: %v", err)
+	}
+	sc.noPushBaseline("the first pull")
+	tip := sc.git("rev-parse", "--verify", siteRefName)
+	if start := sc.git("rev-parse", tip+"~2"); start != cloneHead {
+		t.Errorf("the site branch starts at %s, want the push baseline %s", start, cloneHead)
+	}
+
+	sc.editOnSite("x = 3")
+	if _, err := sc.pull(PullOptions{}); err != nil {
+		t.Fatalf("second pull: %v", err)
+	}
+	if parent := sc.git("rev-parse", sc.git("rev-parse", siteBranch)+"~2"); parent != tip {
+		t.Errorf("the second pull built on %s, want the branch the first one made, %s", parent, tip)
+	}
+	sc.noPushBaseline("the second pull")
 }
 
 // A pull that must merge into local commits is refused while anything is
@@ -419,9 +453,10 @@ func TestPullRefusesUnknownPushBaseline(t *testing.T) {
 			if sc.read(calcCode) != "x = 2" {
 				t.Errorf("the site's edit is missing from %s", calcCode)
 			}
-			if diff := sc.git("diff", "--name-only", sc.pushBaseline(), "HEAD"); diff != otherCode {
-				t.Errorf("git diff --name-only <push baseline> HEAD = %q, want the unpushed %s", diff, otherCode)
+			if diff := sc.git("diff", "--name-only", siteBranch, "HEAD"); diff != otherCode {
+				t.Errorf("git diff --name-only %s HEAD = %q, want the unpushed %s", siteBranch, diff, otherCode)
 			}
+			sc.noPushBaseline("the pull onto the branch created by hand")
 		})
 	}
 }

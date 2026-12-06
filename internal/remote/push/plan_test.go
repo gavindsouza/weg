@@ -473,14 +473,12 @@ func TestPushBaselineStartsThePlan(t *testing.T) {
 	f := newFixture(t, "", nil)
 	f.write(map[string]string{"custom/server_script/a.json": jsonDoc(t, script("a", oldStamp))})
 	f.commit("site")
-	if err := export.WritePushBaseline(f.dir, f.git("rev-parse", "HEAD")); err != nil {
-		t.Fatal(err)
-	}
+	f.write(map[string]string{export.PushBaselineFile: f.git("rev-parse", "HEAD")})
 	f.write(map[string]string{"custom/server_script/a.json": jsonDoc(t, script("a", oldStamp, "disabled", 1))})
 	f.commit("local")
 
 	p := f.mustLoad()
-	if p.Branch.Exists || !p.Branch.Baseline {
+	if p.Branch.Exists || !p.Branch.Baseline || !p.Branch.FromFile {
 		t.Errorf("branch = %+v", p.Branch)
 	}
 	wantChanges(t, p, "update server_script a custom/server_script/a.json")

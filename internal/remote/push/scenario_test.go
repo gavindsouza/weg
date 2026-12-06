@@ -451,20 +451,60 @@ func TestScenario7Interrupt(t *testing.T) {
 	}
 }
 
-// 8. An export from before the site branch, with only its push baseline,
-// pushes the commits after the baseline and creates the site branch on
-// it.
-func TestScenario8OldExport(t *testing.T) {
-	sc := cloneSite(t, nil)
-	old := sc.tip()
+// oldExport makes the export look like one made before the site branch:
+// no branch, and .weg/last_push_commit naming commit.
+func (sc *scenario) oldExport(commit string) {
+	sc.t.Helper()
 	sc.git("update-ref", "-d", "refs/heads/"+siteBranch)
-	sc.write(map[string]string{export.PushBaselineFile: old + "\n"})
+	sc.write(map[string]string{export.PushBaselineFile: commit + "\n"})
+}
+
+// baselineFile returns .weg/last_push_commit, and whether it exists.
+func (sc *scenario) baselineFile() (string, bool) {
+	sc.t.Helper()
+	b, err := os.ReadFile(filepath.Join(sc.dir, export.PushBaselineFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false
+	}
+	if err != nil {
+		sc.t.Fatal(err)
+	}
+	return string(b), true
+}
+
+// hasSiteBranch reports whether the site branch exists.
+func (sc *scenario) hasSiteBranch() bool {
+	sc.t.Helper()
+	c := run.Cmd{Name: "git", Args: []string{"rev-parse", "--verify", "-q", "refs/heads/" + siteBranch}, Dir: sc.root}
+	return run.Exec{}.Run(sc.t.Context(), c) == nil
+}
+
+// 8. An export from before the site branch, with only its push baseline
+// file, migrates on its first push: the push creates the site branch at
+// the file's commit, removes the file and sends only the two commits made
+// after it. A dry run first migrates nothing.
+func TestScenario8OldExportMigrates(t *testing.T) {
+	sc := cloneSite(t, func(s *sitetest.Site) { seedScript(s, "A") })
+	old := sc.tip()
+	sc.oldExport(old)
 	sc.editCalc()
+	sc.write(map[string]string{"projects/server_script/a.py": "A = 2\n"})
+	sc.commit("edit A")
 	head := sc.git("rev-parse", "HEAD")
 
+	if _, err := sc.push(Options{DryRun: true}); err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	if _, ok := sc.baselineFile(); !ok || sc.hasSiteBranch() {
+		t.Errorf("after a dry run the file exists %v and the site branch exists %v; want the export untouched",
+			ok, sc.hasSiteBranch())
+	}
+
 	res := sc.mustPush(Options{})
-	if got := sc.sent(); !slices.Equal(got, []string{"PUT Server Script/calc"}) {
-		t.Errorf("writes %q, want calc only", got)
+	got := sc.sent()
+	slices.Sort(got)
+	if want := []string{"PUT Server Script/A", "PUT Server Script/calc"}; !slices.Equal(got, want) {
+		t.Errorf("writes %q, want %q: the two commits after the baseline", got, want)
 	}
 	tip := sc.tip()
 	if parent := sc.git("rev-parse", tip+"^"); parent != old || res.SiteTip != tip {
@@ -473,7 +513,73 @@ func TestScenario8OldExport(t *testing.T) {
 	if got := sc.show(tip, calcCode); got != "x = 4" {
 		t.Errorf("the site branch's calc.py %q", got)
 	}
+	if content, ok := sc.baselineFile(); ok {
+		t.Errorf("%s still holds %q after the migration", export.PushBaselineFile, content)
+	}
 	sc.wantRecordMerge(head)
+}
+
+// A push of an old export with nothing to send still migrates it: the
+// site branch starts at the baseline and the file goes, with no write.
+func TestPushWithNothingToSendMigratesOldExport(t *testing.T) {
+	sc := cloneSite(t, nil)
+	old := sc.tip()
+	sc.oldExport(old)
+	head := sc.git("rev-parse", "HEAD")
+
+	sc.mustPush(Options{})
+	sc.wantNoWrites()
+	if gotHead, tip := sc.refs(); gotHead != head || tip != old {
+		t.Errorf("HEAD %s, site branch %s; want HEAD %s and the branch created at the baseline %s", gotHead, tip, head, old)
+	}
+	if content, ok := sc.baselineFile(); ok {
+		t.Errorf("%s still holds %q", export.PushBaselineFile, content)
+	}
+}
+
+// A push baseline file that is not a commit, or not an ancestor of HEAD
+// (after an amend), cannot start the site branch: starting at HEAD would
+// mark the unpushed edit as pushed. The push refuses with exit 3 before it
+// asks the site anything, keeps the file and creates no branch.
+func TestPushRefusesUnknownPushBaseline(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		baseline func(sc *scenario) string
+	}{
+		{"not a commit", func(*scenario) string { return "1111111111111111111111111111111111111111" }},
+		{"not an ancestor", func(sc *scenario) string {
+			pushed := sc.git("rev-parse", "HEAD")
+			sc.write(map[string]string{calcCode: "x = 5\n"})
+			sc.git("commit", "-q", "--amend", "-a", "-m", "edit calc, amended")
+			return pushed
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc := cloneSite(t, nil)
+			sc.editCalc()
+			sc.oldExport(tc.baseline(sc))
+			want, _ := sc.baselineFile()
+			head := sc.git("rev-parse", "HEAD")
+			requests := len(sc.site.Requests())
+
+			_, err := sc.push(Options{})
+			if e := wantCode(t, err, errs.CodeUnknownPushBaseline); e.Hint == "" {
+				t.Error("the refusal gives no hint")
+			}
+			if got := errs.ExitCode(err); got != errs.ExitRefused {
+				t.Errorf("exit code %d, want 3", got)
+			}
+			if got := sc.site.Requests()[requests:]; len(got) != 0 {
+				t.Errorf("the site received %d requests, want none: %+v", len(got), got)
+			}
+			if got, ok := sc.baselineFile(); !ok || got != want {
+				t.Errorf("%s = %q (exists %v), want it kept as %q", export.PushBaselineFile, got, ok, want)
+			}
+			if sc.hasSiteBranch() || sc.git("rev-parse", "HEAD") != head {
+				t.Error("the refused push created the site branch or moved HEAD")
+			}
+		})
+	}
 }
 
 // A per-DocType file whose rows the push finished only in part records

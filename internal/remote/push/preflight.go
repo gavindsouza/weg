@@ -14,6 +14,8 @@ import (
 
 	"github.com/gavindsouza/weg/internal/creds"
 	"github.com/gavindsouza/weg/internal/errs"
+	"github.com/gavindsouza/weg/internal/remote/export"
+	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	"github.com/gavindsouza/weg/internal/remote/site"
 )
@@ -58,6 +60,8 @@ type Prepared struct {
 // branch's tip (unless opts.Force, for edits), one that links a document
 // the site lacks and this push does not create, and one whose deletions
 // nobody authorized. A push with nothing to send asks the site nothing.
+// Unless opts.DryRun, an export made before the site branch is migrated
+// onto one once the export's own checks pass (migrate).
 func Preflight(ctx context.Context, opts Options) (*Prepared, error) {
 	plan, err := Load(ctx, LoadOptions{Dir: opts.Dir, Runner: opts.Runner})
 	if err != nil {
@@ -66,6 +70,12 @@ func Preflight(ctx context.Context, opts Options) (*Prepared, error) {
 	if err = plan.Check(); err != nil {
 		return nil, err
 	}
+	r := newReporter(opts.Events)
+	if !opts.DryRun {
+		if err = migrate(ctx, gitx.New(opts.Runner), plan, r); err != nil {
+			return nil, err
+		}
+	}
 	p := &Prepared{Plan: plan}
 	for _, c := range plan.Changes {
 		p.Changes = append(p.Changes, Checked{Change: c})
@@ -73,7 +83,7 @@ func Preflight(ctx context.Context, opts Options) (*Prepared, error) {
 	if len(p.Changes) == 0 {
 		return p, nil
 	}
-	pf := &preflight{opts: opts, r: newReporter(opts.Events), p: p}
+	pf := &preflight{opts: opts, r: r, p: p}
 	for _, step := range []func(context.Context) error{
 		pf.connect, pf.checkPresence, pf.readSite, pf.checkLinks, pf.authorizeDeletions,
 	} {
@@ -82,6 +92,27 @@ func Preflight(ctx context.Context, opts Options) (*Prepared, error) {
 		}
 	}
 	return p, nil
+}
+
+// migrate moves an export made before the site branch onto one, once and
+// before the site is asked anything: it creates the branch at the push
+// baseline file's commit the plan starts from, and removes the file, so
+// even a push that writes nothing leaves the branch as the one record of
+// what the site holds. A file Open could not use was refused before this.
+func migrate(ctx context.Context, git gitx.Git, plan *Plan, r reporter) error {
+	if !plan.Branch.FromFile {
+		return nil
+	}
+	if err := git.CreateRef(ctx, plan.Dir, plan.Branch.Ref, plan.Branch.Start); err != nil {
+		return errs.Failure(errs.CodeGit, fmt.Sprintf(
+			"could not create the site branch %s at %s, so the push sent nothing",
+			plan.Branch.Branch, export.PushBaselineFile), err)
+	}
+	plan.Branch.Exists, plan.Branch.FromFile = true, false
+	if err := export.RemovePushBaseline(plan.Dir); err != nil {
+		r.warn("Could not remove %s, which the site branch replaces: %v", export.PushBaselineFile, err)
+	}
+	return nil
 }
 
 // preflight is one preflight in progress.

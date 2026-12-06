@@ -31,7 +31,7 @@ Pull refuses before it contacts the site, changes nothing, and exits 3 when:
 
 - **`uncommitted_changes`**: a file the pull would change has staged, unstaged or untracked changes. The message names the files. Commit them or put them aside, then pull again. Edits to files the pull does not touch are left alone, except that when your branch has local commits, so the pull ends in a merge commit, anything staged stops it: git does not merge over staged changes.
 - **`site_branch_behind`**: a git remote's copy of the site branch holds commits the local one lacks, because a teammate pulled since. The hint is the `git fetch` that brings it up to date, or the merge when the two have diverged.
-- **`unknown_push_baseline`**: an export made before the site branch has a `.weg/last_push_commit` that is not a commit, or not an ancestor of `HEAD` (after an amend, a rebase or a branch switch), so there is no known commit to start the site branch at. Create it yourself at the last commit whose files match the site (`git branch weg/site/<name> <commit>`), or remove the file if `HEAD` holds no unpushed work, then pull again.
+- **`unknown_push_baseline`**: only while an export made before the site branch is migrated (see [Existing exports](#existing-exports)): its `.weg/last_push_commit` is not a commit, or not an ancestor of `HEAD` (after an amend, a rebase or a branch switch), so there is no known commit to start the site branch at. Create it yourself at the last commit whose files match the site (`git branch weg/site/<name> <commit>`), or remove the file if `HEAD` holds no unpushed work, then pull or push again. Push refuses the same way, before it contacts the site.
 
 ## The window
 
@@ -104,15 +104,15 @@ Files with local work not yet pushed always stay, and files of entity types swit
 | 0 | Done | |
 | 1 | The site or git failed | `site_unreachable` (no answer, retryable), `site_auth` (the API key was refused), `site_error` (any other error status) |
 | 2 | Wrong usage | `unknown_module` on clone |
-| 3 | Refused, nothing changed | `uncommitted_changes`, `site_branch_behind`, `unknown_push_baseline`, `unknown_module` on pull |
+| 3 | Refused, nothing changed | `uncommitted_changes`, `site_branch_behind`, `unknown_push_baseline` (only when migrating an export made before the site branch), `unknown_module` on pull |
 | 130 | Interrupted | |
 
 An interrupted clone or pull, with or without replayed commits, leaves the export as it was; run it again. A clone keeps its fetched Version cache, so the rerun continues from it.
 
 ## Existing exports
 
-- **`.weg/last_push_commit`** is kept equal to the site branch tip after every clone and pull. The push command still reads it as its baseline, so it sends only local work. It stays until push moves to the site branch.
-- **An export made before the site branch** starts the branch on its first pull, at `.weg/last_push_commit` when that is an ancestor of `HEAD`, and at `HEAD` when the file is missing. Any other `.weg/last_push_commit` is refused with `unknown_push_baseline`, since starting at `HEAD` would record unpushed local commits as the site's and push would then skip them. Cloning again is the other way, and gives whole-document history.
+- **`.weg/last_push_commit`** is retired: the site branch is the one record of what the site holds, and clone and pull no longer write the file. An export that still has it is migrated once, then the file is gone.
+- **An export made before the site branch** is migrated by its first pull or push, whichever comes first. The site branch starts at `.weg/last_push_commit` when that is an ancestor of `HEAD`, so the commits after it stay local work for push to send, and the file is removed. A pull creates the branch when it lands; a push creates it before it contacts the site, so even a push with nothing to send migrates, and `--dry-run` does not. Without the file, a pull starts the branch at `HEAD` and push refuses until a pull has made it. Any other `.weg/last_push_commit` is refused with `unknown_push_baseline` and kept, since starting at `HEAD` would record unpushed local commits as the site's and push would then skip them. `remote status` reads the file but never migrates. Cloning again is the other way, and gives whole-document history.
 - **An old `sync =` key** under `[modules.<name>]` in `.weg/site.toml` is no longer read and fails the load with an unknown-key error. Remove it. Deletion safety rests on the 404 rule above.
 - **Script code in the JSON** of an export made before sibling files is read as it is; its next pull moves the script out into the sibling file.
 - **`weg_workspace/`**, `.gitignore` and `.pre-commit-config.yaml` of an older export stay as they are; weg no longer reads or writes them.

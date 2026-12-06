@@ -14,8 +14,9 @@
 # files. Git dates are fixed so the reconcile commits can match too.
 #
 # It checks, on both versions: whole-document commits in a clone (including a
-# Client Script deleted before it), the site branch and .weg/last_push_commit
-# after the clone and every pull, a clean tree after each, sibling files,
+# Client Script deleted before it), the site branch at HEAD and no retired
+# .weg/last_push_commit after the clone and every pull, a clean tree after
+# each, sibling files,
 # Text, JSON and HTML Editor edits replayed with their newlines, the module
 # scope, and the exit 3 of a pull that would overwrite an uncommitted edit.
 # On v16 from 16.60.0 it also checks that the four Flow types export with
@@ -312,7 +313,10 @@ site_branch() {
 	local head
 	head="$(in_export git rev-parse HEAD)"
 	expect "$1: weg/site/export is HEAD" "$head" "$(in_export git rev-parse weg/site/export)"
-	expect "$1: .weg/last_push_commit is HEAD" "$head" "$(in_export cat .weg/last_push_commit | tr -d '\n')"
+	if in_export test -e .weg/last_push_commit; then
+		fail "$1: .weg/last_push_commit exists; the site branch replaced it"
+	fi
+	pass "$1: no .weg/last_push_commit"
 }
 # bytes <label> <want-printf-format> <got-command...>: the output of the
 # command in the export and the printf'd bytes are the same bytes.
