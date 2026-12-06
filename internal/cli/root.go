@@ -2,23 +2,41 @@
 package cli
 
 import (
+	"os"
+	"time"
+
 	"github.com/spf13/cobra"
 
 	"github.com/gavindsouza/weg/cmd"
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
 	"github.com/gavindsouza/weg/internal/frappe/compat"
 	"github.com/gavindsouza/weg/internal/iostreams"
+	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/run"
 )
 
 // NewFactory returns the Factory for a real process: the system streams,
-// the exec Runner, the embedded compat table and the build's version.
+// the exec Runner, the embedded compat table, the build's version, the
+// process environment and clock, and the chatter the legacy output flags
+// set.
 func NewFactory() *cmdutil.Factory {
 	return &cmdutil.Factory{
 		IOStreams: iostreams.System(),
 		Runner:    run.Exec{},
 		Profile:   compat.Lookup,
 		Version:   cmd.Version,
+		Getenv:    os.Getenv,
+		Now:       time.Now,
+		Chatter:   legacyChatter,
+	}
+}
+
+// legacyChatter reads the verbosity and format the legacy root's -q,
+// --log-level and -o flags set in its PersistentPreRunE.
+func legacyChatter() cmdutil.Chatter {
+	return cmdutil.Chatter{
+		Quiet: output.Level < output.VerbosityNormal,
+		JSON:  output.EffectiveFormat() == output.FormatJSON,
 	}
 }
 

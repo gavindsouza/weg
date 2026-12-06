@@ -62,6 +62,11 @@ components:
   cli:
     in: internal/cli
 
+  # The remote command group, built as Factory constructors. It never
+  # reaches legacy code.
+  cliremote:
+    in: internal/cli/remote
+
   sitetoml:
     in: internal/files/sitetoml
 
@@ -292,6 +297,24 @@ deps:
       - history
       - sitebranch
       - progress
+  cliremote:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - compat
+      - run
+      - result
+      - creds
+      - project
+      - site
+      - gitx
+      - export
+      - history
+      - sitebranch
+      - progress
+      - pull
+      - push
   # The bridge: the one strict component that may reach legacy code. It
   # mounts the legacy command tree until phase 13 drains it.
   cli:

@@ -4,8 +4,10 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/gavindsouza/weg/internal/cli/cmdutil"
 	legacyerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/errs"
+	"github.com/gavindsouza/weg/internal/output"
 )
 
 func TestExitCode(t *testing.T) {
@@ -57,5 +59,38 @@ func TestNewFactory(t *testing.T) {
 	}
 	if f.Version == "" {
 		t.Error("Version is empty")
+	}
+	if f.Getenv == nil {
+		t.Error("Getenv is nil")
+	}
+	if f.Now == nil || f.Now().IsZero() {
+		t.Error("Now is nil or reads a zero time")
+	}
+	if f.Chatter == nil {
+		t.Error("Chatter is nil")
+	}
+}
+
+// Chatter follows the legacy output flags when it is read, not when the
+// Factory is built. Not parallel: it sets the legacy output globals.
+func TestNewFactoryChatterReadsTheLegacyFlags(t *testing.T) {
+	prevLevel, prevFormat := output.Level, output.CurrentFormat
+	t.Cleanup(func() { output.Level, output.CurrentFormat = prevLevel, prevFormat })
+	f := NewFactory()
+	for _, tt := range []struct {
+		level  output.Verbosity
+		format output.Format
+		want   cmdutil.Chatter
+	}{
+		{output.VerbosityNormal, output.FormatPlain, cmdutil.Chatter{}},
+		{output.VerbosityVerbose, output.FormatTable, cmdutil.Chatter{}},
+		{output.VerbosityQuiet, output.FormatPlain, cmdutil.Chatter{Quiet: true}},
+		{output.VerbosityNormal, output.FormatJSON, cmdutil.Chatter{JSON: true}},
+		{output.VerbosityQuiet, output.FormatJSON, cmdutil.Chatter{Quiet: true, JSON: true}},
+	} {
+		output.Level, output.CurrentFormat = tt.level, tt.format
+		if got := f.Chatter(); got != tt.want {
+			t.Errorf("Chatter() at level %d, format %q = %+v, want %+v", tt.level, tt.format, got, tt.want)
+		}
 	}
 }
