@@ -20,3 +20,16 @@ Chosen option: a writer interface with a `git fast-import` implementation, built
 
 * Good, because an interrupt leaves the export unchanged and replay gets faster.
 * Bad, because phase 5 adds about two weeks and a temporary second writer.
+* Good, because an interrupt or a failure during the replay leaves the export's branch, index and working tree untouched, pinned by `TestReplayInterruptAfterEachCommit`.
+* Good, because replaying 2,000 commits onto a 200-file export takes 0.56 s instead of 20.5 s, 36 times faster (`BenchmarkReplayWriters`, 3 iterations each, 20 CPUs, 13th Gen Intel Core i9-13900H, git 2.56.1, go 1.27.4):
+
+  | writer | ns/op | commits/s |
+  | --- | --- | --- |
+  | per-commit | 20,514,032,328 | 97 |
+  | fast-import | 561,718,950 | 3,561 |
+
+* Neutral, because of recorded deviations from the per-commit writer:
+  * an abort finishes the stream with `done` and deletes the scratch ref, so fast-import writes no crash report;
+  * replayed commits are not signed and run no hooks;
+  * paths containing a newline are refused;
+  * binary comparisons pin the replay tip and the reconcile commit field by field, because `site.toml` holds wall-clock fields.

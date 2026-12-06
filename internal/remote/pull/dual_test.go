@@ -134,15 +134,15 @@ func eventTexts(w writerRun) []string {
 }
 
 // copyTree copies the directory src, .git included, to a new directory.
-func copyTree(t *testing.T, src string) string {
-	t.Helper()
-	dst := t.TempDir()
+func copyTree(tb testing.TB, src string) string {
+	tb.Helper()
+	dst := tb.TempDir()
 	var out strings.Builder
-	err := run.Exec{}.Run(t.Context(), run.Cmd{
+	err := run.Exec{}.Run(tb.Context(), run.Cmd{
 		Name: "cp", Args: []string{"-a", src + "/.", dst}, Stdout: &out, Stderr: &out,
 	})
 	if err != nil {
-		t.Fatalf("copy %s: %v\n%s", src, err, out.String())
+		tb.Fatalf("copy %s: %v\n%s", src, err, out.String())
 	}
 	return dst
 }

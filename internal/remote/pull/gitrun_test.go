@@ -14,11 +14,11 @@ import (
 
 // gitRun is a copy of the push tests' helper in cmd/remote. It returns
 // git's standard output and standard error together, trimmed.
-func gitRun(t *testing.T, dir string, args ...string) string {
-	t.Helper()
+func gitRun(tb testing.TB, dir string, args ...string) string {
+	tb.Helper()
 	base := []string{"-c", "user.email=test@example.com", "-c", "user.name=Test"}
 	var out bytes.Buffer
-	err := run.Exec{}.Run(t.Context(), run.Cmd{
+	err := run.Exec{}.Run(tb.Context(), run.Cmd{
 		Name:   "git",
 		Args:   append(base, args...),
 		Dir:    dir,
@@ -26,7 +26,7 @@ func gitRun(t *testing.T, dir string, args ...string) string {
 		Stderr: &out,
 	})
 	if err != nil {
-		t.Fatalf("git %v failed: %v\n%s", args, err, out.Bytes())
+		tb.Fatalf("git %v failed: %v\n%s", args, err, out.Bytes())
 	}
 	return strings.TrimSpace(out.String())
 }
