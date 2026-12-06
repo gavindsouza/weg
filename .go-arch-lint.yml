@@ -71,6 +71,11 @@ components:
   creds:
     in: internal/creds
 
+  # A test fixture, built only by scripts/secret-service-test.sh: a Secret
+  # Service that never answers. It imports no project package.
+  creds-stall:
+    in: internal/creds/testdata/stall
+
   site:
     in: internal/remote/site
 
