@@ -1,5 +1,5 @@
 ---
-status: "accepted; amended by 0022"
+status: "accepted; amended by 0022 and 0023"
 date: 2026-12-03
 decision-makers: repository owner
 ---

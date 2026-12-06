@@ -1,6 +1,6 @@
 # Cloning and pulling a site
 
-`weg remote clone` turns a site's customizations into a git repository, one file per document, and `weg remote pull` brings later changes into it as commits. This page says what those commits mean, where they land, and what stops a pull.
+`weg remote clone` turns a site's customizations into a git repository, one file per document, and `weg remote pull` brings later changes into it as commits. This page says what those commits mean, where they land, and what stops a pull. [Pushing, syncing and status](push.md) covers the other direction: what `weg remote push` sends, what stops it, and how to recover from a push that stopped partway.
 
 Terms used here: the **export** is the repository clone creates; the **site branch** is the branch of it that holds only what the site said; **replay** is rebuilding commits from the site's Version log; the **scope** is the list of modules the export covers.
 
@@ -102,10 +102,12 @@ Files with local work not yet pushed always stay, and files of entity types swit
 | Exit | Meaning | Codes |
 | --- | --- | --- |
 | 0 | Done | |
-| 1 | The site or git failed | `site_unreachable` (no answer, retryable), `site_auth` (the API key was refused), `site_error` (any other error status) |
+| 1 | The site or git failed | `site_unreachable` (no answer, retryable), `site_auth` (the API key was refused), `site_error` (any other error status); on push also `push_incomplete` (stopped partway, a rerun sends the rest) and `missing_modified` |
 | 2 | Wrong usage | `unknown_module` on clone |
-| 3 | Refused, nothing changed | `uncommitted_changes`, `site_branch_behind`, `unknown_push_baseline` (only when migrating an export made before the site branch), `unknown_module` on pull |
+| 3 | Refused, nothing changed | `uncommitted_changes`, `site_branch_behind`, `unknown_push_baseline` (only when migrating an export made before the site branch), `unknown_module` on pull; on push also `site_changed`, `missing_link_target`, `doctype_missing`, `needs_confirmation`, `needs_pull` and `invalid_document` |
 | 130 | Interrupted | |
+
+[Exit and error codes](push.md#exit-and-error-codes) says when push and sync return each one. A `site_changed` that Frappe returns during a push, rather than in the preflight, stops the push after the documents already written.
 
 An interrupted clone or pull, with or without replayed commits, leaves the export as it was; run it again. A clone keeps its fetched Version cache, so the rerun continues from it.
 
