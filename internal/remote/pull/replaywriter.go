@@ -32,12 +32,12 @@ type replayWriter interface {
 type writerKind int
 
 const (
+	// writerFastImport, the default, streams every replayed commit into git
+	// fast-import and moves the branch once the whole stream is in.
+	writerFastImport writerKind = 0
 	// writerPerCommit writes, stages and commits each replayed commit as
 	// it arrives.
-	writerPerCommit writerKind = iota
-	// writerFastImport streams every replayed commit into git fast-import
-	// and moves the branch once the whole stream is in.
-	writerFastImport
+	writerPerCommit writerKind = 1
 )
 
 // newReplayWriter returns the writer that replays onto the export at dir,
@@ -46,11 +46,11 @@ const (
 // fast-import writer returns them from Finish.
 func (e *engine) newReplayWriter(dir, start string, touched map[string]bool) replayWriter {
 	switch e.writer {
-	case writerFastImport:
-		return e.git.FastImport(dir, start)
 	case writerPerCommit:
+		return &commitWriter{git: e.git, dir: dir, touched: touched}
+	case writerFastImport:
 	}
-	return &commitWriter{git: e.git, dir: dir, touched: touched}
+	return e.git.FastImport(dir, start)
 }
 
 // commitWriter makes one git commit per replayed commit as it arrives.

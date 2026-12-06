@@ -1,7 +1,9 @@
 package gitx
 
 import (
+	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -399,5 +401,48 @@ func TestFastImportFinishEndsTheReplay(t *testing.T) {
 	}
 	if _, err := fi.Commit(t.Context(), ReplayCommit{Writes: []FileWrite{write("x.json", "x")}}); err == nil {
 		t.Error("Commit after Finish succeeded")
+	}
+}
+
+// corruptRunner runs real processes and sends a command fast-import does
+// not know ahead of everything written to a stream.
+type corruptRunner struct{ run.Exec }
+
+func (r corruptRunner) Stream(ctx context.Context, c run.Cmd) (run.Stream, error) {
+	s, err := r.Exec.Stream(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := io.WriteString(s, "bogus-command\n"); err != nil {
+		return nil, errors.Join(err, s.Close())
+	}
+	return s, nil
+}
+
+// A stream fast-import rejects fails Finish with what fast-import printed,
+// and the branch stays unborn. fast-import dies on the bad command, so the
+// crash report it writes is expected here.
+func TestFastImportFinishReportsACorruptedStream(t *testing.T) {
+	fastImportEnv(t)
+	dir := gitRepo(t)
+	fi := New(corruptRunner{}).FastImport(dir, "")
+	c := ReplayCommit{Message: "Add a", Writes: []FileWrite{write("a.json", "{}\n")}}
+	if _, err := fi.Commit(t.Context(), c); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	touched, err := fi.Finish(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "git fast-import failed") ||
+		!strings.Contains(err.Error(), "bogus-command") {
+		t.Fatalf("Finish = %q, %v; want fast-import's complaint about bogus-command", touched, err)
+	}
+	t.Logf("Finish: %v", err)
+	if touched != nil {
+		t.Errorf("Finish touched %q before failing", touched)
+	}
+	if head := revOf(t, dir, "HEAD"); head != "" {
+		t.Errorf("HEAD is born at %s after a failed replay", head)
+	}
+	if refs := gitOut(t, dir, "for-each-ref", "refs/weg"); refs != "" {
+		t.Errorf("refs left under refs/weg:\n%s", refs)
 	}
 }

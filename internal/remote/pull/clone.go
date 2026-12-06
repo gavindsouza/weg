@@ -40,6 +40,8 @@ type CloneOptions struct {
 	Events                              Sink
 	Prompt                              Prompter
 	Runner                              run.Runner
+
+	writer writerKind // how the history replay records its commits
 }
 
 // cloneJob is one clone in progress: what each step of Clone works out
@@ -69,6 +71,7 @@ type cloneJob struct {
 func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	e := newEngine(opts.Events)
 	e.git = gitx.New(opts.Runner)
+	e.writer = opts.writer
 	c, err := resolveSite(args)
 	if err != nil {
 		return err

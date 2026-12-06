@@ -127,6 +127,9 @@ func (s *sequence) clone(opts CloneOptions) (argv []string, events *recorder) {
 	events = &recorder{}
 	opts.APIKey, opts.APISecret, opts.NonInteractive = "key", "secret", true
 	opts.Exclude, opts.Events, opts.Runner = cloneExcludes, events, s.git
+	// The pinned argv is the per-commit writer's until that writer is
+	// deleted.
+	opts.writer = writerPerCommit
 	if err := Clone(s.t.Context(), []string{s.srv.URL, s.dir}, opts); err != nil {
 		s.t.Fatalf("clone: %v", err)
 	}
@@ -156,6 +159,9 @@ func (s *sequence) pull(opts PullOptions) (argv []string, events *recorder) {
 	s.t.Chdir(s.dir)
 	events = &recorder{}
 	opts.Events, opts.Runner = events, s.git
+	// The pinned argv is the per-commit writer's until that writer is
+	// deleted.
+	opts.writer = writerPerCommit
 	if _, err := Pull(s.t.Context(), opts); err != nil {
 		s.t.Fatalf("pull: %v", err)
 	}

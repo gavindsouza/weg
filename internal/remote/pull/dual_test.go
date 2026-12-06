@@ -325,8 +325,8 @@ func TestCloneReplayBothWriters(t *testing.T) {
 		})
 		return writerRun{kind: kind, root: root, err: err, events: recorded(t, e).events}
 	}
-	shadow := clone(shadowDir, writerFastImport)
-	primary := clone(dir, writerPerCommit)
+	shadow := clone(shadowDir, writerPerCommit)
+	primary := clone(dir, writerFastImport)
 	if primary.err != nil {
 		t.Fatalf("clone: %v", primary.err)
 	}
