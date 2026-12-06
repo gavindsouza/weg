@@ -1,7 +1,9 @@
 package creds
 
 // These tests carry the behaviour of the remote engine's credential tests,
-// under the same names, onto the Manager that replaces them.
+// under the same names, onto the Manager that replaces them. The one named
+// after the engine's deleted global credentials type is
+// TestCredentialsFileRoundTrip.
 
 import (
 	"context"
@@ -41,7 +43,7 @@ func TestCredentialsPriority(t *testing.T) {
 	wantLookup(t, m, Request{ExportDir: dir}, "env-key", "env-secret", SourceEnv)
 }
 
-func TestGlobalCredentials(t *testing.T) {
+func TestCredentialsFileRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	m, path := newManager(t, headlessEnv, trapKeyring{t})
 	const host = "mysite.frappe.cloud"
