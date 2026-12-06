@@ -8,8 +8,9 @@ import (
 	"testing"
 )
 
-// pinnedTips is the commit each history scenario's pull leaves HEAD at,
-// by test name and the pull's ordinal in the test. Both replay writers
+// pinnedTips is the commit each history scenario's pull, or each writer
+// scenario's replay, leaves HEAD at, by test name and the pull's ordinal in
+// the test. Both replay writers
 // reached these tips; a changed tip means a changed tree, parent, author,
 // date or message somewhere in the chain. It is a list of pairs rather than
 // a map literal because gosec reads a test named for crediting as a
@@ -47,6 +48,28 @@ var pinnedTips = []struct{ pull, tip string }{
 	{"TestReconstructHistoryPullRollsBackPartialReplay#1", "0a822d3f62887c74ec23893f6f8ca8539cacb42a"},
 	{"TestReconstructHistoryPullRollsBackPartialReplay#2", "1788b3da148fafe972ee2f031fe63d0ca64efe87"},
 	{"TestReconstructHistoryPullUnknownTimeZone#1", "0a822d3f62887c74ec23893f6f8ca8539cacb42a"},
+	{"TestReplayWritersDual/authors#1", "0eb4c39e65cca099c275de630ca0291b64443f57"},
+	{"TestReplayWritersDual/awkward_paths#1", "d7fd8b60f019c29bd85f45a942db72f20d533987"},
+	{"TestReplayWritersDual/dates#1", "782655c6e2a0142c3c3358297ae83a09a83e7dca"},
+	{"TestReplayWritersDual/delete#1", "fe48e895774bfa5bd94f459ef2b09d4f46e71a36"},
+	{"TestReplayWritersDual/delete_missing#1", "7975e2dca2941021ca18d52b857dc46046d702f8"},
+	{"TestReplayWritersDual/delete_then_re-add#1", "fd359362cedfddc95f6b05dd2a961a8eec783a9f"},
+	{"TestReplayWritersDual/detached_head#1", "4dd1e14b68e0d2ad7b59b7622ef158b1866fff1b"},
+	{"TestReplayWritersDual/directory_to_file_and_back#1", "3946c3cffb283e3e7f54a9adc4d64529eec5413f"},
+	{"TestReplayWritersDual/empty_changes#1", "5b390ee06e60a3c0b9582d9c8d39b9fe6999b51c"},
+	{"TestReplayWritersDual/file_to_directory_across_commits#1", "2055fe15a990873695e1c94afb092261d852e238"},
+	{"TestReplayWritersDual/file_to_directory_and_back#1", "a6a8e8d0f24129196235e0fbfb3afaebb9b1cbda"},
+	{"TestReplayWritersDual/messages#1", "158c82469e4b1653969ede8f341ec4771fefb0f4"},
+	{"TestReplayWritersDual/messages_latin1#1", "cb76f6bfb18079e7ea74a6c86d3b9d764c44aca9"},
+	{"TestReplayWritersDual/messages_strip#1", "0b093e5c892e4e52aae914030fc2035b3d28d652"},
+	{"TestReplayWritersDual/messages_verbatim#1", "db70f1f770404d2084bbca9ae12b9c3c0af08626"},
+	{"TestReplayWritersDual/modes#1", "389d1cbf3f74557903be8056b517803c8fd3b0de"},
+	{"TestReplayWritersDual/modes_without_filemode#1", "ea208e0dd420daf2fda36c1382d278274931a7c9"},
+	{"TestReplayWritersDual/rename#1", "748ca076b367ebb15ba7c8d8387ba1533b06042c"},
+	{"TestReplayWritersDual/subdirectory#1", "71d6e324b36b14c825a1b7271a7084c13cd4b85f"},
+	{"TestReplayWritersDual/three_commits_deep#1", "f2e2eb1530d118aeaab20052142529cb8eeb53dc"},
+	{"TestReplayWritersDual/unborn#1", "6062b947926fbc9b292be5c1211562555e46ef6d"},
+	{"TestReplayWritersDual/user_state#1", "75e921b4a990a283db60a45292a59c1a228f12e8"},
 }
 
 // pullOrdinals counts the pulls each running test has checked.

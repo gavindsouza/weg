@@ -148,7 +148,7 @@ func copyTree(t *testing.T, src string) string {
 }
 
 // exportState is everything a writer may change in the repository at root:
-// the branch HEAD names, the branches and the refs under refs/weg, the
+// the branch HEAD names (or its commit when detached), the branches and the refs under refs/weg, the
 // index, git status with untracked and ignored files, and every directory
 // and file outside .git with its bytes, executable bit or symlink target.
 // The version cache is left out: the fetch writes it before any commit is
@@ -162,15 +162,19 @@ func exportState(t *testing.T, root string) map[string]string {
 			status = append(status, entry)
 		}
 	}
+	head, err := os.ReadFile(filepath.Join(root, ".git", "HEAD"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	state := map[string]string{
-		"HEAD":   gitRun(t, root, "symbolic-ref", "HEAD"),
+		"HEAD":   string(head),
 		"refs":   gitRun(t, root, "for-each-ref", "refs/heads", "refs/weg"),
 		"index":  gitRun(t, root, "ls-files", "-s", "-z"),
 		"status": strings.Join(status, "\n"),
 	}
 	var files strings.Builder
 	fsys := os.DirFS(root)
-	err := fs.WalkDir(fsys, ".", func(rel string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(fsys, ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil || rel == "." {
 			return err
 		}

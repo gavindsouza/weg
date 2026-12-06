@@ -181,6 +181,7 @@ func TestFastImportRefusesWhatGitCommitCouldNotMake(t *testing.T) {
 		{Message: "write onto a directory", Writes: []FileWrite{write("dir", "x")}},
 		{Message: "write under a file", Writes: []FileWrite{write("f.json/x", "x")}},
 		{Message: "undone removal", Removed: []string{"f.json"}, Writes: []FileWrite{write("dir", "x")}},
+		{Message: "file to dir in one", Removed: []string{"f.json"}, Writes: []FileWrite{write("f.json/x", "x")}},
 		{Message: "mode", Writes: []FileWrite{{Path: "x.sh", Mode: 0o100755, Data: []byte("x")}}},
 		{Message: "escape", Writes: []FileWrite{write("../x.json", "x")}},
 		{Message: "hidden", Removed: []string{".weg/site.toml"}},
@@ -203,15 +204,52 @@ func TestFastImportRefusesWhatGitCommitCouldNotMake(t *testing.T) {
 	if n := fastImportCalls(f); n != 0 {
 		t.Errorf("fast-import started for refused commits")
 	}
-	// A file becomes a directory and back once the file is removed first.
+	// A file becomes a directory once it is removed in an earlier commit,
+	// and a directory becomes a file within one commit.
 	for _, c := range []ReplayCommit{
-		{Message: "to dir", Removed: []string{"f.json"}, Writes: []FileWrite{write("f.json/x", "x")}},
+		{Message: "remove", Removed: []string{"f.json"}},
+		{Message: "to dir", Writes: []FileWrite{write("f.json/x", "x")}},
 		{Message: "to file", Removed: []string{"f.json/x"}, Writes: []FileWrite{write("f.json", "hi")}},
 	} {
 		if made, err := fi.Commit(t.Context(), c); !made || err != nil {
 			t.Errorf("Commit(%s) = %v, %v; want a commit", c.Message, made, err)
 		}
 	}
+}
+
+// git commit --only fails on a commit that removes a file of the tip and
+// writes below it, as it tries to add the new directory at the file's path,
+// so the fast-import writer refuses that commit too.
+func TestFastImportRefusesFileTurnedDirectoryInOneCommit(t *testing.T) {
+	fastImportEnv(t)
+	dir := gitRepo(t)
+	writeFile(t, filepath.Join(dir, "x"), "file\n")
+	gitEnv(t, dir, nil, "add", "x")
+	gitEnv(t, dir, nil, "commit", "-q", "-m", "x")
+	start := revOf(t, dir, "HEAD")
+	flip := ReplayCommit{Message: "flip", Removed: []string{"x"}, Writes: []FileWrite{write("x/y.json", "y\n")}}
+
+	ref := gitRepo(t)
+	gitEnv(t, ref, nil, "fetch", "-q", dir, "HEAD")
+	gitEnv(t, ref, nil, "reset", "-q", "--hard", "FETCH_HEAD")
+	gitEnv(t, ref, nil, "rm", "-q", "x")
+	writeFile(t, filepath.Join(ref, "x", "y.json"), "y\n")
+	gitEnv(t, ref, nil, "add", "x/y.json")
+	if _, err := realGit(t, ref, "", nil, "commit", "-q", "-m", "flip", "--only", "--", "x", "x/y.json"); err == nil {
+		t.Fatal("git commit --only recorded a file turned into a directory; the refusal is no longer needed")
+	}
+
+	fi := New(run.Exec{}).FastImport(dir, start)
+	if made, err := fi.Commit(t.Context(), flip); made || err == nil {
+		t.Fatalf("Commit(flip) = %v, %v; want a refusal", made, err)
+	}
+	if err := fi.Abort(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if head := revOf(t, dir, "HEAD"); head != start {
+		t.Errorf("HEAD moved to %s", head)
+	}
+	assertNoReplayLeft(t, dir)
 }
 
 // TestFastImportAuthorMatchesGitCommit compares the author line in the

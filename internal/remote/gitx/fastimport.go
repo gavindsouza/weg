@@ -358,7 +358,8 @@ func (f *FastImport) quote(rel string) (string, error) {
 
 // apply applies c's removals, then its writes, to cur, saving each path's
 // earlier entry in undo, sets each file's mode, and reports whether any
-// path's presence, mode or bytes changed.
+// path's presence, mode or bytes changed. It refuses a commit that turns a
+// file of the tip into a directory, which git commit --only cannot record.
 func (f *FastImport) apply(c ReplayCommit, files []importFile, undo map[string]*entry) (bool, error) {
 	for _, p := range c.Removed {
 		if err := f.remove(p, undo); err != nil {
@@ -368,6 +369,13 @@ func (f *FastImport) apply(c ReplayCommit, files []importFile, undo map[string]*
 	for i, w := range c.Writes {
 		if err := f.write(w, &files[i], undo); err != nil {
 			return false, err
+		}
+	}
+	// git commit --only lists a removed file of the tip among its paths and
+	// fails to add it once a write in the same commit made it a directory.
+	for _, p := range c.Removed {
+		if undo[p] != nil && f.dirs[p] > 0 {
+			return false, refusal(p, "a file cannot become a directory within one commit")
 		}
 	}
 	for p, old := range undo {
