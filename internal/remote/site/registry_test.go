@@ -98,5 +98,15 @@ func TestRegistryPlace(t *testing.T) {
 		if module, ref := def.Place(c.doc); module != c.module || ref != c.ref {
 			t.Errorf("%s Place(%v) = %q, %q, want %q, %q", c.et, c.doc, module, ref, c.module, c.ref)
 		}
+		// The fetch lists only PlaceFields: Place must not need more.
+		listed := map[string]any{}
+		for _, field := range def.PlaceFields {
+			if v, ok := c.doc[field]; ok {
+				listed[field] = v
+			}
+		}
+		if module, ref := def.Place(listed); module != c.module || ref != c.ref {
+			t.Errorf("%s Place reads a field outside PlaceFields %v", c.et, def.PlaceFields)
+		}
 	}
 }

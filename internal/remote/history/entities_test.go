@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gavindsouza/weg/internal/remote/export"
@@ -361,9 +362,9 @@ func TestFetchCustomFieldsGroupsByDocType(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchCustomFields(t.Context())
+	entities, err := fetchOf(t, fetcher, site.EntityCustomField)
 	if err != nil {
-		t.Fatalf("fetchCustomFields failed: %v", err)
+		t.Fatalf("fetch of %s failed: %v", site.EntityCustomField, err)
 	}
 
 	// Should have 2 entities (grouped by doctype: User and Customer)
@@ -406,9 +407,9 @@ func TestFetchPropertySettersGroupsByDocType(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchPropertySetters(t.Context())
+	entities, err := fetchOf(t, fetcher, site.EntityPropertySetter)
 	if err != nil {
-		t.Fatalf("fetchPropertySetters failed: %v", err)
+		t.Fatalf("fetch of %s failed: %v", site.EntityPropertySetter, err)
 	}
 
 	// Should have 1 entity (grouped by doctype: User)
@@ -470,9 +471,9 @@ func TestFetchClientScripts(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchClientScripts(t.Context())
+	entities, err := fetchOf(t, fetcher, site.EntityClientScript)
 	if err != nil {
-		t.Fatalf("fetchClientScripts failed: %v", err)
+		t.Fatalf("fetch of %s failed: %v", site.EntityClientScript, err)
 	}
 
 	if len(entities) != 1 {
@@ -529,9 +530,9 @@ func TestFetchServerScripts(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchServerScripts(t.Context())
+	entities, err := fetchOf(t, fetcher, site.EntityServerScript)
 	if err != nil {
-		t.Fatalf("fetchServerScripts failed: %v", err)
+		t.Fatalf("fetch of %s failed: %v", site.EntityServerScript, err)
 	}
 
 	if len(entities) != 1 {
@@ -588,9 +589,9 @@ func TestFetchReportsWithChildTable(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchReports(t.Context())
+	entities, err := fetchOf(t, fetcher, site.EntityReport)
 	if err != nil {
-		t.Fatalf("fetchReports failed: %v", err)
+		t.Fatalf("fetch of %s failed: %v", site.EntityReport, err)
 	}
 
 	if len(entities) != 1 {
@@ -639,5 +640,55 @@ func TestEntityFilePaths(t *testing.T) {
 		if result != tt.expected {
 			t.Errorf("filepath for %s/%s = %s, expected %s", tt.module, tt.name, result, tt.expected)
 		}
+	}
+}
+
+// fetchOf runs the fetch of one entity type, as FetchAll does.
+func fetchOf(t *testing.T, f *Fetcher, et site.EntityType) ([]site.Entity, error) {
+	t.Helper()
+	def, ok := site.Lookup(et)
+	if !ok {
+		t.Fatalf("%s is not in the registry", et)
+	}
+	return f.fetchType(t.Context(), def)
+}
+
+// TestFetchListRequests pins the list request of every shipped type: its
+// doctype, filter and fields, in registry order. Each type lists name and
+// the fields its placement reads; Custom Fields and Property Setters list
+// every field because their rows are exported as listed.
+func TestFetchListRequests(t *testing.T) {
+	var got []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if dt, ok := strings.CutPrefix(r.URL.Path, "/api/resource/"); ok {
+			if _, declared := site.ByDoctype(dt); declared {
+				q := r.URL.Query()
+				got = append(got, dt+" "+q.Get("filters")+" "+q.Get("fields"))
+			}
+		}
+		writeJSON(t, w, map[string]any{"data": []map[string]any{}})
+	}))
+	defer server.Close()
+
+	config := site.NewSiteConfig(server.URL, "test")
+	config.Sync.Entities.Notification = true
+	if _, err := NewFetcher(site.NewClient(server.URL, "key", "secret"), config).FetchAll(t.Context()); err != nil {
+		t.Fatalf("FetchAll: %v", err)
+	}
+	want := []string{
+		`DocType {"custom":1} ["name","module"]`,
+		`Custom Field {"is_system_generated":0} ["*"]`,
+		`Property Setter  ["*"]`,
+		`Client Script  ["name","dt"]`,
+		`Server Script  ["name","script_type","reference_doctype","module"]`,
+		`Report {"is_standard":"No"} ["name","ref_doctype"]`,
+		`Print Format {"standard":"No"} ["name","doc_type"]`,
+		`Workflow  ["name","document_type"]`,
+		`Notification  ["name","document_type"]`,
+		`Letter Head  ["name"]`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("list requests:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

@@ -75,6 +75,8 @@ type EntityDef struct {
 	// Place reads a document's own module, or refDoctype, the DocType whose
 	// module it is filed under. Nil for a type with no export layout.
 	Place func(doc map[string]any) (module, refDoctype string)
+	// PlaceFields are the fields Place reads; the fetch lists them with name.
+	PlaceFields []string
 	// FolderPerDoc files a document at <module>/<type>/<name>/<name>.json
 	// instead of <module>/<type>/<name>.json.
 	FolderPerDoc bool
@@ -128,50 +130,56 @@ func str(doc map[string]any, key string) string {
 var registry = []EntityDef{
 	{
 		Type: EntityDocType, Doctype: "DocType", Label: "DocTypes", Shipped: true,
-		ListFilters: map[string]any{"custom": 1}, Place: ownModule, FolderPerDoc: true,
-		RowNoun: "field", Style: StyleDocType,
+		ListFilters: map[string]any{"custom": 1}, Place: ownModule, PlaceFields: []string{"module"},
+		FolderPerDoc: true, RowNoun: "field", Style: StyleDocType,
 		Setting: func(e *sitetoml.Entities) *bool { return &e.DocType },
 	},
 	{
 		Type: EntityCustomField, Doctype: "Custom Field", Label: "Custom Fields", Shipped: true,
 		ListFilters: map[string]any{"is_system_generated": 0}, Place: moduleOf("dt"),
-		RowsKey: "custom_fields", RowTarget: "dt", Style: StyleCustomField,
+		PlaceFields: []string{"dt"}, RowsKey: "custom_fields", RowTarget: "dt", Style: StyleCustomField,
 		Setting: func(e *sitetoml.Entities) *bool { return &e.CustomField },
 	},
 	{
 		Type: EntityPropertySetter, Doctype: "Property Setter", Label: "Property Setters", Shipped: true,
-		Place: moduleOf("doc_type"), RowsKey: "property_setters", RowTarget: "doc_type", Style: StylePropertySetter,
+		Place: moduleOf("doc_type"), PlaceFields: []string{"doc_type"},
+		RowsKey: "property_setters", RowTarget: "doc_type", Style: StylePropertySetter,
 		Setting: func(e *sitetoml.Entities) *bool { return &e.PropertySetter },
 	},
 	{
 		Type: EntityClientScript, Doctype: "Client Script", Label: "Client Scripts", Shipped: true,
-		Place: moduleOf("dt"), Style: StyleClientScript,
+		Place: moduleOf("dt"), PlaceFields: []string{"dt"}, Style: StyleClientScript,
 		Setting: func(e *sitetoml.Entities) *bool { return &e.ClientScript },
 	},
 	{
 		Type: EntityServerScript, Doctype: "Server Script", Label: "Server Scripts", Shipped: true,
-		Place: serverScriptPlace, Style: StyleServerScript,
+		Place: serverScriptPlace, PlaceFields: []string{"script_type", "reference_doctype", "module"},
+		Style:   StyleServerScript,
 		Setting: func(e *sitetoml.Entities) *bool { return &e.ServerScript },
 	},
 	{
 		Type: EntityReport, Doctype: "Report", Label: "Reports", Shipped: true,
-		ListFilters: map[string]any{"is_standard": "No"}, Place: moduleOf("ref_doctype"), FolderPerDoc: true,
+		ListFilters: map[string]any{"is_standard": "No"}, Place: moduleOf("ref_doctype"),
+		PlaceFields: []string{"ref_doctype"}, FolderPerDoc: true,
 		RowNoun: "column", Style: StyleReport,
 		Setting: func(e *sitetoml.Entities) *bool { return &e.Report },
 	},
 	{
 		Type: EntityPrintFormat, Doctype: "Print Format", Label: "Print Formats", Shipped: true,
 		ListFilters: map[string]any{"standard": "No"}, Place: moduleOf("doc_type"),
-		Setting: func(e *sitetoml.Entities) *bool { return &e.PrintFormat },
+		PlaceFields: []string{"doc_type"},
+		Setting:     func(e *sitetoml.Entities) *bool { return &e.PrintFormat },
 	},
 	{
 		Type: EntityWorkflow, Doctype: "Workflow", Label: "Workflows", Shipped: true,
-		Place: moduleOf("document_type"), RowNoun: "state", Style: StyleWorkflow,
+		Place: moduleOf("document_type"), PlaceFields: []string{"document_type"},
+		RowNoun: "state", Style: StyleWorkflow,
 		Setting: func(e *sitetoml.Entities) *bool { return &e.Workflow },
 	},
 	{
 		Type: EntityNotification, Doctype: "Notification", Label: "Notifications", Shipped: true,
-		Place: moduleOf("document_type"), Style: StyleNotification,
+		Place: moduleOf("document_type"), PlaceFields: []string{"document_type"},
+		Style:   StyleNotification,
 		Setting: func(e *sitetoml.Entities) *bool { return &e.Notification },
 	},
 	{
