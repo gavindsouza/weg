@@ -216,3 +216,27 @@ func TestCloneWritesExportCredentialsOnlyOutsideTheStore(t *testing.T) {
 		})
 	}
 }
+
+// A clone with credentials from the flags writes them into the export, and
+// nothing that write leaves behind, such as a lock file, reaches the index
+// or any commit, with history or without.
+func TestCloneCommitsNoLockFile(t *testing.T) {
+	for _, noHistory := range []bool{false, true} {
+		t.Run(map[bool]string{false: "history", true: "no history"}[noHistory], func(t *testing.T) {
+			s := newSequence(t)
+			m := creds.New(creds.Options{
+				Getenv: func(string) string { return "" }, GOOS: "linux", ConfigDir: t.TempDir(), Keyring: &trapKeyring{},
+			})
+			s.clone(CloneOptions{NoHistory: noHistory, Creds: m})
+			if _, err := os.Stat(filepath.Join(s.dir, ".weg", "credentials.toml")); err != nil {
+				t.Fatalf("the clone wrote no export credentials: %v", err)
+			}
+			paths := gitRun(t, s.dir, "ls-files") + "\n" + gitRun(t, s.dir, "log", "--all", "--name-only", "--format=")
+			for _, p := range strings.Fields(paths) {
+				if strings.HasSuffix(p, ".lock") || strings.HasSuffix(p, "credentials.toml") {
+					t.Errorf("the clone tracks %s", p)
+				}
+			}
+		})
+	}
+}

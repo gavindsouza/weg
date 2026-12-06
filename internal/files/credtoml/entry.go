@@ -133,12 +133,14 @@ func ReadExport(dir string) (Entry, bool, error) {
 }
 
 // WriteExport replaces the [auth] table of the export-local
-// .weg/credentials.toml at dir and keeps every other table.
+// .weg/credentials.toml at dir and keeps every other table. Only the clone
+// that creates the export writes it, so it takes no lock: a lock file would
+// sit in the export's work tree and end up in its first commit.
 func WriteExport(dir string, e Entry) error {
 	if err := checkStore(exportPath(dir), e.Store, "[auth]"); err != nil {
 		return err
 	}
-	return update(exportPath(dir), func(doc map[string]any, _ File) (bool, error) {
+	return rewrite(exportPath(dir), func(doc map[string]any, _ File) (bool, error) {
 		doc["auth"] = e
 		return true, nil
 	})
@@ -156,6 +158,11 @@ func update(path string, edit func(doc map[string]any, f File) (bool, error)) (e
 			err = errors.Join(err, errs.Failure(errs.CodeFailure, "unlock "+path, uerr))
 		}
 	}()
+	return rewrite(path, edit)
+}
+
+// rewrite is the read-modify-write of update without the lock.
+func rewrite(path string, edit func(doc map[string]any, f File) (bool, error)) error {
 	f, doc, err := load(path)
 	if err != nil {
 		return err

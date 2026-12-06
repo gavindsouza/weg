@@ -421,6 +421,26 @@ func TestExportRoundTrip(t *testing.T) {
 	}
 }
 
+// The export's .weg directory is in the work tree the clone commits, so a
+// write there leaves nothing behind but the credentials file itself.
+func TestWriteExportLeavesOnlyTheCredentialsFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := WriteExport(dir, Entry{APIKey: "k", APISecret: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(exportPath(dir)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if len(names) != 1 || names[0] != "credentials.toml" {
+		t.Errorf(".weg holds %q, want only credentials.toml", names)
+	}
+}
+
 func TestExportReadsPrePhaseFile(t *testing.T) {
 	dir := t.TempDir()
 	const prePhaseExport = "[auth]\n  api_key = \"k\"\n  api_secret = \"s\"\n  username = \"\"\n  password = \"\"\n"
