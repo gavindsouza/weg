@@ -7,7 +7,7 @@
 #   4  remote/export, frappe/target, services, toolchain, selfupdate
 #   5  remote/history, remote/sitebranch
 #   6  remote/pull, remote/push, env
-#   7  cli/cmdutil, cli/*
+#   7  cli/cmdutil, cli/*  (cli/shell: shell-access commands)
 #
 # docs/adr/0019 records why export sits below history.
 #
@@ -66,6 +66,10 @@ components:
   # reaches legacy code.
   cliremote:
     in: internal/cli/remote
+
+  # The top-level shell-access commands (call, doc, db, py, exec, bench).
+  clishell:
+    in: internal/cli/shell
 
   sitetoml:
     in: internal/files/sitetoml
@@ -338,6 +342,15 @@ deps:
       - progress
       - pull
       - push
+  clishell:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - frappe
+      - frappetarget
   # The bridge: the one strict component that may reach legacy code. It
   # mounts the legacy command tree until phase 13 drains it.
   cli:

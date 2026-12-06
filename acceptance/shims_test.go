@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/gavindsouza/weg/internal/iostreams"
 	"github.com/gavindsouza/weg/internal/run"
@@ -34,6 +35,9 @@ func fakeTool(name string, s *iostreams.IOStreams, args []string) int {
 		return 1
 	}
 	env := "FAKE_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
+	if dir, argv, ok := devboxPassThrough(name, env, args); ok {
+		return passThrough(s, dir, argv)
+	}
 	if file := os.Getenv(env + "_STDOUT"); file != "" {
 		data, err := readWorkFile(file)
 		if err != nil {
@@ -52,6 +56,53 @@ func fakeTool(name string, s *iostreams.IOStreams, args []string) int {
 		return 1
 	}
 	return n
+}
+
+// devboxPassThrough reports the directory and command of a
+// `devbox run -c <dir> -- <prog> args...` call the shim runs for real. It
+// does so only when the script set no FAKE_DEVBOX_STDOUT, so the scripts
+// that fake devbox's output keep doing so.
+func devboxPassThrough(name, env string, args []string) (dir string, argv []string, ok bool) {
+	if name != "devbox" || os.Getenv(env+"_STDOUT") != "" {
+		return "", nil, false
+	}
+	if len(args) < 5 || args[0] != "run" || args[1] != "-c" || args[3] != "--" {
+		return "", nil, false
+	}
+	return args[2], args[4:], true
+}
+
+// passThrough runs argv in dir as a child of the shim, as devbox does in
+// its project: with the shim's own streams and environment, and with
+// descriptor 3 handed on when the caller opened one and
+// FAKE_DEVBOX_CLOSE_FD3 is not 1, which stands in for a wrapper that closes
+// it. The shim cannot exec in place, which forbidigo bans.
+func passThrough(s *iostreams.IOStreams, dir string, argv []string) int {
+	cmd := run.Cmd{
+		Name: argv[0], Args: argv[1:], Dir: dir, Env: os.Environ(),
+		Stdin: s.In, Stdout: s.Out, Stderr: s.ErrOut,
+	}
+	var st syscall.Stat_t
+	if syscall.Fstat(3, &st) == nil {
+		if os.Getenv("FAKE_DEVBOX_CLOSE_FD3") == "1" {
+			// The shim inherited the descriptor without close-on-exec, so
+			// it would reach the child unless it is marked.
+			syscall.CloseOnExec(3)
+		} else {
+			cmd.ExtraFiles = []*os.File{os.NewFile(3, "fd3")}
+		}
+	}
+	err := run.Exec{}.Run(context.Background(), cmd)
+	var exit *run.ExitError
+	switch {
+	case err == nil:
+		return 0
+	case errors.As(err, &exit) && exit.Code > 0:
+		return exit.Code
+	default:
+		_, _ = fmt.Fprintf(s.ErrOut, "devbox (fake): %v\n", err)
+		return 1
+	}
 }
 
 // readWorkFile reads a file inside the script's $WORK, so a fake tool can

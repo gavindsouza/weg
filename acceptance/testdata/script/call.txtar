@@ -1,13 +1,20 @@
 # Contract: call is the top-level command for a whitelisted method, taking
-# key=value arguments; --json gives the result as JSON on stdout.
-env FAKE_DEVBOX_STDOUT=$WORK/todo.json
+# key=value arguments; --json gives the result as JSON on stdout. The bench's
+# Python answers on descriptor 3 through the devbox shim, which hands it on.
+chmod 755 bench/env/bin/python
 cd bench
 exits 0 weg call frappe.client.get doctype=ToDo name=x --json --site site1.localhost
 stdout-json name status
 ! stderr .
+grep '"verb":"call"' $CALLS/request.json
+grep '"method":"frappe.client.get"' $CALLS/request.json
+grep '"doctype":"ToDo"' $CALLS/request.json
+grep '"name":"x"' $CALLS/request.json
 
--- todo.json --
-{"success": true, "data": {"doctype": "ToDo", "name": "x", "status": "Open"}}
+-- bench/env/bin/python --
+#!/bin/sh
+cat >"$CALLS/request.json"
+printf '%s\n' '{"ok":true,"channel":"fd3","data":{"doctype":"ToDo","name":"x","status":"Open"}}' >&3
 -- bench/weg.toml --
 [bench]
 name = "bench"

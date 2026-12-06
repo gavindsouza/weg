@@ -10,6 +10,7 @@ import (
 
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
 	cliremote "github.com/gavindsouza/weg/internal/cli/remote"
+	clishell "github.com/gavindsouza/weg/internal/cli/shell"
 	internalconfig "github.com/gavindsouza/weg/internal/config"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/prompt"
@@ -118,6 +119,10 @@ func Root(f *cmdutil.Factory) *cobra.Command {
 		r := cliremote.NewCmdRemote(f)
 		r.GroupID = groupDeployment
 		rootCmd.AddCommand(r)
+
+		c := clishell.NewCmdCall(f, nil)
+		c.GroupID = groupSiteData
+		rootCmd.AddCommand(c)
 	})
 	return rootCmd
 }
