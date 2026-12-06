@@ -103,7 +103,7 @@ func (e *engine) connectExport(
 	e.note("Connecting to %s...\n", config.Site.URL)
 	client := remote.NewClient(config.Site.URL, cred.Key, cred.Secret.Reveal())
 	if err := client.Ping(ctx); err != nil {
-		return nil, fmt.Errorf("failed to connect: %w", err)
+		return nil, remote.Classify("connect", err)
 	}
 	e.step("Connected")
 	return client, nil
@@ -125,7 +125,7 @@ func (e *engine) fetchSite(ctx context.Context, client *remote.Client, config *r
 	f := &fetched{syncedAt: time.Now(), fetcher: history.NewFetcher(client, config)}
 	result, err := f.fetcher.FetchAll(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch: %w", err)
+		return nil, remote.Classify("fetch", err)
 	}
 	f.result = result
 	return f, nil

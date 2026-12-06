@@ -245,7 +245,7 @@ func (e *engine) connect(ctx context.Context, c *cloneJob) error {
 	e.note("Connecting to %s...\n", c.siteURL)
 	c.client = remote.NewClient(c.siteURL, c.apiKey, c.apiSecret)
 	if err := c.client.Ping(ctx); err != nil {
-		return fmt.Errorf("failed to connect to site: %w", err)
+		return remote.Classify("connect", err)
 	}
 	e.step("Connected")
 	return e.offerToSave(ctx, c)
@@ -362,7 +362,7 @@ func (e *engine) fetch(ctx context.Context, c *cloneJob) error {
 	c.fetcher = history.NewFetcher(c.client, c.config)
 	result, err := c.fetcher.FetchAll(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to fetch customizations: %w", err)
+		return remote.Classify("fetch customizations", err)
 	}
 	c.result = result
 	for name, info := range result.Modules {

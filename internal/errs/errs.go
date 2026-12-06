@@ -44,6 +44,13 @@ const (
 	// CodeKeyringTimeout is a keyring call that did not answer in time
 	// (exit 1, retryable).
 	CodeKeyringTimeout = "keyring_timeout"
+	// CodeSiteUnreachable is a request that never got an answer from the
+	// site: DNS, refused connection, TLS or timeout (exit 1, retryable).
+	CodeSiteUnreachable = "site_unreachable"
+	// CodeSiteAuth is a site that refused the API key (exit 1).
+	CodeSiteAuth = "site_auth"
+	// CodeSiteError is any other error status from the site (exit 1).
+	CodeSiteError = "site_error"
 )
 
 // Error is a failure with a stable code and an exit status.

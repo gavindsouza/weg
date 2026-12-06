@@ -54,8 +54,12 @@ func TestPullInterruptedWithNoReplayedCommitsChangesNothing(t *testing.T) {
 	requireSameState(t, before, sc.snapshot())
 	requireNoReplayLeft(t, sc.dir, false)
 
-	if _, err = sc.pull(PullOptions{}); err != nil {
+	rerun := &recorder{}
+	if _, err = sc.pull(PullOptions{Events: rerun}); err != nil {
 		t.Fatalf("rerun: %v", err)
+	}
+	if !rerun.has(EventStep, "Connected") {
+		t.Errorf("the rerun did not reach the site: %v", rerun.events)
 	}
 	got, err := os.ReadFile(filepath.Join(sc.dir, "projects", "server_script", "calc.json"))
 	if err != nil || !strings.Contains(string(got), "x = 2") {
@@ -86,8 +90,12 @@ func TestCloneInterruptedBeforeTheReconcileCommitLeavesAnUnbornBranch(t *testing
 		t.Errorf("%s commits after the interrupt, want an unborn branch", out)
 	}
 
-	if err := sc.clone(CloneOptions{}); err != nil {
+	rerun := &recorder{}
+	if err := sc.clone(CloneOptions{Events: rerun}); err != nil {
 		t.Fatalf("rerun: %v", err)
+	}
+	if !rerun.has(EventStep, "Connected") {
+		t.Errorf("the rerun did not reach the site: %v", rerun.events)
 	}
 	if !slices.ContainsFunc(sc.site.requests(), func(r string) bool {
 		return strings.HasPrefix(r, "GET /api/resource/Server Script?")
