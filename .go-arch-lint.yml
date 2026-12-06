@@ -68,6 +68,9 @@ components:
   credtoml:
     in: internal/files/credtoml
 
+  state:
+    in: internal/files/state
+
   creds:
     in: internal/creds
 
@@ -179,6 +182,10 @@ deps:
       - errs
       - fsutil
   credtoml:
+    mayDependOn:
+      - errs
+      - fsutil
+  state:
     mayDependOn:
       - errs
       - fsutil
