@@ -31,7 +31,7 @@ Daily Development:
 
 Site & Data:
   call        Call a whitelisted Frappe method
-  db          Database operations
+  db          Run SQL and open the database shell
   doc         Read, create, change and delete documents
   exec        Run a command in the bench context
   py          Run Python with frappe context pre-loaded
@@ -44,7 +44,7 @@ Apps:
   update      Update apps to latest versions
 
 Deployment:
-  bench       Run bench commands
+  bench       Run Frappe's bench commands
   remote      Work with remote Frappe sites
 
 Weg Itself:

@@ -107,6 +107,9 @@ const (
 	// CodeFrappeError is any other exception raised on the site, by Frappe,
 	// an app or the user's code (exit 1). The message names its type.
 	CodeFrappeError = "frappe_error"
+	// CodeExitStatus is a child process weg ran for the user, such as a
+	// bench command, that exited non-zero. The exit status is the child's.
+	CodeExitStatus = "exit_status"
 )
 
 // Error is a failure with a stable code and an exit status.

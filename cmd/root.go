@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
+	clidb "github.com/gavindsouza/weg/internal/cli/db"
 	clidoc "github.com/gavindsouza/weg/internal/cli/doc"
 	cliremote "github.com/gavindsouza/weg/internal/cli/remote"
 	clishell "github.com/gavindsouza/weg/internal/cli/shell"
@@ -17,7 +18,6 @@ import (
 	"github.com/gavindsouza/weg/internal/prompt"
 
 	"github.com/gavindsouza/weg/cmd/app"
-	"github.com/gavindsouza/weg/cmd/db"
 	"github.com/gavindsouza/weg/cmd/log"
 	"github.com/gavindsouza/weg/cmd/site"
 	"github.com/spf13/cobra"
@@ -125,6 +125,14 @@ func Root(f *cmdutil.Factory) *cobra.Command {
 		d := clidoc.NewCmdDoc(f)
 		d.GroupID = groupSiteData
 		rootCmd.AddCommand(d)
+
+		db := clidb.NewCmdDB(f)
+		db.GroupID = groupSiteData
+		rootCmd.AddCommand(db)
+
+		b := clishell.NewCmdBench(f, nil)
+		b.GroupID = groupDeployment
+		rootCmd.AddCommand(b)
 	})
 	return rootCmd
 }
@@ -145,8 +153,6 @@ func init() {
 
 	// Add subcommand groups
 	rootCmd.AddCommand(app.AppCmd)
-	// Note: benchCmd is registered in cmd/bench.go (passthrough to bench CLI)
-	rootCmd.AddCommand(db.DbCmd)
 	rootCmd.AddCommand(log.LogCmd)
 	rootCmd.AddCommand(site.SiteCmd)
 
@@ -166,9 +172,8 @@ func init() {
 	}{
 		{groupGettingStarted, []*cobra.Command{newCmd, initCmd, bootstrapCmd}},
 		{groupDailyDev, []*cobra.Command{startCmd, stopCmd, restartCmd, statusCmd, syncCmd, testCmd, log.LogCmd, doctorCmd}},
-		{groupSiteData, []*cobra.Command{site.SiteCmd, db.DbCmd, pyCmd, execCmd}},
+		{groupSiteData, []*cobra.Command{site.SiteCmd, pyCmd, execCmd}},
 		{groupApps, []*cobra.Command{addCmd, removeCmd, app.AppCmd, updateCmd}},
-		{groupDeployment, []*cobra.Command{benchCmd}},
 		{groupWegItself, []*cobra.Command{selfCmd, versionCmd, convertCmd}},
 	} {
 		for _, c := range gc.cmds {

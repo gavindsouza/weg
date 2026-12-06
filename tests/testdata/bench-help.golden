@@ -1,20 +1,20 @@
-Run bench CLI commands in the current project context.
+Run one of Frappe's own commands in the bench's Python.
+
+Everything after bench goes to Frappe unchanged, flags included. The command
+runs in the bench's own environment, behind devbox when the bench has a
+devbox.json. A command that acts on one site (migrate, console, backup and
+so on) gets the site from WEG_SITE or the project's default unless you pass
+--site yourself. The terminal is handed to the command, so Ctrl-C reaches it,
+and weg exits with the command's status.
 
 Examples:
-  weg bench migrate           # Run migrations
-  weg bench console           # Open Python console
-  weg bench list-apps         # List installed apps
-  weg bench frappe --help     # Show all frappe commands
+  weg bench migrate
+  weg bench --site dev.localhost console
+  weg bench list-apps
+  weg bench frappe --help
 
 Usage:
-  weg bench [flags]
-  weg bench [command]
-
-Available Commands:
-  current     Show current bench
-  drop        Remove a bench
-  list        List all weg-managed benches
-  new         Create a new traditional bench
+  weg bench <command> [args...] [flags]
 
 Flags:
   -h, --help   help for bench
@@ -28,5 +28,3 @@ Global Flags:
   -q, --quiet                     Suppress non-essential output
   -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
   -y, --yes                       Assume yes for all prompts
-
-Use "weg bench [command] --help" for more information about a command.

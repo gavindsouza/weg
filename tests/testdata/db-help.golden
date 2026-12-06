@@ -1,18 +1,20 @@
-Database management commands.
+Run SQL on the site's database or open its database shell.
+
+Both commands are local only: a remote site has no SQL access, so --url is
+refused with exit code 2. Migrations are Frappe's own command:
+weg bench migrate.
 
 Examples:
-  weg db migrate                    # Run migrations
-  weg db console                    # Open database shell
-  weg db backup                     # Backup database
-  weg db restore backup.sql.gz      # Restore from backup
+  weg db query 'SELECT name FROM tabUser LIMIT 5'
+  weg db query --write "UPDATE tabToDo SET status = 'Closed'"
+  weg db console
 
 Usage:
   weg db [command]
 
 Available Commands:
-  console     Open database shell
-  migrate     Run database migrations
-  query       Run SQL query against database
+  console     Open the site's database shell
+  query       Run a SQL statement, read-only unless --write
 
 Flags:
   -h, --help   help for db

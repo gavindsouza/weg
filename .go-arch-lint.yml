@@ -71,6 +71,10 @@ components:
   clishell:
     in: internal/cli/shell
 
+  # The db command group.
+  clidb:
+    in: internal/cli/db
+
   # The doc command group.
   clidoc:
     in: internal/cli/doc
@@ -355,6 +359,14 @@ deps:
       - run
       - frappe
       - frappetarget
+  clidb:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - frappe
   clishell:
     mayDependOn:
       - cmdutil

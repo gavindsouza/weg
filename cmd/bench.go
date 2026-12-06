@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"syscall"
 
-	"github.com/gavindsouza/weg/cmd/bench"
 	"github.com/spf13/cobra"
 )
 
@@ -69,9 +68,4 @@ Examples:
 		syscall.Exec(benchCli, execArgs, os.Environ())
 	},
 	DisableFlagParsing: true,
-}
-
-func init() {
-	benchCmd.AddCommand(bench.BenchCmd.Commands()...)
-	rootCmd.AddCommand(benchCmd)
 }
