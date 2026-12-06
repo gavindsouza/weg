@@ -16,18 +16,6 @@
 internal/config/        6  legacy config loader, replaced by the typed config package
 
 
-# Phase 9: bench, API and document commands move onto the new tree.
-cmd/api/              9  api commands, rewritten on the new cli root
-cmd/bench/            9  bench subcommands, rewritten on the new cli root
-cmd/db/               9  db commands, rewritten on the new cli root
-cmd/doc/              9  doc commands, rewritten on the new cli root
-cmd/doctype/          9  doctype commands, rewritten on the new cli root
-internal/api/         9  Frappe REST client, replaced by the new frappe client
-cmd/bench.go          9  bench passthrough command
-cmd/bench_runner.go   9  bench process runner, replaced by the run package
-cmd/exec.go           9  exec passthrough command
-cmd/py.go             9  python passthrough command
-
 # Phase 10: lifecycle, apps, sites and services move onto the new tree.
 cmd/app/                    10  app commands, rewritten on the new cli root
 cmd/log/                    10  log commands, rewritten on the new cli root

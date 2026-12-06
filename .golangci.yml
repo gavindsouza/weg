@@ -224,16 +224,6 @@ linters:
     paths:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
       - ^internal/config/
-      - ^cmd/api/
-      - ^cmd/bench/
-      - ^cmd/db/
-      - ^cmd/doc/
-      - ^cmd/doctype/
-      - ^internal/api/
-      - ^cmd/bench\.go$
-      - ^cmd/bench_runner\.go$
-      - ^cmd/exec\.go$
-      - ^cmd/py\.go$
       - ^cmd/app/
       - ^cmd/log/
       - ^cmd/site/
@@ -302,16 +292,6 @@ formatters:
     paths:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
       - ^internal/config/
-      - ^cmd/api/
-      - ^cmd/bench/
-      - ^cmd/db/
-      - ^cmd/doc/
-      - ^cmd/doctype/
-      - ^internal/api/
-      - ^cmd/bench\.go$
-      - ^cmd/bench_runner\.go$
-      - ^cmd/exec\.go$
-      - ^cmd/py\.go$
       - ^cmd/app/
       - ^cmd/log/
       - ^cmd/site/

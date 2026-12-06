@@ -151,19 +151,6 @@ components:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
       - internal/config
       - internal/config/**
-      - cmd/api
-      - cmd/api/**
-      - cmd/bench
-      - cmd/bench/**
-      - cmd/db
-      - cmd/db/**
-      - cmd/doc
-      - cmd/doc/**
-      - cmd/doctype
-      - cmd/doctype/**
-      - internal/api
-      - internal/api/**
-      - cmd
       - cmd/app
       - cmd/app/**
       - cmd/log
@@ -178,6 +165,7 @@ components:
       - internal/services/**
       - internal/state
       - internal/state/**
+      - cmd
       - tools
       - tools/**
       - internal/completion
