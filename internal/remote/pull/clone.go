@@ -27,6 +27,7 @@ import (
 	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/sitebranch"
 	"github.com/gavindsouza/weg/internal/run"
 )
 
@@ -591,7 +592,7 @@ func (e *engine) readStart(gitCtx context.Context, r *replay) error {
 		return nil
 	}
 	r.local = readLocalState(gitCtx, e.git, r.dir, r.site)
-	committed, err := export.ReadCommittedFilesAt(gitCtx, e.git, r.dir, r.site.start)
+	committed, err := export.ReadCommittedFilesAt(gitCtx, e.git, r.dir, r.site.Start)
 	if err != nil {
 		return fmt.Errorf("failed to read the committed export: %w", err)
 	}
@@ -883,13 +884,13 @@ type localState struct {
 // work a push has yet to send: what HEAD changed since the site branch's
 // start, and what is not committed.
 func readLocalState(ctx context.Context, git gitx.Git, dir string, s siteRef) localState {
-	st := localState{changed: make(map[string]bool), hasBaseline: s.baseline}
+	st := localState{changed: make(map[string]bool), hasBaseline: s.Baseline}
 	if git.Head(ctx, dir) == "" {
 		return st
 	}
 	revs := [][]string{{"HEAD"}}
-	if s.start != "" {
-		revs = append(revs, []string{s.start, "HEAD"})
+	if s.Start != "" {
+		revs = append(revs, []string{s.Start, "HEAD"})
 	}
 	for _, r := range revs {
 		out, err := git.DiffNameOnly(ctx, dir, "", r...)
@@ -897,7 +898,7 @@ func readLocalState(ctx context.Context, git gitx.Git, dir string, s siteRef) lo
 			st.err = errs.Failure(errs.CodeGit, "git diff failed: could not list local changes", err)
 			return st
 		}
-		for _, p := range nulSplit(out) {
+		for _, p := range sitebranch.NulSplit(out) {
 			st.changed[p] = true
 			// Work on a sibling file is work on its document.
 			if doc, ok := export.EntityOfSibling(p); ok {

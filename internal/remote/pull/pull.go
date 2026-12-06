@@ -194,7 +194,7 @@ func (e *engine) windowEnd(
 
 // dryRun plans what a pull would write and remove, changing nothing.
 func (e *engine) dryRun(ctx context.Context, dir string, site siteRef, f *fetched) (*DryRun, error) {
-	committed, err := export.ReadCommittedFilesAt(ctx, e.git, dir, site.start)
+	committed, err := export.ReadCommittedFilesAt(ctx, e.git, dir, site.Start)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +233,7 @@ func (e *engine) apply(
 func (e *engine) pullSnapshot(
 	ctx context.Context, dir string, config *remote.SiteConfig, site siteRef, f *fetched, message string,
 ) error {
-	committed, err := export.ReadCommittedFilesAt(ctx, e.git, dir, site.start)
+	committed, err := export.ReadCommittedFilesAt(ctx, e.git, dir, site.Start)
 	if err != nil {
 		return err
 	}

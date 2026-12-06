@@ -1,11 +1,11 @@
 # Layer map, checked by go-arch-lint (make arch).
 #
 #   0  errs, fsutil, iostreams, frappe/compat
-#   1  run, result
+#   1  run, result, remote/progress
 #   2  project, creds, files/*
 #   3  frappe, remote/site, remote/gitx
 #   4  remote/export, services, toolchain, selfupdate
-#   5  remote/history
+#   5  remote/history, remote/sitebranch
 #   6  remote/pull, remote/push, env
 #   7  cli/cmdutil, cli/*
 #
@@ -96,6 +96,12 @@ components:
 
   history:
     in: internal/remote/history
+
+  sitebranch:
+    in: internal/remote/sitebranch
+
+  progress:
+    in: internal/remote/progress
 
   pull:
     in: internal/remote/pull
@@ -240,6 +246,12 @@ deps:
       - site
       - gitx
       - export
+  sitebranch:
+    mayDependOn:
+      - errs
+      - site
+      - gitx
+      - export
   pull:
     mayDependOn:
       - errs
@@ -252,6 +264,8 @@ deps:
       - gitx
       - export
       - history
+      - sitebranch
+      - progress
       - creds
       - project
   # The bridge: the one strict component that may reach legacy code. It

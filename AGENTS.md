@@ -14,11 +14,11 @@ Lower layers never import higher ones; `go-arch-lint` enforces it.
 | Layer | Packages |
 |---|---|
 | 0 | `errs`, `fsutil`, `iostreams`, `frappe/compat` |
-| 1 | `run`, `result` |
+| 1 | `run`, `result`, `remote/progress` |
 | 2 | `project`, `creds`, `files/*` |
 | 3 | `frappe`, `remote/site`, `remote/gitx` |
 | 4 | `remote/export`, `services`, `toolchain`, `selfupdate` |
-| 5 | `remote/history`, `remote/workspace` |
+| 5 | `remote/history`, `remote/workspace`, `remote/sitebranch` |
 | 6 | `remote/pull`, `remote/push`, `env` |
 | 7 | `cli/cmdutil`, `cli/*` |
 | test | `_test.go` files only |
