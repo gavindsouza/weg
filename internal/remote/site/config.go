@@ -18,81 +18,30 @@ import (
 	"github.com/gavindsouza/weg/internal/files/sitetoml"
 )
 
-// SiteConfig represents the .weg/site.toml configuration
-type SiteConfig struct {
-	Site     SiteInfo               `toml:"site"`
-	Modules  map[string]ModuleInfo  `toml:"modules"`
-	Sync     SyncSettings           `toml:"sync"`
-	Versions map[string]VersionInfo `toml:"versions"`
-}
-
-// SiteInfo contains basic site information
-type SiteInfo struct {
-	URL      string             `toml:"url"`
-	Name     string             `toml:"name"`
-	ClonedAt time.Time          `toml:"cloned_at"`
-	Auth     AuthInfo           `toml:"auth"`
-	Frappe   FrappeInfo         `toml:"frappe"`
-	Apps     map[string]AppInfo `toml:"apps"`
-}
-
-// AuthInfo contains authentication method (credentials stored separately)
-type AuthInfo struct {
-	Method string `toml:"method"` // "api_key", "password", "oauth"
-}
-
-// FrappeInfo contains Frappe version information
-type FrappeInfo struct {
-	Version string `toml:"version"`
-}
-
-// AppInfo contains installed app information
-type AppInfo struct {
-	Version string `toml:"version"`
-}
-
-// ModuleInfo contains module sync configuration
-type ModuleInfo struct {
-	App  string `toml:"app"`
-	Sync bool   `toml:"sync"`
-}
-
-// SyncSettings contains sync configuration
-type SyncSettings struct {
-	LastSync time.Time          `toml:"last_sync"`
-	Entities EntitySyncSettings `toml:"entities"`
-	Exclude  ExcludeSettings    `toml:"exclude"`
-}
-
-// EntitySyncSettings controls which entity types to sync
-type EntitySyncSettings struct {
-	DocType        bool `toml:"doctype"`
-	CustomField    bool `toml:"custom_field"`
-	PropertySetter bool `toml:"property_setter"`
-	ClientScript   bool `toml:"client_script"`
-	ServerScript   bool `toml:"server_script"`
-	Report         bool `toml:"report"`
-	PrintFormat    bool `toml:"print_format"`
-	Workspace      bool `toml:"workspace"`
-	Notification   bool `toml:"notification"`
-	Workflow       bool `toml:"workflow"`
-	LetterHead     bool `toml:"letter_head"`
-	WebTemplate    bool `toml:"web_template"`
-	NumberCard     bool `toml:"number_card"`
-	Dashboard      bool `toml:"dashboard"`
-	DashboardChart bool `toml:"dashboard_chart"`
-}
-
-// ExcludeSettings contains exclusion patterns
-type ExcludeSettings struct {
-	Patterns []string `toml:"patterns"`
-}
-
-// VersionInfo tracks sync state for a file
-type VersionInfo struct {
-	Version  string    `toml:"version"`
-	Modified time.Time `toml:"modified"`
-}
+// The site.toml types live in internal/files/sitetoml; these names keep
+// the engine's callers unchanged.
+type (
+	// SiteConfig is the content of .weg/site.toml.
+	SiteConfig = sitetoml.Config
+	// SiteInfo describes the remote site the export was cloned from.
+	SiteInfo = sitetoml.Site
+	// AuthInfo names the authentication method.
+	AuthInfo = sitetoml.Auth
+	// FrappeInfo holds the site's Frappe version.
+	FrappeInfo = sitetoml.Frappe
+	// AppInfo holds the version of an installed app.
+	AppInfo = sitetoml.App
+	// ModuleInfo maps a module to the app it is exported into.
+	ModuleInfo = sitetoml.Module
+	// SyncSettings holds the sync settings and the last sync time.
+	SyncSettings = sitetoml.Sync
+	// EntitySyncSettings turns the sync of each entity type on or off.
+	EntitySyncSettings = sitetoml.Entities
+	// ExcludeSettings holds the patterns left out of the sync.
+	ExcludeSettings = sitetoml.Exclude
+	// VersionInfo is the sync state of one exported file.
+	VersionInfo = sitetoml.VersionInfo
+)
 
 // Credentials represents the .weg/credentials.toml file (gitignored)
 type Credentials struct {
@@ -157,16 +106,7 @@ func NewSiteConfig(url, name string) *SiteConfig {
 
 // LoadSiteConfig loads configuration from .weg/site.toml
 func LoadSiteConfig(dir string) (*SiteConfig, error) {
-	var config SiteConfig
-	if err := sitetoml.Load(dir, &config); err != nil {
-		return nil, err
-	}
-	return &config, nil
-}
-
-// Save writes the configuration to .weg/site.toml
-func (c *SiteConfig) Save(dir string) error {
-	return sitetoml.Save(dir, c)
+	return sitetoml.Load(dir)
 }
 
 // GlobalConfigDir returns the global config directory (~/.config/weg or $XDG_CONFIG_HOME/weg)

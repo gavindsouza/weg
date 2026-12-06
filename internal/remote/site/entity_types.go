@@ -6,8 +6,11 @@ Core entity types for syncing customizations from remote Frappe sites.
 
 package site
 
-// EntityType represents a type of syncable entity
-type EntityType string
+import "github.com/gavindsouza/weg/internal/files/sitetoml"
+
+// EntityType represents a type of syncable entity. It is the entity's key
+// in the [sync.entities] table of site.toml.
+type EntityType = sitetoml.EntityType
 
 const (
 	EntityDocType        EntityType = "doctype"
@@ -52,25 +55,4 @@ type FetchResult struct {
 	// (with the error): what belongs to them was placed under the catch-all
 	// module "_" instead of its own, so file paths are not where they would be.
 	ModuleLookupFailed []string
-}
-
-// Enabled reports whether an entity type is synced.
-func (e EntitySyncSettings) Enabled(et EntityType) bool {
-	return map[EntityType]bool{
-		EntityDocType:        e.DocType,
-		EntityCustomField:    e.CustomField,
-		EntityPropertySetter: e.PropertySetter,
-		EntityClientScript:   e.ClientScript,
-		EntityServerScript:   e.ServerScript,
-		EntityReport:         e.Report,
-		EntityPrintFormat:    e.PrintFormat,
-		EntityWorkflow:       e.Workflow,
-		EntityNotification:   e.Notification,
-		EntityLetterHead:     e.LetterHead,
-		EntityWorkspace:      e.Workspace,
-		EntityWebTemplate:    e.WebTemplate,
-		EntityNumberCard:     e.NumberCard,
-		EntityDashboard:      e.Dashboard,
-		EntityDashboardChart: e.DashboardChart,
-	}[et]
 }
