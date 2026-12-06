@@ -37,10 +37,13 @@ type Rewrite struct {
 // Result is what a push did: Written reached the site, Skipped needed no
 // write, Failed were refused by the site, Unsent were not tried after a
 // failure and Declined were held back because the person declined their
-// deletion. A dry run fills only Planned.
+// deletion. A dry run fills only Planned. SiteTip is the site branch's
+// tip after the push, which records what the site now holds of the
+// documents the push finished; for a dry run, its tip now.
 type Result struct {
 	Site       string    `json:"site"`
 	SiteBranch string    `json:"site_branch"`
+	SiteTip    string    `json:"site_tip"`
 	DryRun     bool      `json:"dry_run"`
 	Planned    []Item    `json:"planned"`
 	Written    []Item    `json:"written"`
@@ -136,8 +139,8 @@ func itemOf(c Change) Item {
 // send in Planned, and the ones held back in Declined.
 func DryRunResult(p *Prepared) *Result {
 	r := &Result{
-		Site: p.Plan.Config.Site.URL, SiteBranch: p.Plan.Branch.Branch, DryRun: true,
-		Excluded: p.Plan.Excluded,
+		Site: p.Plan.Config.Site.URL, SiteBranch: p.Plan.Branch.Branch, SiteTip: p.Plan.Branch.Start,
+		DryRun: true, Excluded: p.Plan.Excluded,
 	}
 	for _, c := range p.Changes {
 		if c.Declined {

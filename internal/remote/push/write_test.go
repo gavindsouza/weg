@@ -112,9 +112,9 @@ func itemNames(items []Item) []string {
 	return out
 }
 
-// without removes the entries of drop from the comma list list.
-func without(list string, drop ...string) string {
-	return strings.Join(slices.DeleteFunc(strings.Split(list, ","), func(s string) bool {
+// pushExcludesWithout is pushExcludes without the entries of drop.
+func pushExcludesWithout(drop ...string) string {
+	return strings.Join(slices.DeleteFunc(strings.Split(pushExcludes, ","), func(s string) bool {
 		return slices.Contains(drop, s)
 	}), ",")
 }
@@ -130,7 +130,7 @@ func seedScript(s *sitetest.Site, name string) {
 // site branch's, for a whole document, a row of a rows type and a Flow
 // record alike. The fake site fails the test on an update without one.
 func TestPushNeverUpdatesWithoutModified(t *testing.T) {
-	sc := cloneSiteExcluding(t, without(pushExcludes, "custom_field"), func(s *sitetest.Site) {
+	sc := cloneSiteExcluding(t, pushExcludesWithout("custom_field"), func(s *sitetest.Site) {
 		s.Seed("DocType", "Note", map[string]any{"module": "Projects"})
 		s.Seed("Custom Field", "Note-isbn", map[string]any{
 			"dt": "Note", "fieldname": "isbn", "label": "ISBN", "fieldtype": "Data", "is_system_generated": 0,
@@ -144,13 +144,7 @@ func TestPushNeverUpdatesWithoutModified(t *testing.T) {
 	})
 	sc.write(map[string]string{calcCode: "x = 4\n", "flow/flow_tool/echo.py": "return 1\n"})
 	sc.commit("edit three documents")
-
-	res := sc.mustPush(Options{})
-	want := []string{"Server Script calc", "Custom Field Note-isbn", "Flow Tool echo"}
-	got := itemNames(res.Written)
-	if !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) {
-		t.Fatalf("written %q, want %q", got, want)
-	}
+	// The site branch before the push: the push moves it on.
 	base := map[string]string{}
 	for _, p := range []string{calcJSON, "flow/flow_tool/echo.json"} {
 		doc := sc.readJSON(siteBranch, p)
@@ -158,6 +152,13 @@ func TestPushNeverUpdatesWithoutModified(t *testing.T) {
 	}
 	rows, _ := rowMaps(sc.readJSON(siteBranch, fieldsFile)["custom_fields"])
 	base["Custom Field/Note-isbn"], _ = rows[0]["modified"].(string)
+
+	res := sc.mustPush(Options{})
+	want := []string{"Server Script calc", "Custom Field Note-isbn", "Flow Tool echo"}
+	got := itemNames(res.Written)
+	if !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) {
+		t.Fatalf("written %q, want %q", got, want)
+	}
 	puts := sc.puts()
 	if len(puts) != len(base) {
 		t.Fatalf("updates of %d documents, want %d: %q", len(puts), len(base), sc.sent())
@@ -178,7 +179,7 @@ func TestPushNeverUpdatesWithoutModified(t *testing.T) {
 // in the reverse order (ADR 0013). The fake site refuses a write whose link
 // target is missing and a delete of a linked record, as Frappe does.
 func TestPushWritesFlowInDependencyOrder(t *testing.T) {
-	flowExcludes := without(pushExcludes, "flow_trigger", "flow_skill")
+	flowExcludes := pushExcludesWithout("flow_trigger", "flow_skill")
 	sc := cloneSiteExcluding(t, flowExcludes, func(s *sitetest.Site) {
 		s.SetMeta("Flow Trigger", map[string]sitetest.Field{
 			"agent": {Type: "Link", Options: "Flow Agent"}, "is_system_generated": {Type: "Check"},
@@ -403,7 +404,7 @@ func TestPushConflictDuringWrite(t *testing.T) {
 // When the site refuses document k of n, the push stops: the documents
 // before it are written, it failed with the site's message, the rest are
 // not sent, and the push exits 1 with push_incomplete. The edits stay in
-// the work tree and HEAD.
+// the work tree and HEAD, which gains only the merge recording a.
 func TestPushStopsAtTheFirstFailure(t *testing.T) {
 	sc := cloneSite(t, func(s *sitetest.Site) {
 		for _, name := range []string{"a", "b", "c"} {
@@ -441,8 +442,9 @@ func TestPushStopsAtTheFirstFailure(t *testing.T) {
 	if res.Failed[0].Code != errs.CodeSiteError {
 		t.Errorf("failed code %q", res.Failed[0].Code)
 	}
-	if gotHead, _ := sc.refs(); gotHead != head || sc.git("status", "--porcelain") != "" {
-		t.Errorf("the push moved HEAD or the work tree")
+	// HEAD moves only by the merge that records a's write (record.go).
+	if parent := sc.git("rev-parse", "HEAD^1"); parent != head || sc.git("status", "--porcelain") != "" {
+		t.Errorf("the push moved HEAD past its record merge or changed the work tree")
 	}
 	if data, _ := os.ReadFile(filepath.Join(sc.dir, "projects/server_script/b.py")); string(data) != "b = 2\n" {
 		t.Errorf("b.py holds %q, want the edit kept", data)

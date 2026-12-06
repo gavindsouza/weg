@@ -11,9 +11,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/remote/export"
+	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
@@ -24,7 +26,11 @@ import (
 // is written without the ones it links to: a TimestampMismatchError is a
 // conflict, refused with exit 3, and any other failure ends the push with
 // push_incomplete, exit 1. Either way the Result says what was written,
-// what failed and what was not sent, and comes back with the error.
+// what failed and what was not sent, and comes back with the error. After
+// the writes, whatever their outcome, the site branch records what the
+// site now holds of the documents the push finished and is merged into
+// HEAD's branch (record); a failure to record comes back as the error when
+// the writes succeeded, and as a warning when they did not.
 func Push(ctx context.Context, opts Options) (*Result, error) {
 	p, err := Preflight(ctx, opts)
 	if err != nil {
@@ -33,16 +39,33 @@ func Push(ctx context.Context, opts Options) (*Result, error) {
 	if opts.DryRun {
 		return DryRunResult(p), nil
 	}
-	w := &writer{p: p, r: newReporter(opts.Events), secrets: make(map[site.EntityType]site.Secrets)}
-	return w.run(ctx)
+	w := &writer{
+		p: p, r: newReporter(opts.Events), git: gitx.New(opts.Runner), now: opts.Now,
+		secrets: make(map[site.EntityType]site.Secrets),
+	}
+	if w.now == nil {
+		w.now = time.Now
+	}
+	res, err := w.run(ctx)
+	if recordErr := w.record(ctx); recordErr != nil {
+		if err == nil {
+			return res, recordErr
+		}
+		w.r.warn("%v", recordErr)
+	}
+	return res, err
 }
 
 // writer is one push's writes in progress.
 type writer struct {
 	p       *Prepared
 	r       reporter
+	git     gitx.Git
+	now     func() time.Time
 	res     *Result
 	secrets map[site.EntityType]site.Secrets
+	// finished are the changes the push is done with, in order.
+	finished []finished
 }
 
 // run writes the prepared changes in order and returns the result.
@@ -99,6 +122,7 @@ func (w *writer) write(ctx context.Context, c *Checked) error {
 		it.Name = name
 	}
 	w.res.Written = append(w.res.Written, it)
+	w.finished = append(w.finished, finished{c: c, name: it.Name, label: pastTense[it.Action]})
 	w.r.note("%s %s %s", pastTense[it.Action], it.Doctype, displayName(it))
 	w.checkRunAs(def, it, body, saved)
 	return nil
@@ -107,6 +131,7 @@ func (w *writer) write(ctx context.Context, c *Checked) error {
 // skip records c as needing no write.
 func (w *writer) skip(c *Checked, why string) {
 	w.res.Skipped = append(w.res.Skipped, itemOf(c.Change))
+	w.finished = append(w.finished, finished{c: c, name: c.Name, label: "skipped"})
 	w.r.note("skipped %s %s: %s", c.Doctype, displayName(itemOf(c.Change)), why)
 }
 

@@ -199,3 +199,48 @@ func (g Git) merge(ctx context.Context, dir, rev, ff string) error {
 	}
 	return err
 }
+
+// RecordMerge records rev as merged into HEAD's branch while keeping
+// HEAD's files, except take, checked out from rev, and drop, removed:
+// paths relative to dir. It is how a push brings what the site now holds
+// of the documents it wrote into the user's branch without touching
+// anything else, so a document the push did not write keeps its local
+// edit. The merge commit is dated date (any format git accepts; the
+// committer date matches), runs no hooks and is never signed. On a
+// failure the merge is aborted, leaving HEAD, the index and the work tree
+// as they were.
+func (g Git) RecordMerge(ctx context.Context, dir, rev, date, msg string, take, drop []string) error {
+	if err := checkRev(rev); err != nil {
+		return err
+	}
+	err := g.recordMerge(ctx, dir, rev, date, msg, take, drop)
+	if err == nil {
+		return nil
+	}
+	if _, merging := g.RevParse(ctx, dir, "MERGE_HEAD"); merging {
+		if abortErr := g.Run(ctx, dir, "merge", "--abort"); abortErr != nil {
+			err = errors.Join(err, abortErr)
+		}
+	}
+	return err
+}
+
+func (g Git) recordMerge(ctx context.Context, dir, rev, date, msg string, take, drop []string) error {
+	args := append(slices.Clone(mergeArgs), "--no-ff", "--no-commit", "-s", "ours", rev)
+	if err := g.Run(ctx, dir, args...); err != nil {
+		return err
+	}
+	if len(take) > 0 {
+		if err := g.RunPaths(ctx, dir, take, "checkout", "-q", rev); err != nil {
+			return err
+		}
+	}
+	if len(drop) > 0 {
+		if err := g.RunPaths(ctx, dir, drop, "rm", "-q", "--ignore-unmatch"); err != nil {
+			return err
+		}
+	}
+	c := g.cmd(dir, "commit", "--quiet", "--no-verify", "--no-gpg-sign", "--date="+date, "--message="+msg)
+	c.Env = append(c.Env, "GIT_COMMITTER_DATE="+date)
+	return g.run(ctx, c)
+}

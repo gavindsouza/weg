@@ -375,3 +375,130 @@ func TestCheckBranchName(t *testing.T) {
 		}
 	}
 }
+
+// RecordMerge keeps HEAD's files except the ones it takes from the site
+// branch and drops, in a merge commit with both parents and the given
+// date and message, never signed.
+func TestRecordMergeTakesAndDropsOnlyTheNamedPaths(t *testing.T) {
+	fastImportEnv(t)
+	dir := gitRepo(t)
+	base := commitFiles(t, dir, "base", map[string]string{
+		"a.json": "{}\n", "b.json": "{}\n", "c.json": "{}\n", "sub/d.json": "{}\n",
+	})
+	gitOut(t, dir, "update-ref", siteRef, base)
+	local := commitFiles(t, dir, "local edits", map[string]string{
+		"a.json": "{\"local\": 1}\n", "b.json": "{\"local\": 1}\n", "sub/d.json": "{\"local\": 1}\n",
+	})
+	site := commitOnRef(t, dir, map[string]string{"a.json": "{\"site\": 1}\n", "b.json": "{\"site\": 1}\n"})
+	gitOut(t, dir, "config", "commit.gpgSign", "true")
+
+	const date = "2026-12-07T10:00:00+01:00"
+	err := New(run.Exec{}).RecordMerge(t.Context(), dir, site, date, "Merge site",
+		[]string{"b.json"}, []string{"c.json", "gone.json"})
+	if err != nil {
+		t.Fatalf("RecordMerge: %v", err)
+	}
+	parents := strings.Fields(gitOut(t, dir, "log", "-1", "--format=%P"))
+	if !slices.Equal(parents, []string{local, site}) {
+		t.Errorf("merge parents %v, want [%s %s]", parents, local, site)
+	}
+	files := treeFiles(t, dir)
+	if files["a.json"] != "{\"local\": 1}\n" || files["b.json"] != "{\"site\": 1}\n" ||
+		files["sub/d.json"] != "{\"local\": 1}\n" {
+		t.Errorf("work tree after the merge: %q", files)
+	}
+	if _, ok := files["c.json"]; ok {
+		t.Errorf("c.json is still in the work tree")
+	}
+	if got := gitOut(t, dir, "log", "-1", "--format=%aI %cI %s"); got != date+" "+date+" Merge site\n" {
+		t.Errorf("merge commit %q", got)
+	}
+	assertClean(t, dir)
+}
+
+// From a subdirectory of the work tree, the paths RecordMerge takes and
+// drops are relative to it.
+func TestRecordMergeFromASubdirectory(t *testing.T) {
+	fastImportEnv(t)
+	dir := gitRepo(t)
+	base := commitFiles(t, dir, "base", map[string]string{
+		"sub/a.json": "{}\n", "sub/b.json": "{}\n", "a.json": "{}\n", "b.json": "{}\n",
+	})
+	gitOut(t, dir, "update-ref", siteRef, base)
+	site := commitOnRef(t, dir, map[string]string{"sub/a.json": "{\"site\": 1}\n", "a.json": "{\"site\": 1}\n"})
+
+	err := New(run.Exec{}).RecordMerge(t.Context(), filepath.Join(dir, "sub"), site, "2026-12-07T10:00:00Z",
+		"Merge site", []string{"a.json"}, []string{"b.json"})
+	if err != nil {
+		t.Fatalf("RecordMerge: %v", err)
+	}
+	files := treeFiles(t, dir)
+	if files["sub/a.json"] != "{\"site\": 1}\n" || files["a.json"] != "{}\n" || files["b.json"] != "{}\n" {
+		t.Errorf("work tree after the merge: %q", files)
+	}
+	if _, ok := files["sub/b.json"]; ok {
+		t.Errorf("sub/b.json is still in the work tree")
+	}
+	assertClean(t, dir)
+}
+
+// A RecordMerge that fails, here on a path the site branch lacks, aborts
+// the merge: HEAD, the index and the work tree are as before.
+func TestRecordMergeFailureAbortsTheMerge(t *testing.T) {
+	fastImportEnv(t)
+	dir := gitRepo(t)
+	base := commitFiles(t, dir, "base", map[string]string{"a.json": "{}\n"})
+	gitOut(t, dir, "update-ref", siteRef, base)
+	local := commitFiles(t, dir, "local edit", map[string]string{"a.json": "{\"local\": 1}\n"})
+	site := commitOnRef(t, dir, map[string]string{"a.json": "{\"site\": 1}\n"})
+	before := stateOf(t, dir)
+
+	err := New(run.Exec{}).RecordMerge(t.Context(), dir, site, "2026-12-07T10:00:00Z", "Merge site",
+		[]string{"a.json", "missing.json"}, nil)
+	if e, ok := errors.AsType[*errs.Error](err); !ok || e.Code != errs.CodeGit {
+		t.Fatalf("RecordMerge error %v, want a git failure", err)
+	}
+	if head := revOf(t, dir, "HEAD"); head != local {
+		t.Errorf("HEAD is %s, want %s", head, local)
+	}
+	if got := revOf(t, dir, "MERGE_HEAD"); got != "" {
+		t.Errorf("MERGE_HEAD is %s, want the merge aborted", got)
+	}
+	if after := stateOf(t, dir); after != before {
+		t.Errorf("repository changed:\nbefore %+v\nafter  %+v", before, after)
+	}
+}
+
+// RecordMerge's merge and commit run no hooks, sign nothing and never
+// stash, and the commit carries the date as both author and committer
+// date.
+func TestRecordMergeArgs(t *testing.T) {
+	t.Parallel()
+	f := &run.Fake{}
+	f.Register(`^git merge `, "", 0)
+	f.Register(`^git rev-parse --show-toplevel --show-prefix$`, "/w\n\n", 0)
+	f.Register(`^git checkout `, "", 0)
+	f.Register(`^git rm `, "", 0)
+	f.Register(`^git commit `, "", 0)
+	err := New(f).RecordMerge(t.Context(), "/w", "abc123", "2026-12-07T10:00:00Z", "Merge it",
+		[]string{"a.json"}, []string{"b.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := f.Calls()
+	if len(calls) != 6 {
+		t.Fatalf("got %d calls, want 6: %+v", len(calls), calls)
+	}
+	checkArgs(t, calls[0], "merge", "--quiet", "--no-edit", "--no-verify", "--no-gpg-sign", "--no-autostash",
+		"--no-ff", "--no-commit", "-s", "ours", "abc123")
+	checkArgs(t, calls[2], "checkout", "-q", "abc123", "--pathspec-from-file=-", "--pathspec-file-nul")
+	checkArgs(t, calls[4], "rm", "-q", "--ignore-unmatch", "--pathspec-from-file=-", "--pathspec-file-nul")
+	commit := calls[5]
+	checkCmd(t, commit, "/w")
+	checkArgs(t, commit, "commit", "--quiet", "--no-verify", "--no-gpg-sign", "--date=2026-12-07T10:00:00Z",
+		"--message=Merge it")
+	if !slices.Contains(commit.Env, "GIT_COMMITTER_DATE=2026-12-07T10:00:00Z") {
+		t.Error("the commit's Env lacks GIT_COMMITTER_DATE")
+	}
+	f.Verify(t)
+}
