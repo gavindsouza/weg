@@ -7,10 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	// Importing cmd registers every subcommand on the root "weg" command,
-	// so help output here matches the real binary (usage paths, global flags).
-	_ "github.com/gavindsouza/weg/cmd"
-	"github.com/gavindsouza/weg/cmd/site"
+	"github.com/gavindsouza/weg/cmd"
+	"github.com/gavindsouza/weg/internal/cli"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/spf13/cobra"
 )
@@ -41,12 +39,15 @@ func assertGolden(t *testing.T, name, got string) {
 	}
 }
 
-// rootCommand returns the fully-wired root "weg" command.
+// rootCommand returns the fully-wired root "weg" command, built as the
+// binary builds it, so help output here matches the real binary (usage
+// paths, global flags). The remote group exists only once the root has
+// its Factory.
 func rootCommand(t *testing.T) *cobra.Command {
 	t.Helper()
-	root := site.SiteCmd.Root()
+	root := cmd.Root(cli.NewFactory())
 	if root.Name() != "weg" {
-		t.Fatalf("expected site command to be attached to weg root, got %q", root.Name())
+		t.Fatalf("expected the weg root, got %q", root.Name())
 	}
 	return root
 }

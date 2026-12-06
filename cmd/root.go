@@ -6,7 +6,10 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"sync"
 
+	"github.com/gavindsouza/weg/internal/cli/cmdutil"
+	cliremote "github.com/gavindsouza/weg/internal/cli/remote"
 	internalconfig "github.com/gavindsouza/weg/internal/config"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/prompt"
@@ -17,7 +20,6 @@ import (
 	"github.com/gavindsouza/weg/cmd/doc"
 	"github.com/gavindsouza/weg/cmd/doctype"
 	"github.com/gavindsouza/weg/cmd/log"
-	"github.com/gavindsouza/weg/cmd/remote"
 	"github.com/gavindsouza/weg/cmd/site"
 	"github.com/spf13/cobra"
 )
@@ -101,8 +103,24 @@ Learn more at https://github.com/gavindsouza/weg`,
 	},
 }
 
-// Root returns the legacy root command for the internal/cli bridge.
-func Root() *cobra.Command { return rootCmd }
+// mountOnce guards the commands Root attaches, since the root is a package
+// value and every caller gets the same one.
+var mountOnce sync.Once
+
+// Root returns the legacy root command for the internal/cli bridge, with
+// the commands built from f attached on the first call.
+//
+// The new remote group is mounted here, not in internal/cli: legacy code
+// may import strict code, but internal/cli may not gain a path to the push,
+// pull and credentials packages that the remote commands reach.
+func Root(f *cmdutil.Factory) *cobra.Command {
+	mountOnce.Do(func() {
+		r := cliremote.NewCmdRemote(f)
+		r.GroupID = groupDeployment
+		rootCmd.AddCommand(r)
+	})
+	return rootCmd
+}
 
 func init() {
 	// Global persistent flags
@@ -126,7 +144,6 @@ func init() {
 	rootCmd.AddCommand(doc.DocCmd)
 	rootCmd.AddCommand(doctype.DoctypeCmd)
 	rootCmd.AddCommand(log.LogCmd)
-	rootCmd.AddCommand(remote.RemoteCmd)
 	rootCmd.AddCommand(site.SiteCmd)
 
 	// Group commands in the root help output
@@ -147,7 +164,7 @@ func init() {
 		{groupDailyDev, []*cobra.Command{startCmd, stopCmd, restartCmd, statusCmd, syncCmd, testCmd, log.LogCmd, doctorCmd}},
 		{groupSiteData, []*cobra.Command{site.SiteCmd, db.DbCmd, doc.DocCmd, doctype.DoctypeCmd, api.ApiCmd, pyCmd, execCmd}},
 		{groupApps, []*cobra.Command{addCmd, removeCmd, app.AppCmd, updateCmd}},
-		{groupDeployment, []*cobra.Command{remote.RemoteCmd, benchCmd}},
+		{groupDeployment, []*cobra.Command{benchCmd}},
 		{groupWegItself, []*cobra.Command{selfCmd, versionCmd, convertCmd}},
 	} {
 		for _, c := range gc.cmds {

@@ -40,15 +40,15 @@ func legacyChatter() cmdutil.Chatter {
 	}
 }
 
-// NewCmdRoot returns the root command. New commands attach here as
-// NewCmdX(f, nil) until the legacy tree is drained and a fresh root
-// replaces it.
+// NewCmdRoot returns the root command, with the commands built from f
+// attached. The legacy root mounts them (see cmd.Root) until the legacy
+// tree is drained and a fresh root replaces it.
 //
 // The legacy root object stays the root, rather than sitting under a new
 // one. A separate cobra root above it would change the help output, and
 // cobra runs only the nearest PersistentPreRunE (EnableTraverseRunHooks is
 // a process-wide switch), so the legacy -C handling and output setup would
 // stop running.
-func NewCmdRoot(_ *cmdutil.Factory) *cobra.Command {
-	return cmd.Root()
+func NewCmdRoot(f *cmdutil.Factory) *cobra.Command {
+	return cmd.Root(f)
 }
