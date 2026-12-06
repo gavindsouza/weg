@@ -299,12 +299,8 @@ pass "clone: exit 0"
 greet_holds clone 2
 in_export test -f .weg/site.toml || fail "clone: .weg/site.toml is missing"
 pass "clone: .weg/site.toml exists"
-# The clone writes the workspace's .gitignore and .pre-commit-config.yaml
-# after it checks out the site branch, and a pull's reconcile commit holds
-# only the site's state, so they stay untracked. Pinned here so a change to
-# it is noticed.
-workspace_files="?? .gitignore ?? .pre-commit-config.yaml"
-status clone "$workspace_files"
+# A clone and a pull commit everything they write: the tree is clean.
+status clone ""
 # The clone starts the document from the replayed state, not from its
 # creation: one commit for the edit, by its author.
 clone_commits="$(commits HEAD "$greet")"
@@ -329,7 +325,7 @@ greet_holds "pull 1" 3
 pulled="$(commits "$head..HEAD" "$greet")"
 expect "pull 1: new commits touching $greet" 1 "$(count "$pulled")"
 expect "pull 1: author of the $greet commit" "$dev_email" "$pulled"
-status "pull 1" "$workspace_files"
+status "pull 1" ""
 head="$(in_export git rev-parse HEAD)"
 reference_pull "pull 1"
 
@@ -349,7 +345,7 @@ added="$(in_export git log --diff-filter=A --format=%ae HEAD -- "$hello")"
 expect "pull 2: commits adding $hello" 1 "$(count "$added")"
 in_export grep -qF '// hello' "$hello" || fail "pull 2: $hello does not hold the script"
 pass "pull 2: $hello holds the script"
-status "pull 2" "$workspace_files"
+status "pull 2" ""
 reference_pull "pull 2"
 
 summary="$checks checks"

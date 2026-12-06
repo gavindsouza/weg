@@ -27,7 +27,6 @@ import (
 	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
-	"github.com/gavindsouza/weg/internal/remote/workspace"
 	"github.com/gavindsouza/weg/internal/run"
 )
 
@@ -419,16 +418,8 @@ func (e *engine) commitSnapshot(
 	return made, e.land(ctx, dir, s, w, clone)
 }
 
-// finish sets up the workspace and reports what was cloned.
+// finish reports what was cloned.
 func (e *engine) finish(c *cloneJob) {
-	// The workspace is set up after the site branch is checked out, so
-	// .gitignore and .pre-commit-config.yaml stay untracked.
-	e.step("Initializing workspace...")
-	if err := workspace.Init(c.dir); err != nil {
-		e.warn("Workspace setup incomplete: %v", err)
-	}
-	e.step("Workspace initialized")
-
 	for _, line := range []string{
 		"",
 		fmt.Sprintf("Cloned to %s/", c.dir),
@@ -515,10 +506,6 @@ func (e *engine) reconstructHistory(ctx context.Context, run historyRun) error {
 		return landErr
 	}
 	e.reportRemovals(r.removals)
-	if run.fromCommitted {
-		// Keep the workspace in step with the merged JSONs.
-		e.refreshWorkspace(run.dir)
-	}
 	if fallback != nil {
 		e.warn("history-fallback: committed the current state as a single snapshot; %s", fallback.retry)
 		return err

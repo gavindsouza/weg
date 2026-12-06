@@ -257,8 +257,6 @@ func (e *engine) pullSnapshot(
 		return err
 	}
 	e.reportRemovals(removals)
-	// Keep the workspace in step with the merged JSONs.
-	e.refreshWorkspace(dir)
 	if !made {
 		e.step("Already up to date")
 		return nil

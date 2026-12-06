@@ -284,6 +284,19 @@ func TestSiblingFilesCloneAndPull(t *testing.T) {
 	requireNoCodeInJSON(t, sc)
 }
 
+// A clone commits everything it writes: no file is left untracked for the
+// user to commit or ignore.
+func TestCloneLeavesNoUntrackedFiles(t *testing.T) {
+	sc := newScenario(t)
+	sc.site.docs["Server Script/Calc"] = scriptDoc("Calc", "x = 1")
+	if err := sc.clone(CloneOptions{}); err != nil {
+		t.Fatalf("clone: %v", err)
+	}
+	if out := sc.git("status", "--porcelain", "--untracked-files=all"); out != "" {
+		t.Errorf("git status after the clone:\n%s", out)
+	}
+}
+
 // docFiles returns the export path of a document and its sibling files'.
 func docFiles(path string) []string {
 	et, _ := history.EntityTypeOfPath(path)
