@@ -24,6 +24,12 @@ type Fetcher struct {
 	// moduleLookupFailed names the DocTypes whose module could not be read;
 	// what belongs to them was placed under the catch-all module.
 	moduleLookupFailed []string
+	// lists says, per DocType, whether the API user can list it: the 404
+	// rule's evidence, shared by the fetch and PlanStale.
+	lists *listCheck
+	// deletedDuringFetch names the documents listed and then answering 404
+	// while their DocType lists: deleted while the fetch ran.
+	deletedDuringFetch []string
 
 	// meta holds the doctype metas a replay has read (fieldTypes);
 	// metaFailed and metaUnread the doctypes whose meta could not be read,
@@ -40,6 +46,14 @@ func (f *Fetcher) skip(et site.EntityType, name string, err error) {
 		f.incomplete = make(map[site.EntityType][]string)
 	}
 	f.incomplete[et] = append(f.incomplete[et], fmt.Sprintf("%s (%v)", name, err))
+}
+
+// listing returns the fetcher's DocType list check, made on first use.
+func (f *Fetcher) listing() *listCheck {
+	if f.lists == nil {
+		f.lists = newListCheck(f.Client)
+	}
+	return f.lists
 }
 
 // NewFetcher creates a new entity fetcher
@@ -103,7 +117,7 @@ func (f *Fetcher) FetchAll(ctx context.Context) (*site.FetchResult, error) {
 		Apps:     make(map[string]site.AppInfo),
 	}
 
-	f.incomplete, f.moduleLookupFailed = nil, nil
+	f.incomplete, f.moduleLookupFailed, f.deletedDuringFetch = nil, nil, nil
 
 	result.FrappeVer = f.frappeVersion(ctx)
 	f.discoverModules(ctx, result)
@@ -124,6 +138,7 @@ func (f *Fetcher) FetchAll(ctx context.Context) (*site.FetchResult, error) {
 	}
 	result.Incomplete = f.incomplete
 	result.ModuleLookupFailed = f.moduleLookupFailed
+	result.DeletedDuringFetch = f.deletedDuringFetch
 
 	return result, nil
 }
@@ -195,6 +210,7 @@ func (f *Fetcher) fetchType(ctx context.Context, def site.EntityDef) ([]site.Ent
 	if err != nil {
 		return nil, err
 	}
+	f.listing().listed(def.Doctype)
 
 	var refs []string
 	for _, doc := range docs {
@@ -211,6 +227,10 @@ func (f *Fetcher) fetchType(ctx context.Context, def site.EntityDef) ([]site.Ent
 			continue
 		}
 		fullDoc, err := f.Client.GetDoc(ctx, def.Doctype, name)
+		if site.IsNotFound(err) && f.listing().canList(ctx, def.Doctype).kind == listable {
+			f.deletedDuringFetch = append(f.deletedDuringFetch, fmt.Sprintf("%s %q", def.Doctype, name))
+			continue
+		}
 		if err != nil {
 			f.skip(def.Type, name, err)
 			continue
@@ -248,6 +268,7 @@ func (f *Fetcher) fetchRows(ctx context.Context, def site.EntityDef) ([]site.Ent
 	if err != nil {
 		return nil, err
 	}
+	f.listing().listed(def.Doctype)
 
 	var refs, targets []string
 	byTarget := make(map[string][]map[string]any)

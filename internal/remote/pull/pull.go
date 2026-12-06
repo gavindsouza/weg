@@ -141,6 +141,7 @@ func (e *engine) fetchSite(ctx context.Context, client *remote.Client, config *r
 	if err != nil {
 		return nil, remote.Classify("fetch", err)
 	}
+	e.reportDeletedDuringFetch(result)
 	f.result = result
 	return f, nil
 }

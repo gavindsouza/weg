@@ -31,4 +31,10 @@ type FetchResult struct {
 	// (with the error): what belongs to them was placed under the catch-all
 	// module "_" instead of its own, so file paths are not where they would be.
 	ModuleLookupFailed []string
+
+	// DeletedDuringFetch names the documents ("<DocType> <name>") the fetch
+	// listed that then answered 404 while their DocType still lists: they
+	// were deleted while the fetch ran, so they are not in Entities and do
+	// not make the fetch incomplete.
+	DeletedDuringFetch []string
 }

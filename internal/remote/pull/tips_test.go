@@ -88,6 +88,10 @@ var pinnedTips = []struct{ pull, tip string }{
 	{"TestReplayWriterScenarios/three_commits_deep#1", "f2e2eb1530d118aeaab20052142529cb8eeb53dc"},
 	{"TestReplayWriterScenarios/unborn#1", "6062b947926fbc9b292be5c1211562555e46ef6d"},
 	{"TestReplayWriterScenarios/user_state#1", "75e921b4a990a283db60a45292a59c1a228f12e8"},
+	{"TestRule404KeepsWhenTheDocTypeDoesNotList#1", "eb57b5e71ca07d58c6b13a0004b1cafab2250b73"},
+	{"TestRule404KeepsWhenTheDocTypeIsAbsent#1", "25e1e8cd175a16b70b66f4eeea51d198963771e6"},
+	{"TestRule404RemovesWhenTheDocTypeLists#1", "f4ca2f6a44c2ffb3d874a697347aede4c44d9378"},
+	{"TestRule404SkipsADeletionTheDocTypeCannotConfirm#1", "25e1e8cd175a16b70b66f4eeea51d198963771e6"},
 }
 
 // pullOrdinals counts the pulls each running test has checked.

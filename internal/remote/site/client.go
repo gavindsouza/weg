@@ -89,6 +89,12 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
 }
 
+// IsForbidden reports whether err is a Frappe API 403 (no permission).
+func IsForbidden(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden
+}
+
 // DocListResponse represents a response from get_list
 type DocListResponse struct {
 	Data []map[string]any `json:"data"`

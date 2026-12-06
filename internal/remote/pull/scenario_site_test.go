@@ -95,7 +95,7 @@ func (s *scenarioSite) handleScenario(w http.ResponseWriter, r *http.Request) {
 		s.handle(w, r)
 	default:
 		doctype, isList := strings.CutPrefix(r.URL.Path, "/api/resource/")
-		if !isList || strings.Contains(doctype, "/") || r.Method != http.MethodGet {
+		if !isList || strings.Contains(doctype, "/") || r.Method != http.MethodGet || isListProbe(r.URL.Query()) {
 			s.handle(w, r)
 			return
 		}

@@ -136,6 +136,8 @@ func trashPage(t *testing.T, q url.Values, total int) []map[string]string {
 
 // planSite answers GetDoc from a table keyed "<doctype>/<name>": a status
 // and a body. Anything else is a 404, as for a record the site does not have.
+// A DocType's list (the 404 rule's probe) answers 200 with one row unless
+// the table has an answer keyed by the DocType.
 func planSite(t *testing.T, answers map[string]struct {
 	status int
 	body   string
@@ -145,6 +147,12 @@ func planSite(t *testing.T, answers map[string]struct {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimPrefix(r.URL.Path, "/api/resource/")
 		a, ok := answers[key]
+		if !ok && !strings.Contains(key, "/") {
+			a, ok = struct {
+				status int
+				body   string
+			}{http.StatusOK, `{"data": [{"name": "any"}]}`}, true
+		}
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			if _, err := fmt.Fprint(w, `{"exc_type": "DoesNotExistError"}`); err != nil {

@@ -56,7 +56,12 @@ type fakeHistorySite struct {
 	// listed are the doctypes a list request (GET /api/resource/<doctype>)
 	// answers 200 for, with the names of the docs of that doctype; a list
 	// request for any other doctype is unexpected.
-	listed       map[string]bool
+	listed map[string]bool
+	// listStatus, by doctype, is the status the one-row list probe
+	// (fields ["name"], limit_page_length 1) answers with: 403 when the
+	// API user may not list it, 404 when the site has no such DocType.
+	// Unset, the probe answers 200 with one row.
+	listStatus   map[string]int
 	versionCalls atomic.Int32 // Version requests come in parallel
 	// metaStatus, by doctype, is the status a field meta read
 	// (frappe.desk.form.load.getdoctype) answers with instead of siteMeta.
@@ -196,6 +201,10 @@ func pageRows(rows []map[string]any, q url.Values) []map[string]any {
 func (s *fakeHistorySite) serveDocument(w http.ResponseWriter, r *http.Request) {
 	rest, ok := strings.CutPrefix(r.URL.Path, "/api/resource/")
 	doctype, name, isDoc := strings.Cut(rest, "/")
+	if ok && !isDoc && r.Method == http.MethodGet && isListProbe(r.URL.Query()) {
+		s.serveListProbe(w, doctype)
+		return
+	}
 	if ok && !isDoc && r.Method == http.MethodGet && s.listed[doctype] {
 		s.reply(w, map[string]any{"data": s.names(doctype)})
 		return
@@ -214,6 +223,27 @@ func (s *fakeHistorySite) serveDocument(w http.ResponseWriter, r *http.Request) 
 	}
 	s.t.Errorf("unexpected request %s %s", r.Method, r.URL)
 	w.WriteHeader(http.StatusNotFound)
+}
+
+// isListProbe reports whether a list request is the probe a pull makes
+// to learn whether the API user can list a DocType: one row, its name.
+func isListProbe(q url.Values) bool {
+	return q.Get("fields") == `["name"]` && q.Get("limit_page_length") == "1"
+}
+
+// serveListProbe answers the list probe for doctype with its listStatus:
+// 403 as a PermissionError, 404 as a DoesNotExistError, unset as 200 with
+// one row.
+func (s *fakeHistorySite) serveListProbe(w http.ResponseWriter, doctype string) {
+	switch status := s.listStatus[doctype]; status {
+	case 0, http.StatusOK:
+		s.reply(w, map[string]any{"data": []map[string]any{{"name": "any"}}})
+	case http.StatusNotFound:
+		w.WriteHeader(status)
+		s.reply(w, map[string]any{"exc_type": "DoesNotExistError"})
+	default:
+		s.failWith(w, status)
+	}
 }
 
 // names lists the names of the site's documents of doctype, sorted, as a

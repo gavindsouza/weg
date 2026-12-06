@@ -355,6 +355,7 @@ func (e *engine) fetch(ctx context.Context, c *cloneJob) error {
 	if err != nil {
 		return remote.Classify("fetch customizations", err)
 	}
+	e.reportDeletedDuringFetch(result)
 	c.result = result
 	for name, info := range result.Modules {
 		if _, ok := c.config.Modules[name]; !ok {
@@ -825,6 +826,14 @@ func (e *engine) reportRemovals(removals []history.Removal) {
 	e.step("Removed %d files the site no longer has:", len(removals))
 	for _, r := range removals {
 		e.step("  - %s (%s)", r.Path, r.Reason)
+	}
+}
+
+// reportDeletedDuringFetch names the documents the fetch listed that were
+// deleted before it could read them.
+func (e *engine) reportDeletedDuringFetch(result *remote.FetchResult) {
+	if n := len(result.DeletedDuringFetch); n > 0 {
+		e.step("%d documents were deleted while the pull ran: %s", n, strings.Join(result.DeletedDuringFetch, "; "))
 	}
 }
 

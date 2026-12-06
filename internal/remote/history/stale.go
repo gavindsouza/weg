@@ -5,6 +5,11 @@ What a pull removes from the committed export. A list fetch can come back
 short (a page boundary shifting under an edit, a list narrowed by the API
 user's permissions, a document it could not read), so nothing is removed on
 the fetch's word: each record is asked for by name.
+
+A 404 for a record is not proof on its own: Frappe answers 404 for a
+DocType it does not have as well, and a record the API user may not see can
+look missing. A 404 counts as a deletion only when the same user can list
+the record's DocType.
 */
 
 package history
@@ -27,8 +32,14 @@ const probeWorkers = 8
 
 // RecordProbe is what the site says about one record right now (GetDoc).
 type RecordProbe struct {
-	Doc  map[string]any // the record, when the site returned it
-	Gone bool           // the site answered 404: it does not have the record
+	Doc map[string]any // the record, when the site returned it
+	// Gone is a 404 while the same API user can list the record's DocType:
+	// the site does not have the record.
+	Gone bool
+	// Hidden is a 404 that does not show the record is gone, and why: the
+	// API user cannot list its DocType, the site has no such DocType, or
+	// the list could not be asked.
+	Hidden string
 	// Err is any other answer (403, 429, 5xx, a timeout, a body that does
 	// not parse): the site's state is unknown.
 	Err error
@@ -39,6 +50,7 @@ type recordKey struct{ doctype, name string }
 // siteCheck asks the site for records by name, once each.
 type siteCheck struct {
 	client *site.Client
+	lists  *listCheck
 	mu     sync.Mutex
 	probes map[recordKey]RecordProbe
 }
@@ -51,9 +63,103 @@ func (c *siteCheck) ask(ctx context.Context, k recordKey) RecordProbe {
 	case err == nil:
 		return RecordProbe{Err: errors.New("the site answered without the record")}
 	case site.IsNotFound(err):
+		if why := c.lists.canList(ctx, k.doctype).hidden(k.doctype); why != "" {
+			return RecordProbe{Hidden: why}
+		}
 		return RecordProbe{Gone: true}
 	}
 	return RecordProbe{Err: err}
+}
+
+// listKind is what a DocType's list answers the API user.
+type listKind int
+
+const (
+	listable     listKind = iota // 200: the user can list it
+	noPermission                 // 403: the user may not list it
+	absent                       // 404: the site has no such DocType
+	listUnknown                  // anything else
+)
+
+// listAnswer is what a DocType's list answered, with the error when it is
+// listUnknown.
+type listAnswer struct {
+	kind listKind
+	err  error
+}
+
+// hidden says why a 404 for a record of doctype does not show the record is
+// gone, or is empty when it does: the same user can list doctype.
+func (a listAnswer) hidden(doctype string) string {
+	switch a.kind {
+	case listable:
+		return ""
+	case noPermission:
+		return fmt.Sprintf("the site answers 404 for it, but this API user cannot list %s (HTTP 403), "+
+			"so it may be hidden rather than deleted", doctype)
+	case absent:
+		return "the site has no DocType " + doctype
+	case listUnknown:
+	}
+	return fmt.Sprintf("listing %s failed: %v", doctype, a.err)
+}
+
+// listCheck asks, once per DocType, whether the API user can list it.
+type listCheck struct {
+	client  *site.Client
+	mu      sync.Mutex
+	answers map[string]*listEntry
+}
+
+type listEntry struct {
+	once   sync.Once
+	answer listAnswer
+}
+
+func newListCheck(client *site.Client) *listCheck {
+	return &listCheck{client: client, answers: make(map[string]*listEntry)}
+}
+
+func (c *listCheck) entry(doctype string) *listEntry {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.answers[doctype]
+	if e == nil {
+		e = &listEntry{}
+		c.answers[doctype] = e
+	}
+	return e
+}
+
+// canList returns whether the API user can list doctype: one row of it,
+// its name.
+func (c *listCheck) canList(ctx context.Context, doctype string) listAnswer {
+	e := c.entry(doctype)
+	e.once.Do(func() {
+		_, err := c.client.GetListPage(ctx, doctype, site.ListQuery{
+			Filters: []any{}, Fields: []string{"name"}, OrderBy: "name asc", Length: 1,
+		})
+		e.answer = classifyList(err)
+	})
+	return e.answer
+}
+
+// listed records that the API user just listed doctype.
+func (c *listCheck) listed(doctype string) {
+	e := c.entry(doctype)
+	e.once.Do(func() { e.answer = listAnswer{kind: listable} })
+}
+
+func classifyList(err error) listAnswer {
+	switch {
+	case err == nil:
+		return listAnswer{kind: listable}
+	case site.IsForbidden(err):
+		return listAnswer{kind: noPermission, err: err}
+	case site.IsNotFound(err):
+		return listAnswer{kind: absent, err: err}
+	}
+	return listAnswer{kind: listUnknown, err: err}
 }
 
 // prefetch asks for every record in keys not asked yet, a few at a time.
@@ -118,6 +224,8 @@ func (c *siteCheck) placement(
 		switch {
 		case p.Err != nil:
 			return "", fmt.Errorf("could not read DocType %q (%w)", ref, p.Err)
+		case p.Hidden != "":
+			return "", fmt.Errorf("could not read DocType %q: %s", ref, p.Hidden)
 		case p.Gone:
 			return "", fmt.Errorf("the site has no DocType %q", ref)
 		}
@@ -186,7 +294,8 @@ type StalePlan struct {
 // file (or a Custom Field / Property Setter row of one) goes only when the
 // site confirms it right now:
 //
-//   - GetDoc on the record answers 404, and the file held what the site
+//   - GetDoc on the record answers 404, the same API user can list its
+//     DocType (the 404 rule), and the file held what the site
 //     had: the site recorded the record's deletion inside the pull's window
 //     (that Deleted Document row's replay removes it, credited to who
 //     deleted it), or a push baseline shows the file has no local work
@@ -200,7 +309,8 @@ type StalePlan struct {
 //     system-generated Custom Field).
 //
 // Anything else keeps the file, with a line in Kept: an error from the
-// site, a record it still has and would export, a move it does not
+// site, a 404 for a DocType the user cannot list or the site does not
+// have, a record it still has and would export, a move it does not
 // confirm. Rows the site still has (or cannot be asked about) are merged
 // back into their DocType's fetched file in result, so a short list loses
 // none. Files with local work stay, nothing goes when a DocType's module
@@ -215,7 +325,7 @@ type StalePlan struct {
 func (f *Fetcher) PlanStale(ctx context.Context, result *site.FetchResult, ev StaleEvidence) *StalePlan {
 	p := &stalePlanner{
 		plan:     &StalePlan{},
-		check:    &siteCheck{client: f.Client, probes: make(map[recordKey]RecordProbe)},
+		check:    &siteCheck{client: f.Client, lists: f.listing(), probes: make(map[recordKey]RecordProbe)},
 		cfg:      f.Config,
 		result:   result,
 		ev:       ev,
@@ -433,6 +543,9 @@ func (p *stalePlanner) gateDeletion(d site.VersionRecord) {
 		p.plan.Skipped = append(p.plan.Skipped, fmt.Sprintf(
 			"%s %q (deleted by %s at %s): could not ask the site whether it still has it (%v)",
 			d.RefDoctype, d.Docname, d.Owner, d.Creation, probe.Err))
+	case probe.Hidden != "":
+		p.plan.Skipped = append(p.plan.Skipped, fmt.Sprintf("%s %q (deleted by %s at %s): %s",
+			d.RefDoctype, d.Docname, d.Owner, d.Creation, probe.Hidden))
 	default:
 		p.plan.Skipped = append(p.plan.Skipped, fmt.Sprintf("%s %q (deleted by %s at %s): the site has it again",
 			d.RefDoctype, d.Docname, d.Owner, d.Creation))
@@ -486,6 +599,8 @@ func (p *stalePlanner) planDoc(ctx context.Context, d docFile) {
 		p.plan.keep(d.path, held)
 	case probe.Err != nil:
 		p.plan.keep(d.path, fmt.Sprintf("could not ask the site for %s %q (%v)", doctype, d.name, probe.Err))
+	case probe.Hidden != "":
+		p.plan.keep(d.path, probe.Hidden)
 	case probe.Gone:
 		p.planGoneDoc(d, doctype, off)
 	case !listedBy(d.def, probe.Doc):
@@ -589,6 +704,8 @@ func (p *stalePlanner) rowKeepReason(ctx context.Context, rf rowsFile, row map[s
 		return ""
 	case probe.Err != nil:
 		return fmt.Sprintf("could not ask the site for %s %q (%v)", doctype, n, probe.Err)
+	case probe.Hidden != "":
+		return fmt.Sprintf("%s %q: %s", doctype, n, probe.Hidden)
 	case probe.Gone && off:
 		return fmt.Sprintf("the site has no %s %q, but %s", doctype, n, unsyncedGone)
 	case probe.Gone && p.ev.HasBaseline && !p.ev.Local[rf.path]:
