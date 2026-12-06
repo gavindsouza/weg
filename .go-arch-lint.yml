@@ -262,6 +262,7 @@ deps:
       - history
       - workspace
       - creds
+      - project
   # The bridge: the one strict component that may reach legacy code. It
   # mounts the legacy command tree until phase 13 drains it.
   cli:

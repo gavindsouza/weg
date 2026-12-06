@@ -245,7 +245,8 @@ func (sc *removalScenario) pull(t *testing.T, mode string) {
 	t.Chdir(repo.dir)
 	fetcher := history.NewFetcher(remote.NewClient(sc.site.server.URL, "key", "secret"), repo.config)
 	result := &remote.FetchResult{Entities: sc.current}
-	if err := newTestEngine(t).pullSnapshot(t.Context(), repo.config, fetcher, result, deletionsUntil, ""); err != nil {
+	err := newTestEngine(t).pullSnapshot(t.Context(), ".", repo.config, fetcher, result, deletionsUntil, "")
+	if err != nil {
 		t.Fatalf("snapshot pull: %v", err)
 	}
 }
@@ -945,7 +946,7 @@ func TestPullKeepsWhatTheSiteStillHas(t *testing.T) {
 		} else {
 			t.Chdir(repo.dir)
 			fetcher := history.NewFetcher(remote.NewClient(site.server.URL, "key", "secret"), repo.config)
-			err = newTestEngine(t).pullSnapshot(t.Context(), repo.config, fetcher, &remote.FetchResult{},
+			err = newTestEngine(t).pullSnapshot(t.Context(), ".", repo.config, fetcher, &remote.FetchResult{},
 				deletionsUntil.Add(time.Hour), "")
 		}
 		if err != nil {
