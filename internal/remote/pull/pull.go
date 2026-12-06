@@ -57,6 +57,9 @@ func Pull(ctx context.Context, opts PullOptions) (*DryRun, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = checkScope(ctx, client, ex.config.Site.URL, ex.config.Scope.Modules, errs.Refused); err != nil {
+		return nil, err
+	}
 	f, err := e.fetchSite(ctx, client, ex.config)
 	if err != nil {
 		return nil, err

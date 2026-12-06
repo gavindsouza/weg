@@ -153,8 +153,8 @@ func (f *Fetcher) frappeVersion(ctx context.Context) string {
 	return version
 }
 
-// discoverModules records the site's modules and whether each is synced.
-// A failed lookup leaves them out.
+// discoverModules records the site's modules and their apps. A failed
+// lookup leaves them out.
 func (f *Fetcher) discoverModules(ctx context.Context, result *site.FetchResult) {
 	modules, err := f.Client.GetModules(ctx)
 	if err != nil {
@@ -163,10 +163,7 @@ func (f *Fetcher) discoverModules(ctx context.Context, result *site.FetchResult)
 	for _, mod := range modules {
 		name := getString(mod, "name")
 		if name != "" {
-			result.Modules[name] = site.ModuleInfo{
-				App:  getString(mod, "app_name"),
-				Sync: f.shouldSyncModule(name),
-			}
+			result.Modules[name] = site.ModuleInfo{App: getString(mod, "app_name")}
 		}
 	}
 }
@@ -199,9 +196,9 @@ func (f *Fetcher) entityFetches() []site.EntityDef {
 }
 
 // fetchType fetches every exported document of one entity type: it lists
-// them with the registry's filter, reads each in full and files it under the
-// module the registry's placement gives. A type exported as rows of one file
-// per DocType is fetched by fetchRows.
+// them with the registry's filter, reads each one inside [scope] modules in
+// full and files it under the module the registry's placement gives. A type
+// exported as rows of one file per DocType is fetched by fetchRows.
 func (f *Fetcher) fetchType(ctx context.Context, def site.EntityDef) ([]site.Entity, error) {
 	if def.RowsKey != "" {
 		return f.fetchRows(ctx, def)
@@ -222,29 +219,39 @@ func (f *Fetcher) fetchType(ctx context.Context, def site.EntityDef) ([]site.Ent
 
 	var entities []site.Entity
 	for _, doc := range docs {
-		name := getString(doc, "name")
-		if name == "" {
-			continue
+		if name := getString(doc, "name"); name != "" && f.listedInScope(ctx, def, doc) {
+			if e, ok := f.fetchDoc(ctx, def, name); ok {
+				entities = append(entities, e)
+			}
 		}
-		fullDoc, err := f.Client.GetDoc(ctx, def.Doctype, name)
-		if site.IsNotFound(err) && f.listing().canList(ctx, def.Doctype).kind == listable {
-			f.deletedDuringFetch = append(f.deletedDuringFetch, fmt.Sprintf("%s %q", def.Doctype, name))
-			continue
-		}
-		if err != nil {
-			f.skip(def.Type, name, err)
-			continue
-		}
-		module := f.placeModule(ctx, def, fullDoc)
-		entities = append(entities, site.Entity{
-			Type:     def.Type,
-			Name:     name,
-			Module:   module,
-			Data:     fullDoc,
-			FilePath: export.FilePath(def.Type, name, module),
-		})
 	}
 	return entities, nil
+}
+
+// fetchDoc reads one listed document in full and files it. It reports
+// false for a document deleted since it was listed, one it could not read
+// (recorded with skip) and one its full copy files outside [scope] modules.
+func (f *Fetcher) fetchDoc(ctx context.Context, def site.EntityDef, name string) (site.Entity, bool) {
+	fullDoc, err := f.Client.GetDoc(ctx, def.Doctype, name)
+	if site.IsNotFound(err) && f.listing().canList(ctx, def.Doctype).kind == listable {
+		f.deletedDuringFetch = append(f.deletedDuringFetch, fmt.Sprintf("%s %q", def.Doctype, name))
+		return site.Entity{}, false
+	}
+	if err != nil {
+		f.skip(def.Type, name, err)
+		return site.Entity{}, false
+	}
+	module := f.placeModule(ctx, def, fullDoc)
+	if !f.scope().has(module) {
+		return site.Entity{}, false
+	}
+	return site.Entity{
+		Type:     def.Type,
+		Name:     name,
+		Module:   module,
+		Data:     fullDoc,
+		FilePath: export.FilePath(def.Type, name, module),
+	}, true
 }
 
 // placeModule is the module a document is filed under, as the registry's
@@ -262,8 +269,9 @@ func (f *Fetcher) placeModule(ctx context.Context, def site.EntityDef, doc map[s
 }
 
 // fetchRows fetches a type exported as rows of one file per DocType (Custom
-// Fields, Property Setters): one entity per target DocType, named after it,
-// holding its rows under def.RowsKey and filed under its module.
+// Fields, Property Setters): one entity per target DocType inside [scope]
+// modules, named after it, holding its rows under def.RowsKey and filed
+// under its module.
 func (f *Fetcher) fetchRows(ctx context.Context, def site.EntityDef) ([]site.Entity, error) {
 	docs, err := f.Client.GetAll(ctx, def.Doctype, def.ListFilters, []string{"*"})
 	if err != nil {
@@ -289,6 +297,9 @@ func (f *Fetcher) fetchRows(ctx context.Context, def site.EntityDef) ([]site.Ent
 	entities := make([]site.Entity, 0, len(targets))
 	for _, dt := range targets {
 		module := f.getDocTypeModule(ctx, dt)
+		if !f.scope().has(module) {
+			continue
+		}
 		entities = append(entities, site.Entity{
 			Type:     def.Type,
 			Name:     dt,
@@ -298,13 +309,4 @@ func (f *Fetcher) fetchRows(ctx context.Context, def site.EntityDef) ([]site.Ent
 		})
 	}
 	return entities, nil
-}
-
-// shouldSyncModule checks if a module should be synced
-func (f *Fetcher) shouldSyncModule(module string) bool {
-	if info, exists := f.Config.Modules[module]; exists {
-		return info.Sync
-	}
-	// Default: sync if it's Custom or catch-all
-	return module == "Custom" || module == "_"
 }

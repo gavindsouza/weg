@@ -91,6 +91,9 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 		return err
 	}
 	e.buildConfig(ctx, c)
+	if err := checkScope(ctx, c.client, c.siteURL, c.config.Scope.Modules, errs.Usage); err != nil {
+		return err
+	}
 	if err := e.initExport(ctx, c); err != nil {
 		return err
 	}
@@ -279,7 +282,8 @@ func (e *engine) offerToSave(ctx context.Context, c *cloneJob) error {
 }
 
 // buildConfig builds the export's site.toml: the Frappe version ("unknown"
-// when the site does not say), and the --modules and --exclude filters.
+// when the site does not say), --modules as [scope] modules and the
+// --exclude filter.
 func (e *engine) buildConfig(ctx context.Context, c *cloneJob) {
 	frappeVersion, err := c.client.GetFrappeVersion(ctx)
 	if err != nil {
@@ -290,11 +294,7 @@ func (e *engine) buildConfig(ctx context.Context, c *cloneJob) {
 
 	c.config = remote.NewSiteConfig(c.siteURL, c.dir)
 	c.config.Site.Frappe.Version = frappeVersion
-	for _, m := range strings.Split(c.opts.Modules, ",") {
-		if m = strings.TrimSpace(m); m != "" {
-			c.config.Modules[m] = remote.ModuleInfo{App: "_site", Sync: true}
-		}
-	}
+	c.config.Scope.Modules = splitModules(c.opts.Modules)
 	excludeEntities(&c.config.Sync.Entities, c.opts.Exclude)
 }
 
@@ -839,8 +839,9 @@ func (e *engine) reportDeletedDuringFetch(result *remote.FetchResult) {
 
 // planStaleExport plans, with history.Fetcher.PlanStale, what a pull removes
 // from the committed export (path -> content) and which of the window's
-// deletions it replays, and warns about what it keeps and why. Rows the
-// site still has are merged back into result.
+// deletions it replays, and warns about what it keeps and why, the files
+// outside [scope] modules in one warning. Rows the site still has are
+// merged back into result.
 func (e *engine) planStaleExport(
 	ctx context.Context, committed map[string][]byte, result *remote.FetchResult,
 	fetcher *history.Fetcher, local localState, deletions []remote.VersionRecord,
@@ -865,6 +866,10 @@ func (e *engine) planStaleExport(
 		for _, s := range plan.Skipped {
 			e.warn("  %s", s)
 		}
+	}
+	if n := len(plan.OutOfScope); n > 0 {
+		e.warn("Kept %d files outside [scope] modules, so no longer updated; "+
+			"remove them with git rm if you no longer want them: %s", n, strings.Join(plan.OutOfScope, ", "))
 	}
 	if n := len(plan.Kept); n > 0 {
 		e.warn("Kept %d files or rows the fetch did not produce:", n)

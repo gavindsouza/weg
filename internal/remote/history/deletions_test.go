@@ -167,8 +167,24 @@ func planSite(t *testing.T, answers map[string]struct {
 	}))
 	t.Cleanup(srv.Close)
 	cfg := site.NewSiteConfig(srv.URL, "test")
-	cfg.Modules["Selling"] = site.ModuleInfo{App: "erpnext", Sync: false}
+	cfg.Scope.Modules = []string{"Custom", "Projects", "Workplace"}
 	return NewFetcher(site.NewClient(srv.URL, "k", "s"), cfg)
+}
+
+// requireOutOfScope fails the test unless plan lists exactly paths as
+// outside [scope] modules, apart from the kept files and with no note.
+func requireOutOfScope(t *testing.T, plan *StalePlan, paths ...string) {
+	t.Helper()
+	if got := strings.Join(plan.OutOfScope, ","); got != strings.Join(paths, ",") {
+		t.Errorf("outside the scope = %s, want %s", got, strings.Join(paths, ","))
+	}
+	for _, k := range plan.Kept {
+		for _, p := range paths {
+			if strings.HasPrefix(k, p+": ") {
+				t.Errorf("a file outside the scope has a kept note: %s", k)
+			}
+		}
+	}
 }
 
 func docJSON(t *testing.T, kv ...any) string {
@@ -224,8 +240,8 @@ func TestPlanStale(t *testing.T) {
 		"custom/print_format/slip.json":       doc("name", "Slip"),      // moved, confirmed: goes
 		"custom/workflow/flow.json":           doc("name", "Flow"),      // moved, misplaced: stays
 		"custom/client_script/lost.json":      doc("name", "Lost"),      // moved to "_": stays
-		"selling/client_script/kept.json":     doc("name", "Kept"),      // sync = false, moved: stays
-		"selling/client_script/old.json":      doc("name", "Old"),       // sync = false, 404: stays
+		"selling/client_script/kept.json":     doc("name", "Kept"),      // outside the scope: stays
+		"selling/client_script/old.json":      doc("name", "Old"),       // outside the scope: stays
 		"custom/notification/alert.json":      doc("name", "Alert"),     // notifications not synced
 		"custom/server_script/nested/x.json":  doc("name", "X"),         // not weg's layout
 		"custom/custom_field/lead.json": doc("doctype", "Lead", "custom_fields", []any{
@@ -271,13 +287,13 @@ func TestPlanStale(t *testing.T) {
 		}
 	}
 	for _, p := range []string{
-		"custom/workflow/flow.json", "custom/client_script/lost.json", "selling/client_script/kept.json",
-		"selling/client_script/old.json", "custom/doctype/widget/widget.json",
+		"custom/workflow/flow.json", "custom/client_script/lost.json", "custom/doctype/widget/widget.json",
 	} {
 		if !strings.Contains(kept, p+": ") {
 			t.Errorf("no note for the kept %s:\n%s", p, kept)
 		}
 	}
+	requireOutOfScope(t, plan, "selling/client_script/kept.json", "selling/client_script/old.json")
 	// Rows the site has or could not be asked about stay in the file.
 	var rows []string
 	for _, r := range rowList(result.Entities[4].Data["custom_fields"]) {

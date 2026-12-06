@@ -21,6 +21,7 @@ import (
 // Config is the content of .weg/site.toml.
 type Config struct {
 	Site     Site                   `toml:"site"`
+	Scope    Scope                  `toml:"scope"`
 	Modules  map[string]Module      `toml:"modules"`
 	Sync     Sync                   `toml:"sync"`
 	Versions map[string]VersionInfo `toml:"versions"`
@@ -51,10 +52,15 @@ type App struct {
 	Version string `toml:"version"`
 }
 
+// Scope names the modules the export fetches and exports. None means
+// every module.
+type Scope struct {
+	Modules []string `toml:"modules"`
+}
+
 // Module maps a module to the app it is exported into.
 type Module struct {
-	App  string `toml:"app"`
-	Sync bool   `toml:"sync"`
+	App string `toml:"app"`
 }
 
 // Sync holds the sync settings and the time of the last sync.

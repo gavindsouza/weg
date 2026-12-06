@@ -292,32 +292,6 @@ func TestGetString(t *testing.T) {
 	}
 }
 
-func TestShouldSyncModule(t *testing.T) {
-	config := site.NewSiteConfig("https://test.frappe.cloud", "test")
-	config.Modules["Custom"] = site.ModuleInfo{App: "frappe", Sync: true}
-	config.Modules["Core"] = site.ModuleInfo{App: "frappe", Sync: false}
-
-	client := site.NewClient("https://test.frappe.cloud", "key", "secret")
-	fetcher := NewFetcher(client, config)
-
-	tests := []struct {
-		module   string
-		expected bool
-	}{
-		{"Custom", true},   // Explicitly enabled
-		{"Core", false},    // Explicitly disabled
-		{"_", true},        // Catch-all always syncs
-		{"Unknown", false}, // Unknown modules don't sync by default
-	}
-
-	for _, tt := range tests {
-		result := fetcher.shouldSyncModule(tt.module)
-		if result != tt.expected {
-			t.Errorf("shouldSyncModule(%s) = %v, expected %v", tt.module, result, tt.expected)
-		}
-	}
-}
-
 func TestEntityTypes(t *testing.T) {
 	// Verify all entity type constants are defined
 	types := []site.EntityType{

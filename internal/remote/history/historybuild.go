@@ -112,7 +112,10 @@ func (f *Fetcher) StreamHistory(
 	opts HistoryOptions,
 	emit func(ReconstructedCommit) error,
 ) (*HistoryResult, error) {
-	h := newHistoryIndex(entities, opts.Baseline)
+	// Files outside [scope] modules are out of the replay's reach.
+	baseline := f.scopedBaseline(opts.Baseline)
+	h := newHistoryIndex(entities, baseline)
+	h.scope = f.scope()
 	h.addDeletions(opts.Deletions, func(def site.EntityDef, doc map[string]any) string {
 		return f.placeModule(ctx, def, doc)
 	})
@@ -125,7 +128,7 @@ func (f *Fetcher) StreamHistory(
 	}
 
 	// Pass 2: replay, reading the recorded values by the site's field meta.
-	r := newHistoryReplay(h, opts.Baseline, plan, ownerInfo(users, plan.owners), emit)
+	r := newHistoryReplay(h, baseline, plan, ownerInfo(users, plan.owners), emit)
 	r.decoders = func(doctype string) decoder { return f.decoderOf(ctx, doctype) }
 	stats, err := w.walk(r.replay)
 	res := r.finish(stats)
@@ -828,6 +831,9 @@ type historyIndex struct {
 	// dropped and unplaced name the deletions whose data could not be
 	// read and the deleted documents filed under the catch-all module.
 	dropped, unplaced []string
+	// scope is [scope] modules: a deleted document filed outside it is
+	// left unknown, as one the export never held.
+	scope moduleScope
 }
 
 func newHistoryIndex(entities []site.Entity, baseline map[string][]byte) *historyIndex {

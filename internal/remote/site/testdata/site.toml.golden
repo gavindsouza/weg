@@ -12,19 +12,18 @@
     [site.apps.frappe]
       version = "15.48.1"
 
+[scope]
+  modules = ["Custom", "Selling"]
+
 [modules]
   [modules.Custom]
     app = "_site"
-    sync = true
   [modules.Selling]
     app = "erpnext"
-    sync = true
   [modules.Stock]
     app = "erpnext"
-    sync = false
   [modules._]
     app = "_site"
-    sync = true
 
 [sync]
   last_sync = 2026-03-15T18:04:05+05:30

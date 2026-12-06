@@ -27,9 +27,10 @@ func newSample() *Config {
 			Frappe:   Frappe{Version: "16.0.0"},
 			Apps:     map[string]App{"erpnext": {Version: "16.0.0"}},
 		},
+		Scope: Scope{Modules: []string{"Custom", "Selling"}},
 		Modules: map[string]Module{
-			"Selling": {App: "erpnext", Sync: true},
-			"_":       {App: "_site", Sync: true},
+			"Selling": {App: "erpnext"},
+			"_":       {App: "_site"},
 		},
 		Sync: Sync{
 			LastSync: time.Date(2026, 1, 3, 4, 5, 6, 0, zone),
@@ -148,6 +149,8 @@ func TestLoadRejectsUnknownKeys(t *testing.T) {
 		{"nested", "[sync.entities]\ndoctype = true\ndoctypes = true\n", "sync.entities.doctypes"},
 		{"in a map entry", "[modules.Selling]\napp = \"erpnext\"\nsynced = true\n", "modules.Selling.synced"},
 		{"unknown table", "[sync.include]\npatterns = []\n", "sync.include"},
+		// The per-module sync flag is gone: [scope] modules replaces it.
+		{"dropped module sync", "[modules.Selling]\napp = \"erpnext\"\nsync = false\n", "modules.Selling.sync"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

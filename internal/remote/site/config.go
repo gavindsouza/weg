@@ -53,9 +53,11 @@ func NewSiteConfig(url, name string) *SiteConfig {
 			},
 			Apps: make(map[string]AppInfo),
 		},
+		// An empty scope is every module.
+		Scope: sitetoml.Scope{Modules: []string{}},
 		Modules: map[string]ModuleInfo{
-			"Custom": {App: "_site", Sync: true},
-			"_":      {App: "_site", Sync: true}, // Catch-all
+			"Custom": {App: "_site"},
+			"_":      {App: "_site"}, // Catch-all
 		},
 		Sync: SyncSettings{
 			Entities: EntitySyncSettings{

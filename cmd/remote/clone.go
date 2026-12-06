@@ -56,7 +56,7 @@ Examples:
 func init() {
 	cloneCmd.Flags().StringVar(&cloneAPIKey, "api-key", "", "API key for authentication")
 	cloneCmd.Flags().StringVar(&cloneAPISecret, "api-secret", "", "API secret for authentication")
-	cloneCmd.Flags().StringVar(&cloneModules, "modules", "", "Comma-separated list of modules to sync")
+	cloneCmd.Flags().StringVar(&cloneModules, "modules", "", "Comma-separated modules to export (saved as [scope] modules in .weg/site.toml)")
 	cloneCmd.Flags().StringVar(&cloneExclude, "exclude", "", "Comma-separated list of entity types to exclude")
 	cloneCmd.Flags().BoolVar(&cloneNonInteractive, "non-interactive", false, "Skip interactive prompts")
 	cloneCmd.Flags().BoolVar(&cloneNoHistory, "no-history", false, "Skip version history (faster, single commit)")

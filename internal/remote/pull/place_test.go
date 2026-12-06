@@ -67,3 +67,30 @@ func TestClientScriptFiledUnderItsOwnModule(t *testing.T) {
 		t.Errorf("commits file the script under desk/:\n%s", out)
 	}
 }
+
+// A Client Script with no module of its own is filed under its DocType's
+// module, desk/. When the site gives it the module Custom, a pull confirms
+// the move with the site's copy: the old file goes and the new one is
+// written.
+func TestClientScriptMovedToItsOwnModule(t *testing.T) {
+	sc := newPlaceScenario(t, "")
+	if sc.git("ls-tree", "--name-only", "HEAD", "--", helloDeskPath) == "" {
+		t.Fatalf("%s is not committed for a script with no module", helloDeskPath)
+	}
+	sc.site.docs["Client Script/Weg Hello"] = todoClientScript("Custom")
+	rec := &recorder{}
+	if _, err := sc.pull(PullOptions{Events: rec}); err != nil {
+		t.Fatalf("pull: %v", err)
+	}
+	t.Logf("files at HEAD after the pull:\n%s\nwarnings: %q", sc.git("ls-tree", "-r", "--name-only", "HEAD"),
+		rec.texts(EventWarn))
+	if sc.git("ls-tree", "--name-only", "HEAD", "--", helloDeskPath) != "" {
+		t.Errorf("%s is still committed after the site moved the script", helloDeskPath)
+	}
+	if sc.git("ls-tree", "--name-only", "HEAD", "--", helloOwnPath) == "" {
+		t.Errorf("%s is not committed after the site moved the script", helloOwnPath)
+	}
+	if s := "  - " + helloDeskPath + " (moved to " + helloOwnPath + ")"; !rec.has(EventStep, s) {
+		t.Errorf("no removal line %q:\n%q", s, rec.texts(EventStep))
+	}
+}

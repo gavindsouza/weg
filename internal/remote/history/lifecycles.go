@@ -36,8 +36,8 @@ type placement struct{ path, module string }
 // deletion's data, when the row carries it, is the end state of the
 // lifecycle the deletion ends; place files it under its module as the fetch
 // would. Data that is not JSON is named in dropped, and data outside the
-// export's filter (a standard Report, a system generated Custom Field) is
-// left unknown.
+// export's filter (a standard Report, a system generated Custom Field) or
+// filed outside [scope] modules is left unknown.
 func (h *historyIndex) addDeletions(
 	deletions []site.VersionRecord, place func(site.EntityDef, map[string]any) string,
 ) {
@@ -84,12 +84,18 @@ func exportable(def site.EntityDef, doc map[string]any) bool {
 
 // place files a deleted document under the module place gives it, or a
 // deleted row in its target DocType's file. A document place cannot file
-// lands under the catch-all module and is named in unplaced.
+// lands under the catch-all module and is named in unplaced. One filed
+// outside [scope] modules keeps no data.
 func (h *historyIndex) place(
 	def site.EntityDef, del *deletedDoc, place func(site.EntityDef, map[string]any) string,
 ) {
 	if def.RowsKey == "" {
-		del.module = place(def, del.data)
+		module := place(def, del.data)
+		if !h.scope.has(module) {
+			del.data = nil
+			return
+		}
+		del.module = module
 		del.path = export.FilePath(def.Type, del.rec.Docname, del.module)
 		if del.module == "_" {
 			h.unplaced = append(h.unplaced, fmt.Sprintf("%s %s", def.Doctype, del.rec.Docname))
@@ -102,19 +108,22 @@ func (h *historyIndex) place(
 		return
 	}
 	unit, file := entityKey(def.Type, del.rec.Docname), entityKey(def.Type, target)
-	if _, ok := h.rowFile[unit]; !ok {
-		h.rowFile[unit] = file
-	}
 	_, cur := h.current[file]
 	_, base := h.basePath[file]
 	_, known := h.placed[file]
-	if cur || base || known {
-		return
+	if !cur && !base && !known {
+		module := place(def, del.data)
+		if !h.scope.has(module) {
+			del.data = nil
+			return
+		}
+		h.placed[file] = placement{path: export.FilePath(def.Type, target, module), module: module}
+		if module == "_" {
+			h.unplaced = append(h.unplaced, fmt.Sprintf("%s %s", def.Doctype, del.rec.Docname))
+		}
 	}
-	module := place(def, del.data)
-	h.placed[file] = placement{path: export.FilePath(def.Type, target, module), module: module}
-	if module == "_" {
-		h.unplaced = append(h.unplaced, fmt.Sprintf("%s %s", def.Doctype, del.rec.Docname))
+	if _, ok := h.rowFile[unit]; !ok {
+		h.rowFile[unit] = file
 	}
 }
 

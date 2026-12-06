@@ -4,6 +4,8 @@ Copyright © 2025 Gavin <me@gavv.in>
 package remote
 
 import (
+	"slices"
+
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/output"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
@@ -60,8 +62,9 @@ func runInfo(cobraCmd *cobra.Command, args []string) error {
 		output.Print("Modules")
 		output.Print("-------")
 		for name, mod := range config.Modules {
+			// + for a module inside [scope] modules (every one when empty).
 			syncStatus := "+"
-			if !mod.Sync {
+			if len(config.Scope.Modules) > 0 && !slices.Contains(config.Scope.Modules, name) {
 				syncStatus = "-"
 			}
 			output.Printf("  %s %-20s (app: %s)", syncStatus, name, mod.App)

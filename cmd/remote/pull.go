@@ -52,8 +52,8 @@ Anything else keeps the file, with a warning: any other answer (403, 429,
 does not confirm. A Deleted Document row is replayed only when the site
 confirms its record is gone (or exports it again), so a document restored
 since is never removed. Files with local work not yet pushed always stay,
-nothing goes when a DocType's module could not be read, in modules marked
-sync = false only deletions recorded in the window remove files, and files
+nothing goes when a DocType's module could not be read, files outside
+[scope] modules in .weg/site.toml are neither updated nor removed, and files
 of entity types disabled in [sync.entities] are never removed. A snapshot
 pull (--no-history) removes the same files, all in its one commit.
 

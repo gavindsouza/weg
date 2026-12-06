@@ -61,8 +61,7 @@ func (r *historyRepo) inHead(rev, path string) bool {
 // removed, a Custom Field's row is dropped from its DocType file, and the
 // file goes once its last row is deleted. A deletion of something the
 // export never held is skipped, as are trash rows outside the window and
-// of entity types that are not synced. The module's sync flag does not
-// matter here: the site says who deleted the document.
+// of entity types that are not synced.
 func TestPullReplaysDeletions(t *testing.T) {
 	for _, sub := range []string{"", "catalog"} {
 		t.Run("dir="+sub, func(t *testing.T) {
@@ -93,7 +92,6 @@ func TestPullReplaysDeletions(t *testing.T) {
 					map[string]any{"doctype": "Sales Invoice", "custom_fields": []any{rowZ}}),
 			}
 			repo := newHistoryRepoIn(t, site, deletionsLastSync, base, sub)
-			repo.config.Modules["Projects"] = remote.ModuleInfo{App: "erpnext", Sync: false}
 			baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
 
 			site.deleted = []map[string]string{
@@ -154,9 +152,11 @@ func TestPullReplaysDeletions(t *testing.T) {
 // After the replay, the reconcile removes the committed files the site
 // confirms it no longer exports: the old path of a document the site places
 // in another module now, a DocType that is no longer custom, a pushed
-// document the site answers 404 for. Files of an entity type that is not
-// synced, of a module marked sync = false, files weg does not lay out, and
-// anything outside the export stay. A snapshot pull removes the same files.
+// document the site answers 404 for, in any module (the Selling Client
+// Script, which the per-module sync flag kept until [scope] modules
+// replaced it). Files of an entity type that is not synced, files weg does
+// not lay out, and anything outside the export stay. A snapshot pull
+// removes the same files.
 func TestPullRemovesWhatTheSiteNoLongerExports(t *testing.T) {
 	for _, mode := range []string{"history", "snapshot"} {
 		for _, sub := range []string{"", "catalog"} {
@@ -206,7 +206,6 @@ func newRemovalScenario(t *testing.T, sub string) *removalScenario {
 		entityAt(remote.EntityServerScript, "Keep", "Custom", paths["keep"], keep),
 	}
 	repo := newHistoryRepoIn(t, site, deletionsLastSync, base, sub)
-	repo.config.Modules["Selling"] = remote.ModuleInfo{App: "erpnext", Sync: false}
 	// Not laid out by weg, and (in a subdirectory) outside the export.
 	extra := []string{filepath.Join(repo.dir, "custom", "README.md")}
 	if sub != "" {
@@ -257,17 +256,17 @@ func (sc *removalScenario) check(t *testing.T, mode, sub string) {
 		t.Fatalf("commits = %v, want one", summarize(got))
 	}
 	changed := strings.Join(got[0].files, ",")
-	for _, k := range []string{"flow", "moved", "thing", "orphan"} {
+	for _, k := range []string{"flow", "moved", "thing", "orphan", "old"} {
 		if !strings.Contains(changed, paths[k]) {
 			t.Errorf("%s commit does not touch %s: %s", mode, paths[k], changed)
 		}
 	}
-	for _, k := range []string{"flow", "thing", "orphan"} {
+	for _, k := range []string{"flow", "thing", "orphan", "old"} {
 		if repo.inHead("HEAD", paths[k]) {
 			t.Errorf("%s is still committed", paths[k])
 		}
 	}
-	for _, k := range []string{"moved", "alert", "old", "keep"} {
+	for _, k := range []string{"moved", "alert", "keep"} {
 		if !repo.inHead("HEAD", paths[k]) {
 			t.Errorf("%s is no longer committed", paths[k])
 		}
