@@ -1,7 +1,10 @@
 package compat
 
 import (
+	"flag"
+	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/gavindsouza/weg/internal/errs"
@@ -19,7 +22,7 @@ func TestLookupSupported(t *testing.T) {
 		v := reflect.ValueOf(p)
 		for i := range v.NumField() {
 			f := v.Type().Field(i)
-			if v.Field(i).IsZero() {
+			if f.Name != "Develop" && v.Field(i).IsZero() {
 				t.Errorf("Lookup(%d).%s is empty", major, f.Name)
 			}
 		}
@@ -32,7 +35,7 @@ func TestLookupValues(t *testing.T) {
 	if p15.Branch != "version-15" || p15.Node != "20" || p15.PackageManager != "yarn" {
 		t.Errorf("unexpected v15 profile: %+v", p15)
 	}
-	if p16.Branch != "version-16" || p16.Python != "3.14" || p16.PackageManager != "pnpm" {
+	if p16.Branch != "version-16" || p16.Python != "3.14" || p16.PackageManager != "yarn" {
 		t.Errorf("unexpected v16 profile: %+v", p16)
 	}
 }
@@ -105,4 +108,74 @@ func TestMustDecodePanics(t *testing.T) {
 		}
 	}()
 	mustDecode("not toml [")
+}
+
+func TestDecodeRejectsUnknownKey(t *testing.T) {
+	if _, err := decode("[frappe.15]\nbranch = \"b\"\npyhton = \"3\"\n"); err == nil {
+		t.Error("decode accepted an unknown key")
+	}
+}
+
+var update = flag.Bool("update", false, "rewrite golden files")
+
+func TestResolve(t *testing.T) {
+	tests := []struct {
+		in         string
+		wantMajor  int
+		wantBranch string
+		develop    bool
+		wantErr    bool
+	}{
+		{"15", 15, "version-15", false, false},
+		{"v16", 16, "version-16", false, false},
+		{"version-16", 16, "version-16", false, false},
+		{"16.2.0", 16, "version-16", false, false},
+		{"develop", 16, "develop", true, false},
+		{"v14", 0, "", false, true},
+		{"nightly", 0, "", false, true},
+		{"", 0, "", false, true},
+	}
+	for _, tt := range tests {
+		p, err := Resolve(tt.in)
+		if (err != nil) != tt.wantErr {
+			t.Errorf("Resolve(%q) error = %v, wantErr %v", tt.in, err, tt.wantErr)
+			continue
+		}
+		if err != nil {
+			if got := errs.ToPayload(err).Code; got != errs.CodeUnsupportedVersion {
+				t.Errorf("Resolve(%q) code = %q", tt.in, got)
+			}
+			continue
+		}
+		if p.Major != tt.wantMajor || p.Branch != tt.wantBranch || p.Develop != tt.develop {
+			t.Errorf("Resolve(%q) = %+v", tt.in, p)
+		}
+	}
+}
+
+func TestDevboxPackagesGolden(t *testing.T) {
+	var b strings.Builder
+	for _, m := range Supported() {
+		p, err := Lookup(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.WriteString("[" + p.Branch + "]\n")
+		for _, spec := range DevboxPackages(p) {
+			b.WriteString(spec + "\n")
+		}
+	}
+	const path = "testdata/devbox-packages.golden"
+	if *update {
+		if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(want) != b.String() {
+		t.Errorf("devbox packages differ from %s (run with -update):\n%s", path, b.String())
+	}
 }

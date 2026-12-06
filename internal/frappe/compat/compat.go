@@ -25,9 +25,17 @@ type Profile struct {
 	Python         string `toml:"python"`
 	Node           string `toml:"node"`
 	PackageManager string `toml:"package_manager"`
-	MariaDB        string `toml:"mariadb"`
-	Redis          string `toml:"redis"`
+	// PackageManagerVersion is the major of the package manager.
+	PackageManagerVersion string `toml:"package_manager_version"`
+	MariaDB               string `toml:"mariadb"`
+	Redis                 string `toml:"redis"`
+	Wkhtmltopdf           string `toml:"wkhtmltopdf"`
+	// Develop marks the best-effort develop profile (ADR 0008).
+	Develop bool `toml:"-"`
 }
+
+// devboxNames maps each tool to its devbox package name.
+var devboxNames = mustDecodeDevbox(versionsData)
 
 var profiles = mustDecode(versionsData)
 
@@ -35,9 +43,14 @@ var profiles = mustDecode(versionsData)
 func decode(data string) (map[int]Profile, error) {
 	var raw struct {
 		Frappe map[string]Profile `toml:"frappe"`
+		Devbox map[string]string  `toml:"devbox"`
 	}
-	if _, err := toml.Decode(data, &raw); err != nil {
+	md, err := toml.Decode(data, &raw)
+	if err != nil {
 		return nil, fmt.Errorf("decode: %w", err)
+	}
+	if un := md.Undecoded(); len(un) > 0 {
+		return nil, fmt.Errorf("unknown key %s", un[0])
 	}
 	out := make(map[int]Profile, len(raw.Frappe))
 	for key, p := range raw.Frappe {
@@ -49,6 +62,25 @@ func decode(data string) (map[int]Profile, error) {
 		out[major] = p
 	}
 	return out, nil
+}
+
+// decodeDevbox returns the [devbox] table.
+func decodeDevbox(data string) (map[string]string, error) {
+	var raw struct {
+		Devbox map[string]string `toml:"devbox"`
+	}
+	if _, err := toml.Decode(data, &raw); err != nil {
+		return nil, fmt.Errorf("decode: %w", err)
+	}
+	return raw.Devbox, nil
+}
+
+func mustDecodeDevbox(data string) map[string]string {
+	d, err := decodeDevbox(data)
+	if err != nil {
+		panic("compat: embedded versions.toml is invalid: " + err.Error())
+	}
+	return d
 }
 
 func mustDecode(data string) map[int]Profile {
@@ -92,4 +124,23 @@ func ParseMajor(s string) (int, error) {
 		return 0, errs.Usage(errs.CodeUsage, fmt.Sprintf("%q is not a Frappe version", s))
 	}
 	return major, nil
+}
+
+// Resolve returns the profile for a configured Frappe version or branch. It
+// accepts every form ParseMajor does. "develop" yields the newest supported
+// profile on the develop branch, marked best-effort.
+func Resolve(s string) (Profile, error) {
+	if strings.TrimSpace(s) == "develop" {
+		majors := Supported()
+		p := profiles[majors[len(majors)-1]]
+		p.Branch = "develop"
+		p.Develop = true
+		return p, nil
+	}
+	major, err := ParseMajor(s)
+	if err != nil {
+		return Profile{}, errs.Usage(errs.CodeUnsupportedVersion,
+			fmt.Sprintf("%q is not a supported Frappe version; use 15, 16 or develop", s))
+	}
+	return Lookup(major)
 }
