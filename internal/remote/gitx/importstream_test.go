@@ -287,9 +287,9 @@ func TestStreamTwoCommits(t *testing.T) {
 	const ref = "refs/weg/replay"
 	writeReset(w, ref, "0123456789abcdef0123456789abcdef01234567")
 	writeCommit(w, ref, "Jane <jane@x> 1780294500 +0545", "Replay <r@x> 1780294500 +0545", "", "Add a\n",
-		nil, []string{`"custom/a b.json"`}, [][]byte{[]byte("{}\n")})
+		nil, []importFile{{`"custom/a b.json"`, ModeFile, []byte("{}\n")}})
 	writeCommit(w, ref, "Bob <bob@x> 1780295400 +0530", "Replay <r@x> 1780295400 +0530", "UTF-8", "Move\n",
-		[]string{`"custom/a b.json"`}, []string{`"custom/c.json"`}, [][]byte{[]byte(`{"x":1}`)})
+		[]string{`"custom/a b.json"`}, []importFile{{`"custom/c.json"`, ModeFile, []byte(`{"x":1}`)}})
 	if err := w.Flush(); err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestStreamUnbornResetAndEncoding(t *testing.T) {
 	var buf bytes.Buffer
 	w := bufio.NewWriter(&buf)
 	writeReset(w, "refs/weg/replay", "")
-	writeCommit(w, "refs/weg/replay", "A <a@x> 0 +0000", "C <c@x> 0 +0000", "ISO-8859-1", "m\n", nil, nil, nil)
+	writeCommit(w, "refs/weg/replay", "A <a@x> 0 +0000", "C <c@x> 0 +0000", "ISO-8859-1", "m\n", nil, nil)
 	if err := w.Flush(); err != nil {
 		t.Fatal(err)
 	}

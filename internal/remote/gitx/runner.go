@@ -60,6 +60,14 @@ func (g Git) Output(ctx context.Context, dir string, args ...string) ([]byte, er
 	return g.output(ctx, g.cmd(dir, args...))
 }
 
+// outputEnv is Output with env added to the command's environment, where
+// a later entry overrides an earlier one of the same name.
+func (g Git) outputEnv(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
+	c := g.cmd(dir, args...)
+	c.Env = append(c.Env, env...)
+	return g.output(ctx, c)
+}
+
 // Input runs a git command in dir with stdin as its standard input and
 // returns its standard output.
 func (g Git) Input(ctx context.Context, dir string, stdin io.Reader, args ...string) ([]byte, error) {

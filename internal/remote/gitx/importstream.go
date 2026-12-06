@@ -188,14 +188,20 @@ func writeReset(w *bufio.Writer, ref, start string) {
 	_ = w.WriteByte('\n')
 }
 
+// importFile is one file a commit in the stream writes: its quoted path,
+// its git mode and its bytes.
+type importFile struct {
+	path string
+	mode uint32
+	data []byte
+}
+
 // writeCommit adds one commit on ref. author and committer are ident lines
-// with their raw dates, msg is already cleaned, and removed and written are
-// quoted paths, written[i] getting data[i]. Removals come first, so a path
-// removed and written in one commit ends up written. An encoding header is
-// written only for an encoding other than UTF-8.
-func writeCommit(w *bufio.Writer, ref, author, committer, encoding, msg string,
-	removed, written []string, data [][]byte,
-) {
+// with their raw dates, msg is already cleaned, and removed holds quoted
+// paths. Removals come first, so a path removed and written in one commit
+// ends up written. An encoding header is written only for an encoding other
+// than UTF-8.
+func writeCommit(w *bufio.Writer, ref, author, committer, encoding, msg string, removed []string, files []importFile) {
 	_, _ = w.WriteString("commit " + ref + "\nauthor " + author + "\ncommitter " + committer + "\n")
 	if !isUTF8Encoding(encoding) {
 		_, _ = w.WriteString("encoding " + encoding + "\n")
@@ -204,9 +210,10 @@ func writeCommit(w *bufio.Writer, ref, author, committer, encoding, msg string,
 	for _, p := range removed {
 		_, _ = w.WriteString("D " + p + "\n")
 	}
-	for i, p := range written {
-		_, _ = w.WriteString("M 100644 inline " + p + "\ndata " + strconv.Itoa(len(data[i])) + "\n")
-		_, _ = w.Write(data[i])
+	for _, f := range files {
+		_, _ = w.WriteString("M " + strconv.FormatUint(uint64(f.mode), 8) + " inline " + f.path +
+			"\ndata " + strconv.Itoa(len(f.data)) + "\n")
+		_, _ = w.Write(f.data)
 		_ = w.WriteByte('\n')
 	}
 	_ = w.WriteByte('\n')
