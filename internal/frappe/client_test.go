@@ -175,8 +175,9 @@ func TestExceptionKeepsTypeMessageAndTraceback(t *testing.T) {
 	if exc.Type != "ValueError" || exc.Message != "bad value" {
 		t.Errorf("exception = %q %q", exc.Type, exc.Message)
 	}
-	if err.Error() != "ValueError: bad value" {
-		t.Errorf("Error() = %q", err.Error())
+	// An exception now comes back as the cause of a coded error.
+	if err.Error() != "Frappe ValueError: bad value" || errs.ExitCode(err) != errs.ExitFailure {
+		t.Errorf("Error() = %q, exit %d", err.Error(), errs.ExitCode(err))
 	}
 	if tb := Traceback(err); !strings.Contains(tb, "<snippet>") || !strings.Contains(tb, "ValueError") {
 		t.Errorf("traceback = %q", tb)

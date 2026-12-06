@@ -9,6 +9,7 @@ package errs
 import (
 	"context"
 	"errors"
+	"strings"
 )
 
 // Exit codes.
@@ -67,9 +68,9 @@ const (
 	// for a pull of an export whose site.toml names it.
 	CodeUnknownModule = "unknown_module"
 	// CodeSiteChanged is a refusal (exit 3): the site's copy of a document
-	// is not the one a push was based on. Its modified moved, it holds a
-	// document the push would create, it deleted one the push would
-	// update, or it answered a write with a TimestampMismatchError.
+	// is not the one a push or an update was based on. Its modified moved,
+	// it holds a document the push would create, it deleted one the push
+	// would update, or it answered a write with a TimestampMismatchError.
 	CodeSiteChanged = "site_changed"
 	// CodeMissingLinkTarget is a refusal (exit 3): a pushed document links
 	// to a record that neither the site nor the push holds.
@@ -93,6 +94,19 @@ const (
 	// either channel (exit 1). weg never reruns it, because it may have
 	// written to the database.
 	CodeHelperNoReply = "helper_no_reply"
+	// CodeNotFound is a document the site does not have: Frappe raised
+	// DoesNotExistError (exit 1).
+	CodeNotFound = "not_found"
+	// CodePermissionDenied is an action the user may not take on the site,
+	// or a method that is not whitelisted: Frappe raised PermissionError
+	// (exit 1).
+	CodePermissionDenied = "permission_denied"
+	// CodeReadOnly is a refusal (exit 3): a query that can write was sent
+	// without --write.
+	CodeReadOnly = "read_only"
+	// CodeFrappeError is any other exception raised on the site, by Frappe,
+	// an app or the user's code (exit 1). The message names its type.
+	CodeFrappeError = "frappe_error"
 )
 
 // Error is a failure with a stable code and an exit status.
@@ -105,12 +119,17 @@ type Error struct {
 	Err       error
 }
 
-// Error returns the message, followed by the cause when there is one.
+// Error returns the message, followed by the cause when there is one and
+// the message does not already end with it.
 func (e *Error) Error() string {
 	if e.Err == nil {
 		return e.Message
 	}
-	return e.Message + ": " + e.Err.Error()
+	cause := e.Err.Error()
+	if strings.HasSuffix(e.Message, cause) {
+		return e.Message
+	}
+	return e.Message + ": " + cause
 }
 
 // Unwrap returns the cause.

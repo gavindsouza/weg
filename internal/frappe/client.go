@@ -52,7 +52,8 @@ type Client struct {
 }
 
 // Exception is an error raised inside the helper, usually by Frappe. Type
-// is the Python exception class name.
+// is the Python exception class name. Calls return it as the cause of an
+// *errs.Error whose code follows from Type.
 type Exception struct {
 	Type      string `json:"type"`
 	Message   string `json:"message"`
@@ -255,9 +256,9 @@ func decodeReply(line []byte, waitErr error, tail *tailBuffer) (reply, error) {
 		return rep, nil
 	}
 	if rep.Error == nil {
-		return rep, &Exception{Type: "WegHelperError", Message: "the helper failed without saying why"}
+		return rep, exceptionError(&Exception{Type: "WegHelperError", Message: "the helper failed without saying why"})
 	}
-	return rep, rep.Error
+	return rep, exceptionError(rep.Error)
 }
 
 // helperEnv returns weg's environment without the helper's launch
