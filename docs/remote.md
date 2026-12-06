@@ -4,7 +4,7 @@
 
 ## What weg exports
 
-Each row is one entity type. Its key is the folder under the module and the switch in `[sync.entities]` of `.weg/site.toml`. `<module>` is the module the document is filed under, snake_cased, and `<name>` is the document name, snake_cased. Custom Fields and Property Setters are kept as one file per DocType, named after it. Types marked "no" are declared but not exported yet.
+Each row is one entity type. Its key is the folder under the module and the switch in `[sync.entities]` of `.weg/site.toml`. `<module>` is the module the document is filed under, snake_cased: its own `module` when it has one, else the module of the DocType it belongs to (a Workflow has no module field, so it always takes its DocType's), and `<name>` is the document name, snake_cased. Custom Fields and Property Setters are kept as one file per DocType, named after it. Types marked "no" are declared but not exported yet.
 
 <!-- registry:begin -->
 | Type | Doctype | Path | Sibling files | Minimum Frappe | Exported |

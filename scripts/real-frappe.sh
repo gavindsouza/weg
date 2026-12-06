@@ -214,10 +214,10 @@ admin="$(jq -r .admin <<<"$keys")"
 dev="$(jq -r .dev <<<"$keys")"
 pass "API keys for Administrator and dev@example.com"
 
-# A Server Script is filed under its own module; a Client Script under the
-# module of the DocType it targets, and ToDo is in Desk.
+# A record is filed under its own module: the Server Script and the Client
+# Script on ToDo (a Desk DocType) are both in Custom.
 greet=custom/server_script/weg_greet.json
-hello=desk/client_script/weg_hello.json
+hello=custom/client_script/weg_hello.json
 dev_email=dev@example.com
 
 set_greet() {

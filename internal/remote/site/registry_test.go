@@ -69,11 +69,21 @@ func TestRegistryShippedOrder(t *testing.T) {
 	}
 }
 
-// Place files each type where the fetch has always filed it.
+// Place files a record under its own module when it has one, else under
+// the module of the DocType it belongs to. Workflows have no module field,
+// Custom Fields and Property Setters take their target DocType's, and
+// Letter Heads are always Custom.
 func TestRegistryPlace(t *testing.T) {
 	doc := map[string]any{
 		"module": "Own", "dt": "Dt", "doc_type": "Doc Type", "ref_doctype": "Ref",
 		"document_type": "Document Type", "reference_doctype": "Reference",
+	}
+	// noModule is doc without a module of its own.
+	noModule := map[string]any{}
+	for k, v := range doc {
+		if k != "module" {
+			noModule[k] = v
+		}
 	}
 	cases := []struct {
 		et          EntityType
@@ -83,14 +93,21 @@ func TestRegistryPlace(t *testing.T) {
 		{EntityDocType, doc, "Own", ""},
 		{EntityCustomField, doc, "", "Dt"},
 		{EntityPropertySetter, doc, "", "Doc Type"},
-		{EntityClientScript, doc, "", "Dt"},
+		{EntityClientScript, doc, "Own", ""},
+		{EntityClientScript, noModule, "", "Dt"},
 		{EntityServerScript, doc, "Own", ""},
 		{EntityServerScript, map[string]any{"script_type": "DocType Event", "reference_doctype": "Ref"}, "", "Ref"},
+		{EntityServerScript, map[string]any{
+			"script_type": "DocType Event", "reference_doctype": "Ref", "module": "Own",
+		}, "Own", ""},
 		{EntityServerScript, map[string]any{"script_type": "API"}, "", ""},
-		{EntityReport, doc, "", "Ref"},
-		{EntityPrintFormat, doc, "", "Doc Type"},
+		{EntityReport, doc, "Own", ""},
+		{EntityReport, noModule, "", "Ref"},
+		{EntityPrintFormat, doc, "Own", ""},
+		{EntityPrintFormat, noModule, "", "Doc Type"},
 		{EntityWorkflow, doc, "", "Document Type"},
-		{EntityNotification, doc, "", "Document Type"},
+		{EntityNotification, doc, "Own", ""},
+		{EntityNotification, noModule, "", "Document Type"},
 		{EntityLetterHead, doc, "Custom", ""},
 	}
 	for _, c := range cases {

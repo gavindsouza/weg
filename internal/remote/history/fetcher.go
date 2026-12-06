@@ -247,8 +247,9 @@ func (f *Fetcher) fetchType(ctx context.Context, def site.EntityDef) ([]site.Ent
 	return entities, nil
 }
 
-// placeModule is the module a document is filed under: its reference
-// DocType's module, else its own, else the catch-all "_".
+// placeModule is the module a document is filed under, as the registry's
+// Place gives it: its own module, else its reference DocType's module, else
+// the catch-all "_".
 func (f *Fetcher) placeModule(ctx context.Context, def site.EntityDef, doc map[string]any) string {
 	module, ref := def.Place(doc)
 	switch {

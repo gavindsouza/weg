@@ -105,19 +105,33 @@ func moduleOf(field string) func(map[string]any) (string, string) {
 	return func(doc map[string]any) (string, string) { return "", str(doc, field) }
 }
 
+// ownModuleOr files a document under its own module, and one without a
+// module of its own under the module of the DocType in field.
+func ownModuleOr(field string) func(map[string]any) (string, string) {
+	return func(doc map[string]any) (string, string) {
+		if module := str(doc, "module"); module != "" {
+			return module, ""
+		}
+		return "", str(doc, field)
+	}
+}
+
 // fixedModule files every document under module.
 func fixedModule(module string) func(map[string]any) (string, string) {
 	return func(map[string]any) (string, string) { return module, "" }
 }
 
-// serverScriptPlace files a DocType Event script under its reference
-// DocType's module, and any other (Scheduler Event, API, Permission Query)
-// under its own.
+// serverScriptPlace files a Server Script under its own module. One without
+// a module of its own goes under its reference DocType's module when it is
+// a DocType Event script, and under the catch-all module otherwise.
 func serverScriptPlace(doc map[string]any) (module, refDoctype string) {
+	if module := str(doc, "module"); module != "" {
+		return module, ""
+	}
 	if str(doc, "script_type") == "DocType Event" {
 		return "", str(doc, "reference_doctype")
 	}
-	return str(doc, "module"), ""
+	return "", ""
 }
 
 func str(doc map[string]any, key string) string {
@@ -148,26 +162,26 @@ var registry = []EntityDef{
 	},
 	{
 		Type: EntityClientScript, Doctype: "Client Script", Label: "Client Scripts", Shipped: true,
-		Place: moduleOf("dt"), PlaceFields: []string{"dt"}, Style: StyleClientScript,
+		Place: ownModuleOr("dt"), PlaceFields: []string{"module", "dt"}, Style: StyleClientScript,
 		Setting: func(e *sitetoml.Entities) *bool { return &e.ClientScript },
 	},
 	{
 		Type: EntityServerScript, Doctype: "Server Script", Label: "Server Scripts", Shipped: true,
-		Place: serverScriptPlace, PlaceFields: []string{"script_type", "reference_doctype", "module"},
+		Place: serverScriptPlace, PlaceFields: []string{"module", "script_type", "reference_doctype"},
 		Style:   StyleServerScript,
 		Setting: func(e *sitetoml.Entities) *bool { return &e.ServerScript },
 	},
 	{
 		Type: EntityReport, Doctype: "Report", Label: "Reports", Shipped: true,
-		ListFilters: map[string]any{"is_standard": "No"}, Place: moduleOf("ref_doctype"),
-		PlaceFields: []string{"ref_doctype"}, FolderPerDoc: true,
+		ListFilters: map[string]any{"is_standard": "No"}, Place: ownModuleOr("ref_doctype"),
+		PlaceFields: []string{"module", "ref_doctype"}, FolderPerDoc: true,
 		RowNoun: "column", Style: StyleReport,
 		Setting: func(e *sitetoml.Entities) *bool { return &e.Report },
 	},
 	{
 		Type: EntityPrintFormat, Doctype: "Print Format", Label: "Print Formats", Shipped: true,
-		ListFilters: map[string]any{"standard": "No"}, Place: moduleOf("doc_type"),
-		PlaceFields: []string{"doc_type"},
+		ListFilters: map[string]any{"standard": "No"}, Place: ownModuleOr("doc_type"),
+		PlaceFields: []string{"module", "doc_type"},
 		Setting:     func(e *sitetoml.Entities) *bool { return &e.PrintFormat },
 	},
 	{
@@ -178,7 +192,7 @@ var registry = []EntityDef{
 	},
 	{
 		Type: EntityNotification, Doctype: "Notification", Label: "Notifications", Shipped: true,
-		Place: moduleOf("document_type"), PlaceFields: []string{"document_type"},
+		Place: ownModuleOr("document_type"), PlaceFields: []string{"module", "document_type"},
 		Style:   StyleNotification,
 		Setting: func(e *sitetoml.Entities) *bool { return &e.Notification },
 	},

@@ -452,12 +452,13 @@ func TestFetchClientScripts(t *testing.T) {
 				},
 			})
 		case "/api/resource/DocType":
-			// DocType module lookup for prefetchDocTypeModules
+			// DocType module lookup for prefetchDocTypeModules. User is
+			// in Core: the script's own module, Custom, files it.
 			writeJSON(t, w, map[string]any{
 				"data": []map[string]any{
 					{
 						"name":   "User",
-						"module": "Custom",
+						"module": "Core",
 					},
 				},
 			})
@@ -680,12 +681,12 @@ func TestFetchListRequests(t *testing.T) {
 		`DocType [["DocType","custom","=",1]] ["name","module"]`,
 		`Custom Field [["Custom Field","is_system_generated","=",0]] ["*"]`,
 		`Property Setter [] ["*"]`,
-		`Client Script [] ["name","dt"]`,
-		`Server Script [] ["name","script_type","reference_doctype","module"]`,
-		`Report [["Report","is_standard","=","No"]] ["name","ref_doctype"]`,
-		`Print Format [["Print Format","standard","=","No"]] ["name","doc_type"]`,
+		`Client Script [] ["name","module","dt"]`,
+		`Server Script [] ["name","module","script_type","reference_doctype"]`,
+		`Report [["Report","is_standard","=","No"]] ["name","module","ref_doctype"]`,
+		`Print Format [["Print Format","standard","=","No"]] ["name","module","doc_type"]`,
 		`Workflow [] ["name","document_type"]`,
-		`Notification [] ["name","document_type"]`,
+		`Notification [] ["name","module","document_type"]`,
 		`Letter Head [] ["name"]`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
