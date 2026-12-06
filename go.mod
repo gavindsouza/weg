@@ -5,6 +5,7 @@ go 1.27.2
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/itchyny/gojq v0.12.20
+	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/rogpeppe/go-internal v1.14.1
 	github.com/spf13/cobra v1.10.2
 	github.com/zalando/go-keyring v0.2.8

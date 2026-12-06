@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Proves the confinement gates bite. On a scratch copy of the tree it adds
 # one violation per depguard and forbidigo rule to a new strict package and
-# expects one report each, puts the os/exec, os.WriteFile and go-keyring
-# uses in their allowed packages and expects none, then imports the legacy
-# command tree from the strict package and expects go-arch-lint to reject it.
+# expects one report each, puts the os/exec, os.WriteFile, go-keyring and
+# go-toml uses in their allowed packages and expects none, then imports the
+# legacy command tree from the strict package and expects go-arch-lint to
+# reject it.
 #
 # Every confined vendor package, gojq and go-keyring included, is in go.mod,
 # so each depguard rule is exercised against a real import.
@@ -39,6 +40,7 @@ rules=(
 	"cobra|cobra|\"github.com/spf13/cobra\"|var _ = cobra.Command{}|not allowed from list 'cobra'"
 	"yaml|yaml|\"gopkg.in/yaml.v3\"|var _ = yaml.Marshal|not allowed from list 'yaml'"
 	"toml|toml|\"github.com/BurntSushi/toml\"|var _ = toml.Marshal|not allowed from list 'toml'"
+	"toml2|toml2|\"github.com/pelletier/go-toml/v2\"|var _ = toml.Marshal|not allowed from list 'toml'"
 	"http|http|\"net/http\"|var _ = http.MethodGet|not allowed from list 'http'"
 	"keyring|keyring|\"github.com/zalando/go-keyring\"|var _ = keyring.Get|not allowed from list 'keyring'"
 	"jq|jq|\"github.com/itchyny/gojq\"|var _ = gojq.Parse|not allowed from list 'jq'"
@@ -68,10 +70,12 @@ func Touch(dir string) error {
 }'
 write internal/creds/zzgate.go '	"github.com/zalando/go-keyring"' '// ZZGet reads the keyring.
 var ZZGet = keyring.Get'
+write internal/files/wegtoml/zzgate.go '	"github.com/pelletier/go-toml/v2"' '// ZZMarshal encodes TOML.
+var ZZMarshal = toml.Marshal'
 
 status=0
 report="$(golangci-lint run --output.text.colors=false \
-	./internal/zzgate/... ./internal/run/... ./internal/fsutil/... ./internal/creds/... 2>&1)" ||
+	./internal/zzgate/... ./internal/run/... ./internal/fsutil/... ./internal/creds/... ./internal/files/... 2>&1)" ||
 	status=$?
 [[ "$status" -le 1 ]] || fail "golangci-lint failed to run:"$'\n'"$report"
 
@@ -84,7 +88,8 @@ for rule in "${rules[@]}"; do
 	printf 'bites   %-9s %s\n' "$name" "$(grep -m1 -E "$line" <<<"$report")"
 	bites=$((bites + 1))
 done
-for allowed in internal/run/zzgate.go internal/fsutil/zzgate.go internal/creds/zzgate.go; do
+for allowed in internal/run/zzgate.go internal/fsutil/zzgate.go internal/creds/zzgate.go \
+	internal/files/wegtoml/zzgate.go; do
 	if grep -q "^$allowed:" <<<"$report"; then
 		fail "$allowed is in its owning package but was reported:"$'\n'"$report"
 	fi
