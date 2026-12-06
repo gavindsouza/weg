@@ -8,7 +8,9 @@ import (
 )
 
 // StateIgnore is the content of .weg/.gitignore, which keeps credentials
-// and machine-local state out of the export's git history.
+// and machine-local state out of the export's git history. weg no longer
+// writes workspace_state.json; an export made while it did may still hold
+// one, which stays ignored.
 const StateIgnore = `# Credentials - NEVER commit
 credentials.toml
 

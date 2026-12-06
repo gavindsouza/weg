@@ -131,16 +131,16 @@ func ResetForResume(dir string) error {
 }
 
 // outsideExport reports whether a path under the export directory is weg's
-// own state or the workspace rather than exported site content.
+// own state rather than exported site content.
 func outsideExport(p string) bool {
 	return strings.HasPrefix(p, WegDir+"/")
 }
 
 // ReadCommittedFiles returns the JSON files committed at HEAD under dir, and
 // the sibling files of the documents among them (path relative to dir ->
-// content), outside .weg/ and the workspace. An unborn HEAD
-// yields an empty map. Reading HEAD rather than the working tree keeps
-// uncommitted local edits out of the replayed site history.
+// content), outside .weg/. An unborn HEAD yields an empty map. Reading HEAD
+// rather than the working tree keeps uncommitted local edits out of the
+// replayed site history.
 //
 // The export may be a subdirectory of the repository (weg -C catalog), so
 // paths are listed relative to dir, the way every other git call here and

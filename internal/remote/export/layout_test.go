@@ -180,9 +180,9 @@ func committedPaths(files map[string][]byte) []string {
 }
 
 // ReadCommittedFiles reads the export's JSON files at HEAD, skipping weg's
-// state, the workspace and other files, at the repository root and in a
-// subdirectory export.
-func TestReadCommittedFilesSkipsStateAndWorkspace(t *testing.T) {
+// state and other files, at the repository root and in a subdirectory
+// export.
+func TestReadCommittedFilesSkipsState(t *testing.T) {
 	g, ctx := realGit(t), t.Context()
 	for _, sub := range []string{"", "catalog"} {
 		t.Run("sub="+sub, func(t *testing.T) {

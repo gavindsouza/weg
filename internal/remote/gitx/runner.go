@@ -168,8 +168,8 @@ func (g Git) HasStaged(ctx context.Context, dir string, paths ...string) (bool, 
 // CommitAuthored commits staged changes (only paths, when given) with an
 // optional author and date (any format git accepts; the committer date is
 // set to match). Hooks are skipped: these commits record the site's state,
-// and a workspace-collapse hook must not rewrite them. The author, date and
-// message travel joined to their option, so none of them can be read as one.
+// and a pre-commit hook must not rewrite them. The author, date and message
+// travel joined to their option, so none of them can be read as one.
 func (g Git) CommitAuthored(ctx context.Context, dir, author, date, msg string, paths ...string) error {
 	args := []string{"commit", "--quiet", "--no-verify"}
 	if author != "" {
