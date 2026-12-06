@@ -44,6 +44,7 @@ See docs/remote.md for the full behaviour.`,
 		NewCmdPull(f, nil),
 		NewCmdPush(f, nil),
 		NewCmdSync(f, nil),
+		NewCmdStatus(f, nil),
 		NewCmdLogin(f, nil),
 		NewCmdLogout(f, nil),
 	)

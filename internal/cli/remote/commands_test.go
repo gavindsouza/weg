@@ -55,7 +55,8 @@ func TestNewCmdRemote(t *testing.T) {
 			t.Errorf("%s sets a persistent pre-run", c.Name())
 		}
 	}
-	if want := []string{"remote", "clone", "login", "logout", "pull", "push", "sync"}; !slices.Equal(names, want) {
+	want := []string{"remote", "clone", "login", "logout", "pull", "push", "status", "sync"}
+	if !slices.Equal(names, want) {
 		t.Errorf("commands %q, want %q", names, want)
 	}
 	for _, banned := range []string{"AI assistance", "weg sync -m"} {

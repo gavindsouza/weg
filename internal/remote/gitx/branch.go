@@ -133,6 +133,77 @@ func (g Git) DirtyPaths(ctx context.Context, dir string, paths []string) ([]stri
 	return slices.Compact(dirty), nil
 }
 
+// AheadBehind counts the commits only head has (ahead) and the commits only
+// base has (behind).
+func (g Git) AheadBehind(ctx context.Context, dir, base, head string) (ahead, behind int, err error) {
+	if err = checkRev(base, head); err != nil {
+		return 0, 0, err
+	}
+	out, err := g.Output(ctx, dir, "rev-list", "--left-right", "--count", base+"..."+head, "--")
+	if err != nil {
+		return 0, 0, err
+	}
+	if _, err = fmt.Sscanf(strings.TrimSpace(string(out)), "%d %d", &behind, &ahead); err != nil {
+		return 0, 0, errs.Failure(errs.CodeGit, fmt.Sprintf("unexpected git rev-list count %q", out), err)
+	}
+	return ahead, behind, nil
+}
+
+// StatusEntry is one changed file below dir and its state: untracked,
+// conflicted, deleted, added or modified.
+type StatusEntry struct {
+	Path  string `json:"path"`
+	State string `json:"state"`
+}
+
+// StatusEntries lists the files below dir with staged, unstaged or
+// untracked changes, relative to dir, in git's order. Ignored files are not
+// listed.
+func (g Git) StatusEntries(ctx context.Context, dir string) ([]StatusEntry, error) {
+	top, prefix, err := g.workTree(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	spec := prefix
+	if spec == "" {
+		spec = "."
+	}
+	out, err := g.Output(ctx, top, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", spec)
+	if err != nil {
+		return nil, err
+	}
+	var entries []StatusEntry
+	for rec := range strings.SplitSeq(string(out), "\x00") {
+		if rec == "" {
+			continue
+		}
+		p, ok := "", len(rec) > 3 && rec[2] == ' '
+		if ok {
+			p, ok = strings.CutPrefix(rec[3:], prefix)
+		}
+		if !ok {
+			return nil, errs.Failure(errs.CodeGit, fmt.Sprintf("unexpected git status entry %q", rec), nil)
+		}
+		entries = append(entries, StatusEntry{Path: p, State: statusState(rec[:2])})
+	}
+	return entries, nil
+}
+
+// statusState names the state of a porcelain XY pair.
+func statusState(xy string) string {
+	switch {
+	case xy == "??":
+		return "untracked"
+	case strings.Contains(xy, "U") || xy == "AA" || xy == "DD":
+		return "conflicted"
+	case strings.Contains(xy, "D"):
+		return "deleted"
+	case xy[0] == 'A':
+		return "added"
+	}
+	return "modified"
+}
+
 // appendStatusPaths appends the path of each "XY path" entry of git status
 // -z output to paths, with prefix (dir's place in the work tree) cut.
 func appendStatusPaths(paths []string, out []byte, prefix string) ([]string, error) {

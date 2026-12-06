@@ -2,6 +2,7 @@ package gitx
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -501,4 +502,73 @@ func TestRecordMergeArgs(t *testing.T) {
 		t.Error("the commit's Env lacks GIT_COMMITTER_DATE")
 	}
 	f.Verify(t)
+}
+
+func TestAheadBehind(t *testing.T) {
+	fastImportEnv(t)
+	dir := gitRepo(t)
+	base := commitFiles(t, dir, "base", map[string]string{"a.json": "{}\n"})
+	gitOut(t, dir, "update-ref", siteRef, base)
+	g := New(run.Exec{})
+	if a, b, err := g.AheadBehind(t.Context(), dir, siteRef, "HEAD"); err != nil || a != 0 || b != 0 {
+		t.Fatalf("level: ahead %d, behind %d, %v; want 0, 0", a, b, err)
+	}
+	commitFiles(t, dir, "one", map[string]string{"b.json": "{}\n"})
+	commitFiles(t, dir, "two", map[string]string{"c.json": "{}\n"})
+	commitOnRef(t, dir, map[string]string{"s.json": "{}\n"})
+	if a, b, err := g.AheadBehind(t.Context(), dir, siteRef, "HEAD"); err != nil || a != 2 || b != 1 {
+		t.Errorf("ahead %d, behind %d, %v; want 2, 1", a, b, err)
+	}
+	if _, _, err := g.AheadBehind(t.Context(), dir, "--all", "HEAD"); err == nil {
+		t.Error("an option as the base was accepted")
+	}
+}
+
+func TestStatusEntries(t *testing.T) {
+	fastImportEnv(t)
+	dir := gitRepo(t)
+	commitFiles(t, dir, "base", map[string]string{
+		"sub/mod.json": "{}\n", "sub/gone.json": "{}\n", "sub/del.json": "{}\n", "top.json": "{}\n",
+	})
+	writeFile(t, filepath.Join(dir, "sub", "mod.json"), "{\"a\": 1}\n")
+	writeFile(t, filepath.Join(dir, "sub", "new.json"), "{}\n")
+	writeFile(t, filepath.Join(dir, "sub", "added.json"), "{}\n")
+	gitOut(t, dir, "add", "--", "sub/added.json")
+	gitOut(t, dir, "rm", "-q", "--", "sub/gone.json")
+	if err := os.Remove(filepath.Join(dir, "sub", "del.json")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "top.json"), "{\"t\": 1}\n")
+
+	got, err := New(run.Exec{}).StatusEntries(t.Context(), filepath.Join(dir, "sub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []StatusEntry{
+		{"added.json", "added"},
+		{"del.json", "deleted"},
+		{"gone.json", "deleted"},
+		{"mod.json", "modified"},
+		{"new.json", "untracked"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("entries below sub = %v, want %v", got, want)
+	}
+	all, err := New(run.Exec{}).StatusEntries(t.Context(), dir)
+	if err != nil || len(all) != 6 {
+		t.Errorf("entries at the top = %v, %v; want 6", all, err)
+	}
+}
+
+func TestStatusState(t *testing.T) {
+	t.Parallel()
+	for xy, want := range map[string]string{
+		"??": "untracked", "UU": "conflicted", "AA": "conflicted", "DD": "conflicted", "AU": "conflicted",
+		" D": "deleted", "D ": "deleted", "AD": "deleted", "A ": "added", "AM": "added",
+		" M": "modified", "M ": "modified", "MM": "modified",
+	} {
+		if got := statusState(xy); got != want {
+			t.Errorf("statusState(%q) = %q, want %q", xy, got, want)
+		}
+	}
 }
