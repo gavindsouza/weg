@@ -278,6 +278,53 @@ func TestFastImportFinishRemovesWhatGitRmRemoved(t *testing.T) {
 	}
 }
 
+// TestFastImportFinishLeavesADirectoryAtARemovedPath checks that a path the
+// replay wrote as a file and later removed is not taken off the disk while
+// it is a directory there, whether or not the tip keeps files below it.
+func TestFastImportFinishLeavesADirectoryAtARemovedPath(t *testing.T) {
+	fastImportEnv(t)
+	setup := func(top string) {
+		writeFile(t, filepath.Join(top, "d", "f.json"), "f")
+		gitOut(t, top, "add", ".")
+		gitOut(t, top, "commit", "-q", "-m", "root")
+	}
+	toFile := ReplayCommit{Message: "file", Removed: []string{"d/f.json"}, Writes: []FileWrite{write("d", "d")}}
+	gone := ReplayCommit{Message: "gone", Removed: []string{"d"}}
+	back := ReplayCommit{Message: "back", Writes: []FileWrite{write("d/f.json", "F")}}
+	for name, cs := range map[string][]ReplayCommit{"back": {toFile, gone, back}, "gone": {toFile, gone}} {
+		top, ref, _, touched, err := bothWriters(t, "", setup, cs)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		assertTouched(t, touched, "d", "d/f.json")
+		assertSameRepos(t, top, ref)
+	}
+}
+
+// TestFastImportFinishKeepsAnUntrackedFileAboveARemovedPath checks that
+// removing a path below an untracked file, which the per-commit writer
+// could not have written, leaves that file alone.
+func TestFastImportFinishKeepsAnUntrackedFileAboveARemovedPath(t *testing.T) {
+	fastImportEnv(t)
+	dir, start := startRepo(t, true)
+	writeFile(t, filepath.Join(dir, "notes"), "mine")
+	fi := startedFastImport(t, dir, start,
+		ReplayCommit{Message: "add", Writes: []FileWrite{write("notes/x.json", "x")}},
+		ReplayCommit{Message: "remove", Removed: []string{"notes/x.json"}})
+	touched, err := fi.Finish(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTouched(t, touched, "notes/x.json")
+	if got := revOf(t, dir, "HEAD~2"); got != start {
+		t.Errorf("HEAD~2 is %s, want the start %s", got, start)
+	}
+	if files := treeFiles(t, dir); !mapsEqual(files, map[string]string{"notes": "mine"}) {
+		t.Errorf("work tree after Finish: %q", files)
+	}
+	assertNoReplayLeft(t, dir)
+}
+
 func TestFastImportFinishWithoutCommitsWritesTheReplayedBytes(t *testing.T) {
 	fastImportEnv(t)
 	setup := func(top string) {

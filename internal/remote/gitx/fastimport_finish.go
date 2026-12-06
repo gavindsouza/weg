@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -167,19 +168,30 @@ func (f *FastImport) checkout(ctx context.Context, tip string, touched []string,
 	return nil
 }
 
-// removeFile removes p, then each parent directory it leaves empty up to
-// dir, as git rm does: a missing file is already removed, and the first
-// directory that is not empty stops the climb.
+// removeFile removes the file at p, then each parent directory it leaves
+// empty up to dir, as git rm does with unlink and rmdir: a missing file is
+// already removed, a directory at p stays, and the first parent that is not
+// an empty directory stops the climb.
 func (f *FastImport) removeFile(p string) error {
-	if err := ignoreMissing(fsutil.Remove(filepath.Join(f.dir, filepath.FromSlash(p)))); err != nil {
+	path := filepath.Join(f.dir, filepath.FromSlash(p))
+	if isDir(path) {
+		return nil
+	}
+	if err := ignoreMissing(fsutil.Remove(path)); err != nil {
 		return errs.Failure(errs.CodeFailure, "cannot remove "+p, err)
 	}
 	// Removing a directory fails once it is not empty, which ends the climb.
 	d := filepath.Dir(filepath.FromSlash(p))
-	for d != "." && fsutil.Remove(filepath.Join(f.dir, d)) == nil {
+	for d != "." && isDir(filepath.Join(f.dir, d)) && fsutil.Remove(filepath.Join(f.dir, d)) == nil {
 		d = filepath.Dir(d)
 	}
 	return nil
+}
+
+// isDir reports whether path is a directory, not following a symlink.
+func isDir(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.IsDir()
 }
 
 // ignoreMissing drops a removal's error when nothing was at its path, as
