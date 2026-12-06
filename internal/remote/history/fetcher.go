@@ -72,6 +72,12 @@ func NewFetcher(client *site.Client, config *site.SiteConfig) *Fetcher {
 	}
 }
 
+// Meta returns the site's meta of doctype, read once per Fetcher with its
+// child tables' metas, and false when the site would not serve it.
+func (f *Fetcher) Meta(ctx context.Context, doctype string) (site.Meta, bool) {
+	return f.fieldTypes(ctx, doctype)
+}
+
 // getDocTypeModule returns the module for a given doctype, fetching if needed
 func (f *Fetcher) getDocTypeModule(ctx context.Context, doctype string) string {
 	if doctype == "" {

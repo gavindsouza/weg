@@ -276,8 +276,12 @@ func (p *Plan) Check() error {
 }
 
 // named lists up to shownEntries entries, and how many more there are.
-func named(entries []string) string {
-	list := strings.Join(entries[:min(len(entries), shownEntries)], ", ")
+func named(entries []string) string { return listed(entries, ", ") }
+
+// listed lists up to shownEntries entries joined by sep, and how many more
+// there are.
+func listed(entries []string, sep string) string {
+	list := strings.Join(entries[:min(len(entries), shownEntries)], sep)
 	if more := len(entries) - shownEntries; more > 0 {
 		list += fmt.Sprintf(" and %d more", more)
 	}

@@ -34,14 +34,7 @@ type fixture struct {
 // commits the export's site.toml. configure may change the config first.
 func newFixture(t *testing.T, sub string, configure func(*site.SiteConfig)) *fixture {
 	t.Helper()
-	for k, v := range map[string]string{
-		"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
-		"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
-		"GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com",
-		"GIT_AUTHOR_DATE": gitDate, "GIT_COMMITTER_DATE": gitDate,
-	} {
-		t.Setenv(k, v)
-	}
+	gitEnv(t)
 	root := t.TempDir()
 	f := &fixture{t: t, root: root, dir: filepath.Join(root, sub)}
 	f.git("init", "-q", "-b", "main")
@@ -54,6 +47,20 @@ func newFixture(t *testing.T, sub string, configure func(*site.SiteConfig)) *fix
 	}
 	f.commit("clone")
 	return f
+}
+
+// gitEnv keeps git away from the machine's configuration and fixes the
+// identity and dates of the commits a test makes.
+func gitEnv(t *testing.T) {
+	t.Helper()
+	for k, v := range map[string]string{
+		"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
+		"GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com",
+		"GIT_AUTHOR_DATE": gitDate, "GIT_COMMITTER_DATE": gitDate,
+	} {
+		t.Setenv(k, v)
+	}
 }
 
 // git runs git at the top of the work tree and returns its trimmed output.
