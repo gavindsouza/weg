@@ -31,8 +31,9 @@ type replayWriter interface {
 }
 
 // replayCommitOf turns a reconstructed commit into the commit a writer
-// records. Every path is checked to stay inside the export before anything
-// else is done.
+// records: the document's JSON and sibling files, and the removal of the
+// siblings of its empty code fields and of every file it removes. Every
+// path is checked to stay inside the export before anything else is done.
 func replayCommitOf(c history.ReconstructedCommit) (gitx.ReplayCommit, error) {
 	for _, p := range c.Removed {
 		if err := export.CheckExportPath(p); err != nil {
@@ -43,7 +44,7 @@ func replayCommitOf(c history.ReconstructedCommit) (gitx.ReplayCommit, error) {
 		Author:  c.Author,
 		Date:    formatGitDate(c.When),
 		Message: c.Message,
-		Removed: c.Removed,
+		Removed: withSiblings(c.Removed),
 		Label:   c.VersionName,
 	}
 	if c.FilePath == "" {
@@ -52,10 +53,25 @@ func replayCommitOf(c history.ReconstructedCommit) (gitx.ReplayCommit, error) {
 	if err := export.CheckExportPath(c.FilePath); err != nil {
 		return gitx.ReplayCommit{}, err
 	}
-	data, err := export.EncodeEntity(c.Content)
+	et, _ := history.EntityTypeOfPath(c.FilePath)
+	writes, empty, err := export.EntityFiles(et, c.FilePath, c.Content)
 	if err != nil {
 		return gitx.ReplayCommit{}, err
 	}
-	rc.Writes = []gitx.FileWrite{{Path: c.FilePath, Mode: gitx.ModeFile, Data: data}}
+	rc.Writes = writes
+	rc.Removed = append(rc.Removed, empty...)
 	return rc, nil
+}
+
+// withSiblings returns paths with the sibling files of each document file
+// among them added after it.
+func withSiblings(paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		out = append(out, p)
+		if et, ok := history.EntityTypeOfPath(p); ok {
+			out = append(out, export.SiblingPaths(et, p)...)
+		}
+	}
+	return out
 }

@@ -173,7 +173,7 @@ func TestPullWindowsOverlapWithoutDuplicates(t *testing.T) {
 			}
 		}
 	}
-	if s := sc.read(calcPath); !strings.Contains(s, `"x = 3"`) {
+	if s := sc.read(calcCode); s != "x = 3" {
 		t.Errorf("Calc after both pulls:\n%s", s)
 	}
 }

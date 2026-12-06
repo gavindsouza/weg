@@ -187,15 +187,22 @@ func detectRemoteChanges(client *remote.Client, config *remote.SiteConfig, baseD
 			return nil
 		}
 
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil
-		}
-
-		// Normalize JSON for comparison (parse and re-marshal)
+		// Normalize JSON for comparison (parse and re-marshal), an entity
+		// with its sibling files
 		var doc map[string]any
-		if err := json.Unmarshal(data, &doc); err != nil {
-			return nil
+		if et, ok := history.EntityTypeOfPath(filepath.ToSlash(relPath)); ok {
+			if doc, err = readLocalDoc(baseDir, filepath.ToSlash(relPath), string(et)); err != nil {
+				return nil
+			}
+			dropEmptyCode(et, doc)
+		} else {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return nil
+			}
+			if err := json.Unmarshal(data, &doc); err != nil {
+				return nil
+			}
 		}
 
 		// Remove fields that change on every save
@@ -222,6 +229,7 @@ func detectRemoteChanges(client *remote.Client, config *remote.SiteConfig, baseD
 		}
 		delete(dataCopy, "modified")
 		delete(dataCopy, "modified_by")
+		dropEmptyCode(entity.Type, dataCopy)
 
 		normalized, _ := json.Marshal(dataCopy)
 		remoteHash := md5.Sum(normalized)
@@ -252,4 +260,16 @@ func detectRemoteChanges(client *remote.Client, config *remote.SiteConfig, baseD
 	// (but could also be local additions - skip for now to avoid false positives)
 
 	return changes, nil
+}
+
+// dropEmptyCode removes the script and template fields of doc that are
+// empty: an empty field has no sibling file, so a local document has none
+// of them, and the site's copy is compared the same way.
+func dropEmptyCode(et remote.EntityType, doc map[string]any) {
+	def, _ := remote.Lookup(et)
+	for _, cf := range def.CodeFields {
+		if s, _ := doc[cf.Field].(string); s == "" {
+			delete(doc, cf.Field)
+		}
+	}
 }

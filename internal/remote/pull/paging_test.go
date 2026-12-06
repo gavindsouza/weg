@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
@@ -96,9 +97,16 @@ func TestPagingSurvivesARecordChangingBetweenPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("the clone wrote %d Server Script files", len(files))
-	if len(files) != manyScripts {
-		t.Errorf("the clone wrote %d Server Script files, want %d", len(files), manyScripts)
+	// Each document is its JSON and the sibling file of its script.
+	docs := 0
+	for _, f := range files {
+		if strings.HasSuffix(f.Name(), ".json") {
+			docs++
+		}
+	}
+	t.Logf("the clone wrote %d Server Script documents", docs)
+	if docs != manyScripts {
+		t.Errorf("the clone wrote %d Server Script documents, want %d", docs, manyScripts)
 	}
 }
 
@@ -131,13 +139,19 @@ func TestPagingVersionsWithAPrunedRow(t *testing.T) {
 		t.Fatalf("clone: %v", err)
 	}
 
+	// byBob counts Bob's commits by the document they change: a commit
+	// that changes a script's JSON and its sibling file counts once.
 	byBob := map[string]int{}
-	author := ""
+	author, seen := "", map[string]bool{}
 	for line := range strings.SplitSeq(sc.git("log", "--no-merges", "--name-only", "--format=@%an"), "\n") {
+		if doc, ok := export.EntityOfSibling(line); ok {
+			line = doc
+		}
 		switch {
 		case strings.HasPrefix(line, "@"):
-			author = line[1:]
-		case author == "Bob" && line != "":
+			author, seen = line[1:], map[string]bool{}
+		case author == "Bob" && line != "" && !seen[line]:
+			seen[line] = true
 			byBob[line]++
 		}
 	}

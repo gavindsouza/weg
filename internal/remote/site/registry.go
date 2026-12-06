@@ -163,25 +163,29 @@ var registry = []EntityDef{
 	{
 		Type: EntityClientScript, Doctype: "Client Script", Label: "Client Scripts", Shipped: true,
 		Place: ownModuleOr("dt"), PlaceFields: []string{"module", "dt"}, Style: StyleClientScript,
-		Setting: func(e *sitetoml.Entities) *bool { return &e.ClientScript },
+		CodeFields: []CodeField{{"script", ".js"}},
+		Setting:    func(e *sitetoml.Entities) *bool { return &e.ClientScript },
 	},
 	{
 		Type: EntityServerScript, Doctype: "Server Script", Label: "Server Scripts", Shipped: true,
 		Place: serverScriptPlace, PlaceFields: []string{"module", "script_type", "reference_doctype"},
-		Style:   StyleServerScript,
-		Setting: func(e *sitetoml.Entities) *bool { return &e.ServerScript },
+		CodeFields: []CodeField{{"script", ".py"}},
+		Style:      StyleServerScript,
+		Setting:    func(e *sitetoml.Entities) *bool { return &e.ServerScript },
 	},
 	{
 		Type: EntityReport, Doctype: "Report", Label: "Reports", Shipped: true,
 		ListFilters: map[string]any{"is_standard": "No"}, Place: ownModuleOr("ref_doctype"),
 		PlaceFields: []string{"module", "ref_doctype"}, FolderPerDoc: true,
-		RowNoun: "column", Style: StyleReport,
+		CodeFields: []CodeField{{"report_script", ".py"}, {"javascript", ".js"}, {"query", ".sql"}},
+		RowNoun:    "column", Style: StyleReport,
 		Setting: func(e *sitetoml.Entities) *bool { return &e.Report },
 	},
 	{
 		Type: EntityPrintFormat, Doctype: "Print Format", Label: "Print Formats", Shipped: true,
 		ListFilters: map[string]any{"standard": "No"}, Place: ownModuleOr("doc_type"),
 		PlaceFields: []string{"module", "doc_type"},
+		CodeFields:  []CodeField{{"html", ".html"}, {"css", ".css"}},
 		Setting:     func(e *sitetoml.Entities) *bool { return &e.PrintFormat },
 	},
 	{

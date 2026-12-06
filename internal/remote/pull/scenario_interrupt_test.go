@@ -61,7 +61,7 @@ func TestPullInterruptedWithNoReplayedCommitsChangesNothing(t *testing.T) {
 	if !rerun.has(EventStep, "Connected") {
 		t.Errorf("the rerun did not reach the site: %v", rerun.events)
 	}
-	got, err := os.ReadFile(filepath.Join(sc.dir, "projects", "server_script", "calc.json"))
+	got, err := os.ReadFile(filepath.Join(sc.dir, "projects", "server_script", "calc.py"))
 	if err != nil || !strings.Contains(string(got), "x = 2") {
 		t.Errorf("the rerun did not bring the change in: %v\n%s", err, got)
 	}

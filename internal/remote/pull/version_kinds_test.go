@@ -159,7 +159,7 @@ func checkTimeline(t *testing.T, got []loggedCommit, want ...string) {
 // checkHolds fails the test unless the commit holds doc, whole, at path.
 func checkHolds(t *testing.T, repo *historyRepo, c loggedCommit, path string, doc map[string]any) {
 	t.Helper()
-	if got, want := repo.show(c.sha, path), marshalExport(t, doc); got != want {
+	if got, want := repo.showDoc(c.sha, path), exportedJSON(t, path, doc); got != want {
 		t.Errorf("%s by %s holds:\n%s\nwant:\n%s", path, c.author, got, want)
 	}
 }

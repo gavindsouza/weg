@@ -244,20 +244,23 @@ func TestCloneStartsFromWholeDocuments(t *testing.T) {
 }
 
 // requireFirst fails the test unless the first commit that writes path
-// holds doc there.
+// holds doc there, with its sibling files.
 func requireFirst(t *testing.T, sc *scenario, path string, doc map[string]any) {
 	t.Helper()
 	first, _, _ := strings.Cut(sc.git("log", "--reverse", "--format=%H", "--", path), "\n")
-	if got, want := sc.git("show", first+":"+path), marshalExport(t, doc); got != want {
-		t.Errorf("%s at its create:\n%s\nwant:\n%s", path, got, want)
+	got, want := assembleAt(t, sc.dir, first, path), withoutEmptyCode(path, doc)
+	if g, w := marshalExport(t, got), marshalExport(t, want); g != w {
+		t.Errorf("%s at its create:\n%s\nwant:\n%s", path, g, w)
 	}
 }
 
-// requireLog fails the test unless the commits that change path are, oldest
-// first, "<author> <author date> <status>" as want lists them.
+// requireLog fails the test unless the commits that change the document at
+// path or its sibling files are, oldest first, "<author> <author date>
+// <status>" as want lists them, the status being the first file's.
 func requireLog(t *testing.T, sc *scenario, path string, want ...string) {
 	t.Helper()
-	out := sc.git("log", "--reverse", "--format=%x00%an %aI", "--name-status", "--", path)
+	args := append([]string{"log", "--reverse", "--format=%x00%an %aI", "--name-status", "--"}, docFiles(path)...)
+	out := sc.git(args...)
 	var got []string
 	for _, entry := range strings.Split(out, "\x00")[1:] {
 		head, files, _ := strings.Cut(strings.TrimSpace(entry), "\n")

@@ -199,10 +199,33 @@ func saveLastPushCommit(baseDir string) {
 
 type localEntity struct {
 	filePath   string
+	baseDir    string // the export the entity is in
+	rel        string // the entity's JSON, relative to baseDir
 	entityType string
 	doctype    string
 	name       string
 	data       map[string]any
+}
+
+// readLocalDoc reads the document whose JSON is at rel in the export at
+// baseDir, with its script and template fields from their sibling files.
+// A missing sibling file means an empty value (ADR 0013, decision 4).
+func readLocalDoc(baseDir, rel, typeName string) (map[string]any, error) {
+	et := remote.EntityType(typeName)
+	doc, err := export.Assemble(et, rel, func(p string) ([]byte, bool) {
+		data, err := os.ReadFile(filepath.Join(baseDir, filepath.FromSlash(p)))
+		return data, err == nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	def, _ := remote.Lookup(et)
+	for _, cf := range def.CodeFields {
+		if _, ok := doc[cf.Field]; !ok {
+			doc[cf.Field] = ""
+		}
+	}
+	return doc, nil
 }
 
 // findChangedEntities finds only entities that have been modified since last push
@@ -235,18 +258,7 @@ func findChangedEntities(baseDir string, includeUncommitted bool) ([]localEntity
 		}
 		seen[filePath] = true
 
-		// Read and parse the file
 		fullPath := filepath.Join(baseDir, filePath)
-		data, err := os.ReadFile(fullPath)
-		if err != nil {
-			// File might have been deleted
-			continue
-		}
-
-		var doc map[string]any
-		if err := json.Unmarshal(data, &doc); err != nil {
-			continue
-		}
 
 		// Detect entity type from path
 		parts := strings.Split(filePath, string(filepath.Separator))
@@ -266,6 +278,13 @@ func findChangedEntities(baseDir string, includeUncommitted bool) ([]localEntity
 			continue
 		}
 
+		// Read the document with its sibling files
+		doc, err := readLocalDoc(baseDir, filePath, typeName)
+		if err != nil {
+			// File might have been deleted
+			continue
+		}
+
 		doctype := typeToDocType(typeName)
 		name := getString(doc, "name")
 		if name == "" {
@@ -274,6 +293,8 @@ func findChangedEntities(baseDir string, includeUncommitted bool) ([]localEntity
 
 		entities = append(entities, localEntity{
 			filePath:   fullPath,
+			baseDir:    baseDir,
+			rel:        filePath,
 			entityType: typeName,
 			doctype:    doctype,
 			name:       name,
@@ -284,7 +305,8 @@ func findChangedEntities(baseDir string, includeUncommitted bool) ([]localEntity
 	return entities, nil
 }
 
-// getChangedFiles returns list of changed files using git
+// getChangedFiles returns list of changed files using git. A changed
+// sibling file is listed as its document's JSON.
 func getChangedFiles(baseDir string, includeUncommitted bool) ([]string, error) {
 	var allFiles []string
 
@@ -344,6 +366,9 @@ func getChangedFiles(baseDir string, includeUncommitted bool) ([]string, error) 
 	seen := make(map[string]bool)
 	var result []string
 	for _, f := range allFiles {
+		if doc, ok := export.EntityOfSibling(f); ok {
+			f = doc
+		}
 		if f != "" && !seen[f] {
 			seen[f] = true
 			result = append(result, f)
@@ -576,13 +601,12 @@ func findLocalEntities(baseDir string) ([]localEntity, error) {
 					return nil
 				}
 
-				data, err := os.ReadFile(path)
+				rel, err := filepath.Rel(baseDir, path)
 				if err != nil {
 					return nil
 				}
-
-				var doc map[string]any
-				if err := json.Unmarshal(data, &doc); err != nil {
+				doc, err := readLocalDoc(baseDir, filepath.ToSlash(rel), typeName)
+				if err != nil {
 					return nil
 				}
 
@@ -596,6 +620,8 @@ func findLocalEntities(baseDir string) ([]localEntity, error) {
 
 				entities = append(entities, localEntity{
 					filePath:   path,
+					baseDir:    baseDir,
+					rel:        filepath.ToSlash(rel),
 					entityType: typeName,
 					doctype:    doctype,
 					name:       name,
@@ -722,7 +748,7 @@ func pushDocument(client *remote.Client, e localEntity, force bool) (pushStats, 
 
 	// Track the saved document (notably its new `modified`) locally, so the
 	// next push doesn't misread our own change as a remote conflict.
-	writeLocalDoc(e.filePath, saved)
+	writeLocalDoc(e, saved)
 	return stats, nil
 }
 
@@ -755,7 +781,7 @@ func pushGrouped(client *remote.Client, e localEntity, key, doctype string, forc
 		}
 		if err != nil {
 			if changed {
-				writeLocalDoc(e.filePath, e.data)
+				writeLocalDoc(e, e.data)
 			}
 			return stats, err
 		}
@@ -776,7 +802,7 @@ func pushGrouped(client *remote.Client, e localEntity, key, doctype string, forc
 	}
 
 	if changed {
-		writeLocalDoc(e.filePath, e.data)
+		writeLocalDoc(e, e.data)
 	}
 	return stats, nil
 }
@@ -799,17 +825,14 @@ func normalizeDoc(doc map[string]any) []byte {
 	return data
 }
 
-// writeLocalDoc rewrites a local JSON file with the document the server
-// returned, keeping the local base in step with the remote after a push.
-func writeLocalDoc(path string, doc map[string]any) {
-	if path == "" || doc == nil {
+// writeLocalDoc rewrites an entity's local files with the document the
+// server returned, keeping the local base in step with the remote after a
+// push. Its script and template fields go to their sibling files.
+func writeLocalDoc(e localEntity, doc map[string]any) {
+	if e.rel == "" || doc == nil {
 		return
 	}
-	data, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return
-	}
-	os.WriteFile(path, data, 0644)
+	_ = export.WriteEntity(e.baseDir, remote.Entity{Type: remote.EntityType(e.entityType), FilePath: e.rel, Data: doc})
 }
 
 func getString(m map[string]any, key string) string {

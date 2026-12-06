@@ -16,7 +16,6 @@ package history
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -430,7 +429,8 @@ type stalePlanner struct {
 }
 
 // collectCommitted finds the committed records the fetch does not
-// reproduce, in path order.
+// reproduce, in path order. Sibling files are read with their document's
+// JSON, not as records of their own.
 func (p *stalePlanner) collectCommitted() {
 	paths := make([]string, 0, len(p.ev.Committed))
 	for path := range p.ev.Committed {
@@ -455,8 +455,8 @@ func (p *stalePlanner) collectFile(path string) {
 		return
 	}
 	def, _ := shippedType(et)
-	var doc map[string]any
-	if err := json.Unmarshal(p.ev.Committed[path], &doc); err != nil || doc == nil {
+	doc, err := export.Assemble(et, path, export.FilesReader(p.ev.Committed))
+	if err != nil {
 		if !p.fetched.byPath[path] {
 			p.plan.keep(path, "cannot read which document it holds")
 		}

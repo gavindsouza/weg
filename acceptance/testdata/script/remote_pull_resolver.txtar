@@ -10,10 +10,10 @@ cp stdout $WORK/before
 # From a subdirectory of the export.
 site-set 'Server Script' 'Greet' script 'frappe.response[''message''] = ''changed'''
 exits 0 weg -C export/custom/server_script remote pull
-grep 'changed' export/custom/server_script/greet.json
+grep 'changed' export/custom/server_script/greet.py
 exec git -C export rev-parse HEAD
 ! cmp stdout $WORK/before
-exec git -C export log -1 --format=%s -- custom/server_script/greet.json
+exec git -C export log -1 --format=%s -- custom/server_script/greet.py
 stdout .
 # The pull commits only the site's state: the workspace files the clone
 # wrote stay untracked, and nothing else is left over.
@@ -31,7 +31,7 @@ exec git -C bench/export rev-parse HEAD
 cp stdout $WORK/bench-before
 site-set 'Server Script' 'Greet' script 'frappe.response[''message''] = ''again'''
 exits 0 weg -C bench/export/custom remote pull
-grep 'again' bench/export/custom/server_script/greet.json
+grep 'again' bench/export/custom/server_script/greet.py
 exec git -C bench/export rev-parse HEAD
 ! cmp stdout $WORK/bench-before
 exec git -C bench/export status --porcelain

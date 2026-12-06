@@ -21,6 +21,9 @@ const (
 	siteRefName = "refs/heads/" + siteBranch
 	calcPath    = "projects/server_script/calc.json"
 	otherPath   = "projects/server_script/other.json"
+	// calcCode and otherCode are the sibling files of their scripts.
+	calcCode  = "projects/server_script/calc.py"
+	otherCode = "projects/server_script/other.py"
 )
 
 // scriptDoc is a Server Script in the Projects module as the site holds it.
@@ -172,8 +175,8 @@ func TestPullFastForwardsToSiteBranch(t *testing.T) {
 	if base := sc.pushBaseline(); base != tip {
 		t.Errorf(".weg/last_push_commit = %s, want the site tip %s", base, tip)
 	}
-	if !strings.Contains(sc.read(calcPath), `"x = 2"`) {
-		t.Errorf("%s does not hold the site's edit:\n%s", calcPath, sc.read(calcPath))
+	if got := sc.read(calcCode); got != "x = 2" {
+		t.Errorf("%s does not hold the site's edit: %q", calcCode, got)
 	}
 }
 
@@ -183,8 +186,8 @@ func TestPullFastForwardsToSiteBranch(t *testing.T) {
 // change to push.
 func TestPullMergesSiteBranchIntoLocalCommits(t *testing.T) {
 	sc := cloneScripts(t, nil, "Calc", "Other")
-	local := strings.Replace(sc.read(otherPath), `"x = 1"`, `"x = 9"`, 1)
-	sc.write(otherPath, local)
+	local := "x = 9"
+	sc.write(otherCode, local)
 	sc.git("commit", "-q", "-am", "feat: local edit")
 	localCommit := sc.git("rev-parse", "HEAD")
 	sc.editOnSite("x = 2")
@@ -196,18 +199,18 @@ func TestPullMergesSiteBranchIntoLocalCommits(t *testing.T) {
 	if parents := sc.git("rev-parse", "HEAD^1", "HEAD^2"); parents != localCommit+"\n"+tip {
 		t.Errorf("HEAD's parents are\n%s\nwant the local commit %s and the site tip %s", parents, localCommit, tip)
 	}
-	if !strings.Contains(sc.read(calcPath), `"x = 2"`) {
-		t.Errorf("the site's edit is missing from %s", calcPath)
+	if sc.read(calcCode) != "x = 2" {
+		t.Errorf("the site's edit is missing from %s", calcCode)
 	}
-	if sc.read(otherPath) != local {
-		t.Errorf("the local edit of %s is gone:\n%s", otherPath, sc.read(otherPath))
+	if sc.read(otherCode) != local {
+		t.Errorf("the local edit of %s is gone:\n%s", otherCode, sc.read(otherCode))
 	}
 	base := sc.pushBaseline()
 	if base != tip {
 		t.Errorf(".weg/last_push_commit = %s, want the site tip %s", base, tip)
 	}
-	if diff := sc.git("diff", "--name-only", base, "HEAD"); diff != otherPath {
-		t.Errorf("git diff --name-only %s HEAD = %q, want only %s", base, diff, otherPath)
+	if diff := sc.git("diff", "--name-only", base, "HEAD"); diff != otherCode {
+		t.Errorf("git diff --name-only %s HEAD = %q, want only %s", base, diff, otherCode)
 	}
 }
 
@@ -218,13 +221,13 @@ func TestPullMergesSiteBranchIntoLocalCommits(t *testing.T) {
 func TestPullRefusesDirtyAffectedPath(t *testing.T) {
 	sc := cloneScripts(t, nil, "Calc")
 	sc.editOnSite("x = 3")
-	sc.write(calcPath, strings.Replace(sc.read(calcPath), `"x = 1"`, `"x = mine"`, 1))
+	sc.write(calcCode, "x = mine")
 	before := sc.fullSnapshot("before")
 
 	_, err := sc.pull(PullOptions{})
 	ce := requireRefused(t, err, "uncommitted_changes")
-	if !strings.Contains(ce.Message, calcPath) || ce.Hint == "" {
-		t.Errorf("refusal = %q (hint %q), want it to name %s and say what to do", ce.Message, ce.Hint, calcPath)
+	if !strings.Contains(ce.Message, calcCode) || ce.Hint == "" {
+		t.Errorf("refusal = %q (hint %q), want it to name %s and say what to do", ce.Message, ce.Hint, calcCode)
 	}
 	requireSameState(t, before, sc.fullSnapshot("after"))
 }
@@ -250,21 +253,21 @@ func TestPullRefusesUntrackedFileAtAddedPath(t *testing.T) {
 // it, and is still there, uncommitted, afterwards.
 func TestPullKeepsDirtyPathItDoesNotChange(t *testing.T) {
 	sc := cloneScripts(t, nil, "Calc", "Other")
-	local := strings.Replace(sc.read(otherPath), `"x = 1"`, `"x = 9"`, 1)
-	sc.write(otherPath, local)
+	local := "x = 9"
+	sc.write(otherCode, local)
 	sc.editOnSite("x = 2")
 
 	if _, err := sc.pull(PullOptions{}); err != nil {
 		t.Fatalf("pull: %v", err)
 	}
-	if !strings.Contains(sc.read(calcPath), `"x = 2"`) {
-		t.Errorf("the site's edit is missing from %s", calcPath)
+	if sc.read(calcCode) != "x = 2" {
+		t.Errorf("the site's edit is missing from %s", calcCode)
 	}
-	if sc.read(otherPath) != local {
-		t.Errorf("the uncommitted edit of %s is gone", otherPath)
+	if sc.read(otherCode) != local {
+		t.Errorf("the uncommitted edit of %s is gone", otherCode)
 	}
-	if st := sc.git("status", "--porcelain", "--", otherPath); st != "M "+otherPath {
-		t.Errorf("status of %s = %q, want it still modified and uncommitted", otherPath, st)
+	if st := sc.git("status", "--porcelain", "--", otherCode); st != "M "+otherCode {
+		t.Errorf("status of %s = %q, want it still modified and uncommitted", otherCode, st)
 	}
 }
 
@@ -286,7 +289,7 @@ func TestPullMigratesExportWithoutSiteBranch(t *testing.T) {
 			if !withBaseline {
 				removeAll(t, filepath.Join(sc.dir, ".weg", "last_push_commit"))
 			}
-			sc.write(otherPath, strings.Replace(sc.read(otherPath), `"x = 1"`, `"x = 9"`, 1))
+			sc.write(otherCode, "x = 9")
 			sc.git("commit", "-q", "-am", "feat: local edit")
 			localCommit := sc.git("rev-parse", "HEAD")
 			sc.editOnSite("x = 2")

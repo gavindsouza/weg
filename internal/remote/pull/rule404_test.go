@@ -82,7 +82,7 @@ func TestRule404KeepsWhenTheDocTypeDoesNotList(t *testing.T) {
 		t.Errorf("%s was removed although this API user cannot list Server Script", rule404GonePath)
 	}
 	want := map[string]any{"doctype": "Lead", "custom_fields": []any{rowA, rowB}}
-	if s := repo.show("HEAD", leadPath); s != marshalExport(t, want) {
+	if s := repo.showDoc("HEAD", leadPath); s != exportedJSON(t, leadPath, want) {
 		t.Errorf("%s =\n%s\nwant row b kept: Custom Field does not list", leadPath, s)
 	}
 	rec := recorded(t, repo.eng)

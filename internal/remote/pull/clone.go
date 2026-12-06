@@ -907,6 +907,10 @@ func readLocalState(ctx context.Context, git gitx.Git, dir string, s siteRef) lo
 		}
 		for _, p := range nulSplit(out) {
 			st.changed[p] = true
+			// Work on a sibling file is work on its document.
+			if doc, ok := export.EntityOfSibling(p); ok {
+				st.changed[doc] = true
+			}
 		}
 	}
 	return st

@@ -422,6 +422,9 @@ func writeEntities(t *testing.T, dir string, entities []remote.Entity) {
 	}
 }
 
+// loggedCommit is a commit as a scenario reads it. files are the files it
+// changes, a sibling file counted as its document's JSON: they name the
+// documents a commit changes. sibling_test.go checks the sibling files.
 type loggedCommit struct {
 	sha, author, authorDate, committerDate, subject string
 	files                                           []string
@@ -434,8 +437,26 @@ func (r *historyRepo) log(since string) []loggedCommit {
 		meta := strings.Split(gitRun(r.t, r.dir, "log", "-1", "--format=%an%x00%aI%x00%cI%x00%s", sha), "\x00")
 		files := strings.Fields(gitRun(r.t, r.dir, "diff-tree", "-r", "--relative", "--no-commit-id", "--name-only", sha+"^",
 			sha))
-		out = append(out, loggedCommit{sha, meta[0], meta[1], meta[2], meta[3], files})
+		out = append(out, loggedCommit{sha, meta[0], meta[1], meta[2], meta[3], documentsOf(files)})
 	}
+	return out
+}
+
+// documentsOf returns files, sorted, with each sibling file replaced by its
+// document's JSON path, once.
+func documentsOf(files []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, f := range files {
+		if doc, ok := export.EntityOfSibling(f); ok {
+			f = doc
+		}
+		if !seen[f] {
+			seen[f] = true
+			out = append(out, f)
+		}
+	}
+	sort.Strings(out)
 	return out
 }
 
@@ -642,19 +663,20 @@ func checkReconstructLog(t *testing.T, got []loggedCommit, fx *reconstructFixtur
 func checkReconstructDocuments(t *testing.T, got []loggedCommit, fx *reconstructFixture) {
 	t.Helper()
 	repo := fx.repo
-	if s := repo.show(got[0].sha, fx.scriptPath); s != marshalExport(t, copyDoc(fx.script, "script", "x = 2\ny = 2\n")) {
+	first := copyDoc(fx.script, "script", "x = 2\ny = 2\n")
+	if s := repo.showDoc(got[0].sha, fx.scriptPath); s != exportedJSON(t, fx.scriptPath, first) {
 		t.Errorf("first script commit is not the whole document:\n%s", s)
 	}
-	if s := repo.show(got[3].sha, fx.scriptPath); s != marshalExport(t, fx.scriptNow) {
+	if s := repo.showDoc(got[3].sha, fx.scriptPath); s != exportedJSON(t, fx.scriptPath, fx.scriptNow) {
 		t.Errorf("last script commit is not the current document:\n%s", s)
 	}
-	if s := repo.show(got[1].sha, fx.cfPath); s != marshalExport(t, fx.cfNow) {
+	if s := repo.showDoc(got[1].sha, fx.cfPath); s != exportedJSON(t, fx.cfPath, fx.cfNow) {
 		t.Errorf("custom field commit:\n%s", s)
 	}
-	if s := repo.show(got[2].sha, fx.psPath); s != marshalExport(t, fx.psNow) {
+	if s := repo.showDoc(got[2].sha, fx.psPath); s != exportedJSON(t, fx.psPath, fx.psNow) {
 		t.Errorf("property setter commit:\n%s", s)
 	}
-	if s := repo.show(got[4].sha, fx.csPath); s != marshalExport(t, fx.cs) {
+	if s := repo.showDoc(got[4].sha, fx.csPath); s != exportedJSON(t, fx.csPath, fx.cs) {
 		t.Errorf("creation commit:\n%s", s)
 	}
 }
@@ -682,7 +704,7 @@ func TestReconstructHistoryPullFetchFailure(t *testing.T) {
 	if len(log) != 1 || !strings.HasPrefix(log[0].subject, "chore(sync): snapshot pull") {
 		t.Fatalf("want one snapshot commit, got %+v", log)
 	}
-	if s := repo.show("HEAD", path); s != marshalExport(t, now[0].Data) {
+	if s := repo.showDoc("HEAD", path); s != exportedJSON(t, path, now[0].Data) {
 		t.Errorf("snapshot does not hold the current state:\n%s", s)
 	}
 }

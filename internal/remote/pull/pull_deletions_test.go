@@ -135,7 +135,7 @@ func TestPullReplaysDeletions(t *testing.T) {
 			if repo.inHead(got[0].sha, gonePath) || repo.inHead(got[2].sha, siPath) {
 				t.Errorf("deletion commits kept the deleted files")
 			}
-			if s := repo.show(got[1].sha, cfPath); s != marshalExport(t,
+			if s := repo.showDoc(got[1].sha, cfPath); s != exportedJSON(t, cfPath,
 				map[string]any{"doctype": "Subscription", "custom_fields": []any{rowY}}) {
 				t.Errorf("row deletion commit:\n%s", s)
 			}
@@ -381,20 +381,20 @@ func TestPullDeletedAndRecreatedInWindow(t *testing.T) {
 	}
 	created := copyDoc(calcNow, "script", "y = 1", "modified", "2026-10-20 11:00:00.000000", "modified_by",
 		"carol@example.com")
-	if s := repo.show(got[3].sha, calcPath); s != marshalExport(t, created) {
+	if s := repo.showDoc(got[3].sha, calcPath); s != exportedJSON(t, calcPath, created) {
 		t.Errorf("re-creation commit is not the document as created:\n%s", s)
 	}
-	if s := repo.show(got[4].sha, calcPath); s != marshalExport(t, calcNow) {
+	if s := repo.showDoc(got[4].sha, calcPath); s != exportedJSON(t, calcPath, calcNow) {
 		t.Errorf("last commit is not the current document:\n%s", s)
 	}
-	if s := repo.show(got[2].sha, freshPath); s != marshalExport(t, fresh) {
+	if s := repo.showDoc(got[2].sha, freshPath); s != exportedJSON(t, freshPath, fresh) {
 		t.Errorf("creation commit:\n%s", s)
 	}
-	if s := repo.show(got[5].sha, cfPath); s != marshalExport(t,
+	if s := repo.showDoc(got[5].sha, cfPath); s != exportedJSON(t, cfPath,
 		map[string]any{"doctype": "Subscription", "custom_fields": []any{rowY}}) {
 		t.Errorf("row deletion commit:\n%s", s)
 	}
-	if s := repo.show(got[6].sha, cfPath); s != marshalExport(t, cfNow) {
+	if s := repo.showDoc(got[6].sha, cfPath); s != exportedJSON(t, cfPath, cfNow) {
 		t.Errorf("row re-creation commit:\n%s", s)
 	}
 }
@@ -769,7 +769,7 @@ func TestPullAsksTheSiteForEachRow(t *testing.T) {
 			t.Fatalf("pull: %v", err)
 		}
 		want := map[string]any{"doctype": "Lead", "custom_fields": []any{row("a"), row("b"), row("d")}}
-		if s := repo.show("HEAD", leadPath); s != marshalExport(t, want) {
+		if s := repo.showDoc("HEAD", leadPath); s != exportedJSON(t, leadPath, want) {
 			t.Errorf("%s =\n%s\nwant rows a (listed), b (the site has it), d (429)", leadPath, s)
 		}
 	})

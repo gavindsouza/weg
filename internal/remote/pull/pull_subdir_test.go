@@ -87,12 +87,12 @@ func TestReconstructHistoryPullInSubdirectory(t *testing.T) {
 
 	// The Custom Field commit holds both rows: replay started from the
 	// committed file, not from an empty one.
-	if s := repo.show(got[0].sha, cfPath); s != marshalExport(t, cfNow) {
+	if s := repo.showDoc(got[0].sha, cfPath); s != exportedJSON(t, cfPath, cfNow) {
 		t.Errorf("custom field commit lost sibling rows:\n%s", s)
 	}
 	// The deleted document's last edit is committed whole at its real path,
 	// and the reconcile commit removes that file.
-	if s := repo.show(got[1].sha, gonePath); s != marshalExport(t, copyDoc(gone, "script", "a = 2")) {
+	if s := repo.showDoc(got[1].sha, gonePath); s != exportedJSON(t, gonePath, copyDoc(gone, "script", "a = 2")) {
 		t.Errorf("deleted document's edit:\n%s", s)
 	}
 	if _, err := os.Stat(filepath.Join(repo.dir, gonePath)); !os.IsNotExist(err) {

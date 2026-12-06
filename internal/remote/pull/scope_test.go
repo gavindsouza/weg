@@ -247,8 +247,8 @@ func scopeNarrowed(t *testing.T, snapshot bool) {
 	if out := sc.git("log", "--format=%h %an %s", start+"..HEAD", "--", "selling"); out != "" {
 		t.Errorf("commits touch selling/:\n%s", out)
 	}
-	if !strings.Contains(sc.read(calcScopePath), `"x = 3"`) {
-		t.Errorf("%s did not get the site's edit:\n%s", calcScopePath, sc.read(calcScopePath))
+	if got := sc.readDoc(calcScopePath)["script"]; got != "x = 3" {
+		t.Errorf("%s did not get the site's edit: script = %q", calcScopePath, got)
 	}
 	var warned []string
 	for _, w := range rec.texts(EventWarn) {
@@ -297,10 +297,11 @@ func TestScopeWidenedBringsModuleIn(t *testing.T) {
 	for path, key := range map[string]string{
 		priceScopePath: "Server Script/Price", orderScopePath: "Client Script/Order Hint",
 	} {
-		if got, want := sc.read(path), marshalExport(t, s.docs[key]); got != want {
+		if got, want := marshalExport(t, sc.readDoc(path)), exportedJSON(t, path, s.docs[key]); got != want {
 			t.Errorf("%s =\n%s\nwant the site's current state:\n%s", path, got, want)
 		}
-		if got := sc.git("log", "--no-merges", "--format=%an %s", start+"..HEAD", "--", path); got != "Weg "+
+		args := append([]string{"log", "--no-merges", "--format=%an %s", start + "..HEAD", "--"}, docFiles(path)...)
+		if got := sc.git(args...); got != "Weg "+
 			strings.SplitN(reconcileMessage(sc.site.srv.URL), "\n", 2)[0] {
 			t.Errorf("commits of %s:\n%s\nwant only the reconcile commit", path, got)
 		}

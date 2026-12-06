@@ -140,8 +140,8 @@ func TestPullStartsSiteBranchFromTeamRemote(t *testing.T) {
 	if parents := mate.git("rev-parse", "HEAD^1", "HEAD^2"); parents != main+"\n"+tip {
 		t.Errorf("HEAD's parents are\n%s\nwant main %s and the site tip %s", parents, main, tip)
 	}
-	if !strings.Contains(mate.read(calcPath), `"x = 2"`) {
-		t.Errorf("the site's edit is missing from %s", calcPath)
+	if mate.read(calcCode) != "x = 2" {
+		t.Errorf("the site's edit is missing from %s", calcCode)
 	}
 	if mate.read("notes.txt") != "local work\n" {
 		t.Error("the team's local work is gone")

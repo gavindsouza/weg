@@ -21,9 +21,10 @@ import (
 // HEAD in the repository at dir holds whole documents: each entity file a
 // commit adds or modifies has the key set of that document's final state in
 // final (export path -> document: the site's current copy, or the Deleted
-// Document data of one deleted since). In a Custom Field or Property Setter
-// file, each row has the key set of its final row, matched by name. An
-// entity file final does not name fails the test too.
+// Document data of one deleted since), less the code fields its sibling
+// files hold. In a Custom Field or Property Setter file, each row has the
+// key set of its final row, matched by name. An entity file final does not
+// name fails the test too.
 func requireWholeDocuments(t *testing.T, dir string, final map[string]map[string]any) {
 	t.Helper()
 	for _, c := range strings.Fields(gitRun(t, dir, "rev-list", "--reverse", "HEAD")) {
@@ -47,12 +48,23 @@ func requireWholeDocuments(t *testing.T, dir string, final map[string]map[string
 				t.Errorf("commit %.7s: %s is not a JSON object: %v", c, path, err)
 				continue
 			}
-			requireSameKeys(t, c, path, got, want)
+			requireSameKeys(t, c, path, got, withoutCode(et, want))
 			if def, _ := remote.Lookup(et); def.RowsKey != "" {
 				requireWholeRows(t, c, path, got[def.RowsKey], want[def.RowsKey])
 			}
 		}
 	}
+}
+
+// withoutCode returns doc without the code fields of et: they are kept in
+// sibling files, not in the JSON.
+func withoutCode(et remote.EntityType, doc map[string]any) map[string]any {
+	def, _ := remote.Lookup(et)
+	out := maps.Clone(doc)
+	for _, cf := range def.CodeFields {
+		delete(out, cf.Field)
+	}
+	return out
 }
 
 // requireWholeRows checks each row of a per-DocType file against its final

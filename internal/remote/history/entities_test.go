@@ -219,8 +219,13 @@ func TestWriteEntity(t *testing.T) {
 		t.Errorf("expected name Test Script, got %v", data["name"])
 	}
 
-	if data["script"] != "console.log('test');" {
-		t.Errorf("expected script content, got %v", data["script"])
+	// The script is in the sibling file, not in the JSON.
+	if v, held := data["script"]; held {
+		t.Errorf("the JSON holds script %v, which belongs in its sibling file", v)
+	}
+	script, readErr := os.ReadFile(filepath.Join(tmpDir, "custom/client_script/test_script.js"))
+	if readErr != nil || string(script) != "console.log('test');" {
+		t.Errorf("expected the script in test_script.js, got %q (%v)", script, readErr)
 	}
 }
 

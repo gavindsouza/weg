@@ -857,7 +857,7 @@ func newHistoryIndex(entities []site.Entity, baseline map[string][]byte) *histor
 	}
 	sort.Strings(paths)
 	for _, p := range paths {
-		h.addCommitted(p, baseline[p])
+		h.addCommitted(p, baseline)
 	}
 	return h
 }
@@ -886,16 +886,18 @@ func (h *historyIndex) addCurrent(e site.Entity) {
 	h.rowOrder[key] = order
 }
 
-// addCommitted indexes a committed file of the export layout and, for a
-// per-DocType file, its rows. A document committed at two paths (moved
-// module) is indexed at the path it is exported at now.
-func (h *historyIndex) addCommitted(p string, content []byte) {
+// addCommitted indexes a committed file of the export layout, as the whole
+// document its JSON and sibling files in baseline make, and, for a
+// per-DocType file, its rows. Sibling files are read with their JSON, not
+// on their own. A document committed at two paths (moved module) is
+// indexed at the path it is exported at now.
+func (h *historyIndex) addCommitted(p string, baseline map[string][]byte) {
 	et, ok := entityTypeOfPath(p)
 	if !ok {
 		return
 	}
-	var doc map[string]any
-	if json.Unmarshal(content, &doc) != nil || doc == nil {
+	doc, err := export.Assemble(et, p, export.FilesReader(baseline))
+	if err != nil {
 		return
 	}
 	def, _ := site.Lookup(et)

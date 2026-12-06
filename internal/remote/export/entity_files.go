@@ -15,14 +15,28 @@ import (
 	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
-// WriteEntity writes an entity to disk. It refuses a FilePath that
-// CheckExportPath rejects.
+// WriteEntity writes an entity to disk as EntityFiles splits it: its JSON
+// and sibling files, removing the siblings of code fields that are empty.
+// It refuses a FilePath that CheckExportPath rejects.
 func WriteEntity(baseDir string, entity site.Entity) error {
-	data, err := EncodeEntity(entity.Data)
+	if err := CheckExportPath(entity.FilePath); err != nil {
+		return err
+	}
+	files, removed, err := EntityFiles(entity.Type, entity.FilePath, entity.Data)
 	if err != nil {
 		return err
 	}
-	return WriteFile(baseDir, entity.FilePath, data)
+	for _, f := range files {
+		if err := WriteFile(baseDir, f.Path, f.Data); err != nil {
+			return err
+		}
+	}
+	for _, p := range removed {
+		if err := RemoveLeftover(baseDir, p); err != nil {
+			return fmt.Errorf("failed to remove %s: %w", p, err)
+		}
+	}
+	return nil
 }
 
 // EncodeEntity encodes an entity's data as its export file holds it.

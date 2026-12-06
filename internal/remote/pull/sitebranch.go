@@ -185,9 +185,10 @@ func (e *engine) writer(dir string, s siteRef) *gitx.FastImport {
 }
 
 // siteState is the site's current state as one commit records it: every
-// entity file, modules.txt, site.toml with the sync time as last_sync and
-// .weg/.gitignore, with the files the site no longer has removed. It is
-// built from the fetch alone, so nothing else in the working tree enters it.
+// entity file and its sibling files, modules.txt, site.toml with the sync
+// time as last_sync and .weg/.gitignore, with the files the site no longer
+// has removed, siblings included. It is built from the fetch alone, so
+// nothing else in the working tree enters it.
 type siteState struct {
 	entities []remote.Entity
 	config   *remote.SiteConfig
@@ -204,18 +205,19 @@ func (s siteState) commit(author, msg string) (gitx.ReplayCommit, error) {
 		if err := export.CheckExportPath(p); err != nil {
 			return rc, err
 		}
-		rc.Removed = append(rc.Removed, p)
 	}
+	rc.Removed = withSiblings(s.removed)
 	mods := make(map[string]bool)
 	for _, ent := range s.entities {
 		if err := export.CheckExportPath(ent.FilePath); err != nil {
 			return rc, fmt.Errorf("failed to write %s: %w", ent.Name, err)
 		}
-		data, err := export.EncodeEntity(ent.Data)
+		writes, empty, err := export.EntityFiles(ent.Type, ent.FilePath, ent.Data)
 		if err != nil {
 			return rc, fmt.Errorf("failed to write %s: %w", ent.Name, err)
 		}
-		rc.Writes = append(rc.Writes, gitx.FileWrite{Path: ent.FilePath, Mode: gitx.ModeFile, Data: data})
+		rc.Writes = append(rc.Writes, writes...)
+		rc.Removed = append(rc.Removed, empty...)
 		mods[ent.Module] = true
 	}
 	switch {

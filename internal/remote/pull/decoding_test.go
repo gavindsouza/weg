@@ -10,7 +10,6 @@ string is a number again.
 package pull
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -28,15 +27,12 @@ func TestPullDecodesVersionValues(t *testing.T) {
 	t.Run("unreadable_meta", testDecodeUnreadableMeta)
 }
 
-// committedValue is the value of field in the file at path as commit c
-// holds it: in the row named row of the rows under rowsKey, or in the
-// document itself when rowsKey is empty.
+// committedValue is the value of field in the document at path as commit
+// c holds it, its sibling files included: in the row named row of the rows
+// under rowsKey, or in the document itself when rowsKey is empty.
 func committedValue(t *testing.T, repo *historyRepo, c loggedCommit, path, rowsKey, row, field string) any {
 	t.Helper()
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(repo.show(c.sha, path)), &doc); err != nil {
-		t.Fatalf("%s at %s: %v", path, c.sha, err)
-	}
+	doc := assembleAt(t, repo.dir, c.sha, path)
 	if rowsKey == "" {
 		return doc[field]
 	}

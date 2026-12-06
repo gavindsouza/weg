@@ -140,8 +140,9 @@ func outsideExport(p string) bool {
 	return strings.HasPrefix(p, WegDir+"/") || strings.HasPrefix(p, WorkspaceDir+"/")
 }
 
-// ReadCommittedFiles returns the JSON files committed at HEAD under dir (path
-// relative to dir -> content), outside .weg/ and the workspace. An unborn HEAD
+// ReadCommittedFiles returns the JSON files committed at HEAD under dir, and
+// the sibling files of the documents among them (path relative to dir ->
+// content), outside .weg/ and the workspace. An unborn HEAD
 // yields an empty map. Reading HEAD rather than the working tree keeps
 // uncommitted local edits out of the replayed site history.
 //
@@ -176,16 +177,19 @@ func ReadCommittedFilesAt(ctx context.Context, git gitx.Git, dir, rev string) (m
 	return readBlobs(blobs, paths)
 }
 
-// committedJSON picks the export's JSON blobs out of `git ls-tree -r -z`
-// output: their paths, and a `git cat-file --batch` request for them in the
-// same order.
+// committedJSON picks the export's JSON blobs and the sibling files of its
+// documents out of `git ls-tree -r -z` output: their paths, and a `git
+// cat-file --batch` request for them in the same order.
 func committedJSON(lsTree []byte) ([]string, bytes.Buffer) {
 	var paths []string
 	var batch bytes.Buffer
 	for _, entry := range bytes.Split(lsTree, []byte{0}) {
 		// "<mode> <type> <sha>\t<path>"
 		meta, path, ok := strings.Cut(string(entry), "\t")
-		if !ok || !strings.HasSuffix(path, ".json") || !strings.Contains(meta, " blob ") || outsideExport(path) {
+		if !ok || !strings.Contains(meta, " blob ") || outsideExport(path) {
+			continue
+		}
+		if _, sibling := EntityOfSibling(path); !sibling && !strings.HasSuffix(path, ".json") {
 			continue
 		}
 		fields := strings.Fields(meta)

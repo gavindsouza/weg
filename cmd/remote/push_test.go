@@ -28,6 +28,7 @@ type fakeFrappe struct {
 	puts    int
 	posts   int
 	deletes int
+	putBody map[string]any // the last update's body
 
 	server *httptest.Server
 }
@@ -81,6 +82,7 @@ func (f *fakeFrappe) handle(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		f.putBody = body
 		// Frappe's check_if_latest: stale `modified` is rejected
 		if bm, _ := body["modified"].(string); bm != doc["modified"] {
 			w.WriteHeader(http.StatusConflict)
@@ -342,17 +344,19 @@ func TestPushDocumentWritesBackSavedDoc(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	filePath := filepath.Join(dir, "auto_attendance.json")
+	rel := "custom/server_script/auto_attendance.json"
+	filePath := filepath.Join(dir, rel)
 	data := map[string]any{
 		"name":     "Auto-Attendance",
 		"doctype":  "Server Script",
 		"script":   "new()",
 		"modified": "2026-07-01 10:00:00.000000",
 	}
-	writeLocalDoc(filePath, data)
 
 	entity := localEntity{
 		filePath:   filePath,
+		baseDir:    dir,
+		rel:        rel,
 		entityType: "server_script",
 		doctype:    "Server Script",
 		name:       "Auto-Attendance",
@@ -380,8 +384,13 @@ func TestPushDocumentWritesBackSavedDoc(t *testing.T) {
 	if written["modified"] != "2026-07-29 12:00:00.000000" {
 		t.Errorf("expected written-back modified to match server, got %v", written["modified"])
 	}
-	if written["script"] != "new()" {
-		t.Errorf("expected written-back script new(), got %v", written["script"])
+	// The script is written back to its sibling file, not to the JSON.
+	if v, held := written["script"]; held {
+		t.Errorf("the written-back JSON holds script %v, want it in auto_attendance.py only", v)
+	}
+	if py, err := os.ReadFile(filepath.Join(dir, "custom/server_script/auto_attendance.py")); err != nil ||
+		string(py) != "new()" {
+		t.Errorf("expected written-back script new() in auto_attendance.py, got %q (%v)", py, err)
 	}
 }
 
@@ -487,5 +496,136 @@ func TestSaveLastPushCommit(t *testing.T) {
 	}
 	if strings.TrimSpace(string(data)) != head {
 		t.Errorf("expected baseline %s, got %s", head, data)
+	}
+}
+
+// siblingExport is an export at dir holding the Server Script Greet as
+// greet.json and its script in greet.py, committed, with the push baseline
+// at that commit. The site holds the same document.
+func siblingExport(t *testing.T) (string, *fakeFrappe) {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	dir := t.TempDir()
+	gitRun(t, dir, "init", "-q")
+	doc := map[string]any{
+		"doctype": "Server Script", "name": "Greet", "module": "Custom", "script_type": "API",
+		"disabled": 0, "modified": "2026-07-01 10:00:00.000000",
+	}
+	writeTestFile(t, dir, "custom/server_script/greet.json", marshal(t, doc))
+	writeTestFile(t, dir, "custom/server_script/greet.py", "old()\n")
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "clone")
+	writeTestFile(t, dir, ".weg/last_push_commit", gitRun(t, dir, "rev-parse", "HEAD"))
+
+	f := newFakeFrappe(t)
+	site := map[string]any{"script": "old()\n"}
+	for k, v := range doc {
+		site[k] = v
+	}
+	f.docs["Server Script/Greet"] = site
+	return dir, f
+}
+
+func writeTestFile(t *testing.T, dir, rel, content string) {
+	t.Helper()
+	path := filepath.Join(dir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func marshal(t *testing.T, doc map[string]any) string {
+	t.Helper()
+	b, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// pushGreet finds the changed documents of the export at dir, wants Greet
+// alone among them and pushes it.
+func pushGreet(t *testing.T, dir string, f *fakeFrappe) localEntity {
+	t.Helper()
+	entities, err := findChangedEntities(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entities) != 1 || entities[0].name != "Greet" {
+		t.Fatalf("changed entities = %+v, want Greet alone", entities)
+	}
+	if deleted, _ := findDeletedEntities(dir, false); len(deleted) != 0 {
+		t.Errorf("deleted entities = %+v, want none", deleted)
+	}
+	if _, err := pushEntity(f.client(), entities[0], false); err != nil {
+		t.Fatalf("push: %v", err)
+	}
+	return entities[0]
+}
+
+// An edit of a script's sibling file is pushed as the document's script,
+// and after the push the script is still in its sibling file only.
+func TestPushSendsAnEditedSiblingAsTheScript(t *testing.T) {
+	dir, f := siblingExport(t)
+	writeTestFile(t, dir, "custom/server_script/greet.py", "new()\n")
+	gitRun(t, dir, "commit", "-q", "-am", "edit greet.py")
+
+	pushGreet(t, dir, f)
+	if got := f.docs["Server Script/Greet"]["script"]; got != "new()\n" {
+		t.Errorf("site script = %q, want the edited greet.py", got)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "custom/server_script/greet.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var written map[string]any
+	if err := json.Unmarshal(raw, &written); err != nil {
+		t.Fatal(err)
+	}
+	if v, held := written["script"]; held {
+		t.Errorf("greet.json holds script %q after the push, want it in greet.py only", v)
+	}
+	if py, _ := os.ReadFile(filepath.Join(dir, "custom/server_script/greet.py")); string(py) != "new()\n" {
+		t.Errorf("greet.py = %q after the push", py)
+	}
+}
+
+// An edit of the JSON alone sends the script from its sibling file, so the
+// site's script is never blanked.
+func TestPushJSONEditKeepsTheScript(t *testing.T) {
+	dir, f := siblingExport(t)
+	path := filepath.Join(dir, "custom/server_script/greet.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, dir, "custom/server_script/greet.json",
+		strings.Replace(string(raw), `"disabled": 0`, `"disabled": 1`, 1))
+	gitRun(t, dir, "commit", "-q", "-am", "disable greet")
+
+	pushGreet(t, dir, f)
+	if got := f.putBody["script"]; got != "old()\n" {
+		t.Errorf("the update sent script %q, want greet.py's", got)
+	}
+	site := f.docs["Server Script/Greet"]
+	if site["script"] != "old()\n" || site["disabled"] != float64(1) {
+		t.Errorf("site = script %q, disabled %v; want the script kept and the document disabled",
+			site["script"], site["disabled"])
+	}
+}
+
+// A sibling file that is gone means an empty value (ADR 0013, decision 4):
+// the push sends an empty script.
+func TestPushMissingSiblingSendsEmptyValue(t *testing.T) {
+	dir, f := siblingExport(t)
+	gitRun(t, dir, "rm", "-q", "custom/server_script/greet.py")
+	gitRun(t, dir, "commit", "-q", "-m", "empty greet")
+
+	pushGreet(t, dir, f)
+	if got, held := f.docs["Server Script/Greet"]["script"]; !held || got != "" {
+		t.Errorf("site script = %q (present %v), want it emptied", got, held)
 	}
 }
