@@ -4,7 +4,7 @@
 #   1  run, result, remote/progress
 #   2  project, creds, files/*
 #   3  frappe, remote/site, remote/gitx
-#   4  remote/export, services, toolchain, selfupdate
+#   4  remote/export, frappe/target, services, toolchain, selfupdate
 #   5  remote/history, remote/sitebranch
 #   6  remote/pull, remote/push, env
 #   7  cli/cmdutil, cli/*
@@ -94,6 +94,11 @@ components:
   # Python. The exact path keeps compat a component of its own.
   frappe:
     in: internal/frappe
+
+  # Shell access's target: the local helper or a site's REST API behind
+  # one interface. The exact path keeps it apart from frappe.
+  frappetarget:
+    in: internal/frappe/target
 
   site:
     in: internal/remote/site
@@ -258,6 +263,14 @@ deps:
       - fsutil
       - site
       - gitx
+  frappetarget:
+    mayDependOn:
+      - errs
+      - frappe
+      - site
+      - creds
+      - project
+      - run
   history:
     mayDependOn:
       - errs
