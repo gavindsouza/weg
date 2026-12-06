@@ -13,6 +13,16 @@
 # must hold the same replayed commits, index, working tree and untracked
 # files. Git dates are fixed so the reconcile commits can match too.
 #
+# It checks, on both versions: whole-document commits in a clone (including a
+# Client Script deleted before it), the site branch and .weg/last_push_commit
+# after the clone and every pull, a clean tree after each, sibling files,
+# Text, JSON and HTML Editor edits replayed with their newlines, the module
+# scope, and the exit 3 of a pull that would overwrite an uncommitted edit.
+# On v16 from 16.60.0 it also checks that the four Flow types export with
+# replayed history and that the live Flow field lists equal the fixture
+# internal/remote/site/testdata/flow_fields.json; on v15 that none of them
+# is exported or mentioned on stderr.
+#
 # The project is named wegv2-rf<version>-<random> and has no published
 # ports. On exit it is removed with its volumes, and so is every image it
 # had to pull; images that were present before are left alone.
@@ -101,12 +111,15 @@ cleanup() {
 		echo "real-frappe: failed (exit $rc); last service logs:" >&2
 		dc logs --no-color --tail 40 setup backend >&2 || true
 	fi
-	dc down -v --remove-orphans >&2 || true
+	# A passing run ends with its PASS line, so its clean-up is quiet.
+	local quiet=/dev/stderr
+	[[ $rc -ne 0 ]] || quiet=/dev/null
+	dc down -v --remove-orphans >"$quiet" 2>&1 || true
 	# Remove by tag only: an image that shares its ID with another tag is
 	# then just untagged.
 	local image
 	for image in "${missing[@]}"; do
-		docker image rm "$image" >&2 || true
+		docker image rm "$image" >"$quiet" 2>&1 || true
 	done
 	rm -rf "$tmp"
 	exit "$rc"
@@ -286,26 +299,125 @@ greet_holds() {
 	fi
 }
 
-# Clone: a Server Script inserted and edited once before the clone. v15 and
-# v16 write no Version on insert, so the history holds the edit only.
+# Flow exists from Frappe 16.60.0 (ADR 0013); v15 and earlier v16 have none.
+flow=""
+if [[ "$(printf '%s\n16.60.0\n' "$bench_version" | sort -V | head -n1)" == "16.60.0" ]]; then
+	flow=1
+fi
+# Everything weg writes to stderr in a clone or pull, so a v15 run can be
+# checked for Flow noise.
+errlog="$tmp/weg.stderr"
+: >"$errlog"
+site_branch() {
+	local head
+	head="$(in_export git rev-parse HEAD)"
+	expect "$1: weg/site/export is HEAD" "$head" "$(in_export git rev-parse weg/site/export)"
+	expect "$1: .weg/last_push_commit is HEAD" "$head" "$(in_export cat .weg/last_push_commit | tr -d '\n')"
+}
+# bytes <label> <want-printf-format> <got-command...>: the output of the
+# command in the export and the printf'd bytes are the same bytes.
+bytes() {
+	local label="$1" want="$2" got
+	shift 2
+	got="$(in_export "$@" | od -An -tx1 | tr -s ' \n' ' ')" || fail "$label: $* exited $?"
+	[[ "$got" == "$(printf '%b' "$want" | od -An -tx1 | tr -s ' \n' ' ')" ]] ||
+		fail "$label: bytes differ: want $(printf '%b' "$want" | od -An -c | tr -s ' ' | head -c 300), got $(in_export "$@" | od -An -c | tr -s ' ' | head -c 300)"
+	pass "$label: byte for byte"
+}
+# field_at <commit> <path> <jq filter>: a field of the JSON file at commit,
+# raw and without a trailing newline added.
+field_at() {
+	in_export sh -c "git show '$1:$2' | jq -j '$3'"
+}
+# intermediate <label> <path>: the commit before the newest touching path.
+intermediate() {
+	in_export git log --format=%H -- "$2" | sed -n 2p
+}
+
+greet_json=custom/server_script/weg_greet.json
+gone=custom/client_script/weg_gone.json
+note=desk/custom_field/todo.json
+report=custom/report/weg_report/weg_report.json
+head_json=custom/letter_head/weg_head.json
+flow_files=(
+	flow/flow_tool/weg_tool.json
+	flow/flow_agent/weg_agent.json
+	flow/flow_trigger/weg_trigger.json
+	flow/flow_skill/weg_skill.json
+)
+
+# Before the clone: a Server Script inserted and edited once, a Client Script
+# inserted, edited and deleted, and the records the later checks edit. v15 and
+# v16 write no Version on insert, so the history holds the edits only.
 site "$dev" insert "Server Script" '{"name": "Weg Greet", "script_type": "API", "api_method": "weg_greet", "module": "Custom", "script": "frappe.response['"'"'message'"'"'] = 1"}' >/dev/null
 set_greet 2
 expect "site holds one Version for Weg Greet" 1 "$(site "$dev" versions "Server Script" "Weg Greet")"
+site "$dev" insert "Client Script" '{"name": "Weg Gone", "dt": "ToDo", "view": "Form", "enabled": 1, "module": "Custom", "script": "// one"}' >/dev/null
+site "$dev" update "Client Script" "Weg Gone" '{"script": "// two"}' >/dev/null
+expect "site holds one Version for Weg Gone" 1 "$(site "$dev" versions "Client Script" "Weg Gone")"
+site "$dev" delete "Client Script" "Weg Gone" >/dev/null
+site "$dev" insert "Server Script" '{"name": "Weg Desk", "script_type": "API", "api_method": "weg_desk", "module": "Desk", "script": "frappe.response['"'"'message'"'"'] = 0"}' >/dev/null
+site "$dev" insert "Custom Field" '{"dt": "ToDo", "fieldname": "weg_note", "label": "Weg Note", "fieldtype": "Data", "insert_after": "description", "description": "first"}' >/dev/null
+site "$dev" insert "Report" '{"report_name": "Weg Report", "ref_doctype": "ToDo", "report_type": "Report Builder", "is_standard": "No", "module": "Custom", "json": "{\"filters\": []}"}' >/dev/null
+site "$dev" insert "Letter Head" '{"letter_head_name": "Weg Head", "source": "HTML", "content": "<div>first</div>"}' >/dev/null
+pass "site holds the pre-clone records"
+
+if [[ -n "$flow" ]]; then
+	site "$dev" insert "Flow Provider" '{"provider": "openai", "api_key": "sk-weg-fake-provider-key"}' >/dev/null
+	site "$dev" insert "Flow Model" '{"title": "Weg Model", "provider": "openai", "model_id": "gpt-4o-mini", "api_key": "sk-weg-fake-model-key"}' >/dev/null
+	site "$dev" insert "Flow Tool" '{"title": "Weg Tool", "slug": "weg_tool", "type": "Script", "enabled": 1, "description": "Returns a number.", "code": "def main():\n    return 1\n"}' >/dev/null
+	site "$dev" insert "Flow Skill" '{"title": "Weg Skill", "enabled": 1, "description": "A skill.", "instructions": "Answer in one line."}' >/dev/null
+	site "$dev" insert "Flow Agent" '{"title": "Weg Agent", "enabled": 1, "description": "Answers briefly.", "model": "Weg Model", "tools": [{"tool": "weg_tool"}], "instructions": "Be brief.\nUse one line."}' >/dev/null
+	site "$dev" insert "Flow Trigger" '{"title": "Weg Trigger", "agent": "Weg Agent", "enabled": 0, "target_doctype": "ToDo", "doc_event": "after_insert", "condition": "doc.status == \"Open\"\n", "prompt_template": "Summarise {{ doc.name }}\n"}' >/dev/null
+	site "$dev" update "Flow Tool" weg_tool '{"code": "def main():\n    return 2\n"}' >/dev/null
+	site "$dev" update "Flow Skill" "Weg Skill" '{"instructions": "Answer in two lines.\nBe plain."}' >/dev/null
+	site "$dev" update "Flow Agent" "Weg Agent" '{"instructions": "Be brief.\nUse two lines."}' >/dev/null
+	site "$dev" update "Flow Trigger" "Weg Trigger" '{"condition": "doc.status == \"Closed\"\n", "prompt_template": "Summarise {{ doc.name }} again\n"}' >/dev/null
+	pass "site holds the Flow records, each edited once"
+fi
 
 in_e2e backend /tmp/weg remote clone http://localhost:8000 export \
-	--api-key "${admin%%:*}" --api-secret "${admin#*:}" --non-interactive ||
+	--api-key "${admin%%:*}" --api-secret "${admin#*:}" --non-interactive 2>>"$errlog" ||
 	fail "clone: weg remote clone exited $?"
 pass "clone: exit 0"
 greet_holds clone 2
 in_export test -f .weg/site.toml || fail "clone: .weg/site.toml is missing"
 pass "clone: .weg/site.toml exists"
-# A clone and a pull commit everything they write: the tree is clean.
+# A clone commits everything it writes, .gitignore and the pre-commit config
+# included: the tree is clean.
 status clone ""
-# The clone starts the document from the replayed state, not from its
-# creation: one commit for the edit, by its author.
-clone_commits="$(commits HEAD "$greet")"
-expect "clone: commits touching $greet" 1 "$(count "$clone_commits")"
-expect "clone: author of the $greet commit" "$dev_email" "$clone_commits"
+site_branch clone
+
+# Every commit holds a whole document. Weg Greet was created, then edited:
+# two commits, both by its author, each with all of HEAD's keys.
+greet_commits="$(in_export git log --format=%H -- "$greet_json")"
+expect "clone: commits touching $greet_json" 2 "$(count "$greet_commits")"
+expect "clone: authors of the $greet_json commits" "$dev_email" "$(in_export git log --format=%ae -- "$greet_json" | sort -u)"
+expect "clone: commits touching $greet" 2 "$(count "$(commits HEAD "$greet")")"
+head_keys="$(in_export jq -c 'keys' "$greet_json")"
+for c in $greet_commits; do
+	expect "clone: keys of $greet_json at ${c:0:10}" "$head_keys" "$(in_export sh -c "git show '$c:$greet_json' | jq -c keys")"
+done
+expect "clone: $greet_json has no script key" false "$(in_export jq 'has("script")' "$greet_json")"
+# Weg Gone was deleted before the clone: created, edited, deleted, absent at
+# HEAD. Its edit changed only the script, which lives in the sibling .js, so
+# the JSON has a create and a delete commit and the .js has all three. Even
+# the create commit holds the whole document: its JSON has the keys of the
+# last one, and its script is the original, not the edited one.
+gone_js="${gone%.json}.js"
+expect "clone: history of $gone_js" "A M D" "$(in_export git log --reverse --format= --name-status -- "$gone_js" | cut -f1 | tr '\n' ' ' | sed 's/ $//')"
+expect "clone: history of $gone" "A D" "$(in_export git log --reverse --format= --name-status -- "$gone" | cut -f1 | tr '\n' ' ' | sed 's/ $//')"
+in_export test ! -e "$gone" || fail "clone: $gone is present at HEAD"
+pass "clone: $gone is absent at HEAD"
+gone_commits="$(in_export git log --reverse --format=%H -- "$gone_js")"
+create_gone="$(sed -n 1p <<<"$gone_commits")"
+edit_gone="$(sed -n 2p <<<"$gone_commits")"
+delete_gone="$(sed -n 3p <<<"$gone_commits")"
+expect "clone: Weg Gone create commit holds the keys of the last version" \
+	"$(in_export sh -c "git show '$delete_gone^:$gone' | jq -c keys")" "$(in_export sh -c "git show '$create_gone:$gone' | jq -c keys")"
+expect "clone: Weg Gone create commit has no script key" false "$(in_export sh -c "git show '$create_gone:$gone' | jq 'has(\"script\")'")"
+bytes "clone: Weg Gone script in its create commit" '// one' git show "$create_gone:$gone_js"
+bytes "clone: Weg Gone script in its edit commit" '// two' git show "$edit_gone:$gone_js"
 head="$(in_export git rev-parse HEAD)"
 if [[ -n "$reference" ]]; then
 	# The export's directory name becomes the site name in site.toml.
@@ -315,27 +427,30 @@ if [[ -n "$reference" ]]; then
 	compare_exports clone
 fi
 
+
 # First pull: one edit.
 sleep 1
 set_greet 3
 reference_from_candidate
-in_export /tmp/weg remote pull || fail "pull 1: weg remote pull exited $?"
+in_export /tmp/weg remote pull 2>>"$errlog" || fail "pull 1: weg remote pull exited $?"
 pass "pull 1: exit 0"
 greet_holds "pull 1" 3
 pulled="$(commits "$head..HEAD" "$greet")"
 expect "pull 1: new commits touching $greet" 1 "$(count "$pulled")"
 expect "pull 1: author of the $greet commit" "$dev_email" "$pulled"
 status "pull 1" ""
+site_branch "pull 1"
 head="$(in_export git rev-parse HEAD)"
 reference_pull "pull 1"
 
-# Second pull: two edits and a new Client Script.
+# Second pull: two edits and a new Client Script on ToDo, which is filed
+# under its own module, Custom, and not under ToDo's.
 sleep 1
 set_greet 4
 set_greet 5
 site "$dev" insert "Client Script" '{"name": "Weg Hello", "dt": "ToDo", "view": "Form", "enabled": 1, "module": "Custom", "script": "// hello"}' >/dev/null
 reference_from_candidate
-in_export /tmp/weg remote pull || fail "pull 2: weg remote pull exited $?"
+in_export /tmp/weg remote pull 2>>"$errlog" || fail "pull 2: weg remote pull exited $?"
 pass "pull 2: exit 0"
 greet_holds "pull 2" 5
 pulled="$(commits "$head..HEAD" "$greet")"
@@ -345,8 +460,132 @@ added="$(in_export git log --diff-filter=A --format=%ae HEAD -- "$hello")"
 expect "pull 2: commits adding $hello" 1 "$(count "$added")"
 in_export grep -qF '// hello' "$hello" || fail "pull 2: $hello does not hold the script"
 pass "pull 2: $hello holds the script"
+expect "pull 2: files under desk/client_script" "" "$(in_export git ls-files desk/client_script | tr '\n' ' ')"
 status "pull 2" ""
+site_branch "pull 2"
+head="$(in_export git rev-parse HEAD)"
 reference_pull "pull 2"
+
+# Third pull: Text, Code (JSON) and HTML Editor fields edited twice, so that
+# the replay has an intermediate state to hold their newlines.
+sleep 1
+site "$dev" update "Custom Field" "ToDo-weg_note" '{"description": "line one\nline two"}' >/dev/null
+site "$dev" update "Custom Field" "ToDo-weg_note" '{"description": "final"}' >/dev/null
+site "$dev" update "Report" "Weg Report" '{"json": "{\n  \"filters\": [],\n  \"columns\": [1]\n}"}' >/dev/null
+site "$dev" update "Report" "Weg Report" '{"json": "{\"filters\": [], \"columns\": [2]}"}' >/dev/null
+site "$dev" update "Letter Head" "Weg Head" '{"content": "<div>one</div>\n<div>two</div>\n"}' >/dev/null
+site "$dev" update "Letter Head" "Weg Head" '{"content": "<div>three</div>"}' >/dev/null
+in_export /tmp/weg remote pull 2>>"$errlog" || fail "pull 3: weg remote pull exited $?"
+pass "pull 3: exit 0"
+status "pull 3" ""
+site_branch "pull 3"
+mid="$(intermediate "pull 3" "$note")"
+[[ -n "$mid" ]] || fail "pull 3: $note has no intermediate commit"
+bytes "pull 3: Custom Field description (Text) in the intermediate commit" 'line one\nline two' \
+	sh -c "git show '$mid:$note' | jq -j '.. | objects | select(.fieldname? == \"weg_note\") | .description'"
+mid="$(intermediate "pull 3" "$report")"
+[[ -n "$mid" ]] || fail "pull 3: $report has no intermediate commit"
+bytes "pull 3: Report json (Code, JSON) in the intermediate commit" '{\n  "filters": [],\n  "columns": [1]\n}' \
+	sh -c "git show '$mid:$report' | jq -j '.json'"
+mid="$(intermediate "pull 3" "$head_json")"
+[[ -n "$mid" ]] || fail "pull 3: $head_json has no intermediate commit"
+bytes "pull 3: Letter Head content (HTML Editor) in the intermediate commit" '<div>one</div>\n<div>two</div>\n' \
+	sh -c "git show '$mid:$head_json' | jq -j '.content'"
+head="$(in_export git rev-parse HEAD)"
+
+# Scope: Weg Desk is in the Desk module. A clone scoped to Custom holds
+# neither it nor anything else under desk/; a module that does not exist
+# is a usage error.
+in_e2e backend /tmp/weg remote clone http://localhost:8000 export-scoped --modules Custom \
+	--api-key "${admin%%:*}" --api-secret "${admin#*:}" --non-interactive 2>>"$errlog" ||
+	fail "scope: weg remote clone --modules Custom exited $?"
+expect "scope: files under desk/ in the Custom clone" "" "$(in_repo /tmp/e2e/export-scoped git ls-files desk | tr '\n' ' ')"
+in_repo /tmp/e2e/export-scoped test -f "custom/server_script/weg_greet.json" || fail "scope: the Custom clone has no weg_greet.json"
+pass "scope: the Custom clone holds weg_greet"
+in_repo /tmp/e2e/export test -f desk/server_script/weg_desk.json || fail "scope: the full clone has no weg_desk.json"
+pass "scope: the full clone holds weg_desk"
+rc=0
+in_e2e backend /tmp/weg remote clone http://localhost:8000 export-nope --modules Nope \
+	--api-key "${admin%%:*}" --api-secret "${admin#*:}" --non-interactive 2>"$tmp/nope.err" || rc=$?
+expect "scope: --modules Nope exits" 2 "$rc"
+echo "     scope: weg said: $(head -n 3 "$tmp/nope.err" | tr '\n' ' ')"
+in_e2e backend test ! -e export-nope || fail "scope: --modules Nope left a directory behind"
+
+# Flow: v16 from 16.60.0 exports the four types with replayed history; v15
+# and earlier v16 do not have them and say nothing about it.
+if [[ -n "$flow" ]]; then
+	echo "     flow: bench version reports frappe $bench_version (16.60.0 or later)"
+	for f in "${flow_files[@]}"; do
+		in_export test -f "$f" || fail "flow: $f is missing"
+		expect "flow: commits touching $f" 2 "$(count "$(in_export git log --format=%H -- "$f")")"
+		expect "flow: authors of the $f commits" "$dev_email" "$(in_export git log --format=%ae -- "$f" | sort -u)"
+		echo "     flow: $f: $(in_export git log --reverse --format='%h %ae %s' -- "$f" | tr '\n' ';')"
+	done
+	in_export test -f flow/flow_tool/weg_tool.py || fail "flow: weg_tool.py is missing"
+	bytes "flow: weg_tool.py" 'def main():\n    return 2\n' cat flow/flow_tool/weg_tool.py
+	bytes "flow: weg_agent.instructions.jinja" 'Be brief.\nUse two lines.' cat flow/flow_agent/weg_agent.instructions.jinja
+	in_export test -f flow/flow_trigger/weg_trigger.condition.py || fail "flow: the Trigger condition file is missing"
+	in_export test -f flow/flow_trigger/weg_trigger.prompt.jinja || fail "flow: the Trigger prompt file is missing"
+	bytes "flow: weg_skill.instructions.jinja" 'Answer in two lines.\nBe plain.' cat flow/flow_skill/weg_skill.instructions.jinja
+	in_export test -f flow/flow_skill/weg_skill.json || fail "flow: the Skill JSON is missing"
+	# The first commit of each is the document as it was created.
+	first="$(in_export git log --reverse --format=%H -- flow/flow_tool/weg_tool.py | sed -n 1p)"
+	bytes "flow: weg_tool.py in its create commit" 'def main():\n    return 1\n' git show "$first:flow/flow_tool/weg_tool.py"
+	expect "flow: files filed from the frappe app" 0 "$(in_export git ls-files flow | grep -c '/frappe' || true)"
+	# .weg/site.toml names the auth method api_key; that is no secret.
+	expect "flow: api_key in the tree outside .weg/site.toml" "" "$(in_export git grep -n api_key -- . ':(exclude).weg/site.toml' || true)"
+	expect "flow: api_key in any commit outside .weg/site.toml" "" "$(in_export git log --all --format=%H -S api_key -- . ':(exclude).weg/site.toml')"
+	expect "flow: the fake keys in any commit" "" "$(in_export git log --all --format=%H -S sk-weg-fake)"
+	expect "flow: weg_tool.json has no code key" false "$(in_export jq 'has("code")' flow/flow_tool/weg_tool.json)"
+
+	# The live field lists of the four doctypes and their child tables are
+	# the ones the fixture holds: a field Frappe added or changed fails here.
+	fixture=internal/remote/site/testdata/flow_fields.json
+	mapfile -t flow_doctypes < <(jq -r '.doctypes | keys[]' "$fixture")
+	live="$(site "$admin" meta "${flow_doctypes[@]}")"
+	# shellcheck disable=SC2016 # jq variables, not shell ones
+	fields='to_entries[] | .key as $d | .value[] | "\($d): \(.fieldname) (\(.fieldtype))"'
+	want="$(jq -r ".doctypes | $fields" "$fixture" | sort)"
+	got="$(jq -r "$fields" <<<"$live" | sort)"
+	only_fixture="$(comm -23 <(printf '%s\n' "$want") <(printf '%s\n' "$got"))"
+	only_live="$(comm -13 <(printf '%s\n' "$want") <(printf '%s\n' "$got"))"
+	if [[ -n "$only_fixture$only_live" ]]; then
+		fail "flow: live meta of Frappe $bench_version differs from $fixture (Frappe $(jq -r .frappe "$fixture"))"$'\n'"in the fixture only:"$'\n'"$only_fixture"$'\n'"on the site only:"$'\n'"$only_live"
+	fi
+	pass "flow: live meta of ${#flow_doctypes[@]} doctypes equals $fixture ($(jq -r .frappe "$fixture"))"
+else
+	in_export test ! -e flow || fail "flow: v$version has a flow/ directory"
+	expect "flow: files under flow/" "" "$(in_export git ls-files flow | tr '\n' ' ')"
+	expect "flow: stderr lines naming flow" "" "$(grep -i flow "$errlog" || true)"
+fi
+
+# A pull that cannot proceed changes nothing and exits 3: greet.py has an
+# uncommitted edit and the site has a newer one for it.
+in_export sh -c "printf '# local\n' >> '$greet'"
+sleep 1
+set_greet 9
+snapshot() {
+	# shellcheck disable=SC2016 # the container's shell expands these
+	in_export sh -c 'printf "%s %s %s %s" "$(git rev-parse HEAD)" "$(git rev-parse weg/site/export)" "$(git ls-files -s | sha256sum | cut -c1-16)" "$(git status --porcelain | sha256sum | cut -c1-16)"'
+}
+before="$(snapshot)"
+rc=0
+in_export /tmp/weg remote pull 2>"$tmp/dirty.err" || rc=$?
+expect "pull 4: a dirty $greet exits" 3 "$rc"
+echo "     pull 4: weg said: $(tail -n 3 "$tmp/dirty.err" | tr '\n' ' ')"
+echo "     pull 4: before: $before"
+echo "     pull 4: after:  $(snapshot)"
+expect "pull 4: HEAD, site branch, index and status are unchanged" "$before" "$(snapshot)"
+in_export git checkout -- "$greet"
+in_export /tmp/weg remote pull 2>>"$errlog" || fail "pull 5: weg remote pull exited $?"
+pass "pull 5: exit 0"
+greet_holds "pull 5" 9
+status "pull 5" ""
+site_branch "pull 5"
+
+if [[ -z "$flow" ]]; then
+	expect "flow: stderr lines naming flow after every pull" "" "$(grep -i flow "$errlog" || true)"
+fi
 
 summary="$checks checks"
 [[ -z "$reference" ]] || summary+="; replay tips equal: ${tips#, }"
