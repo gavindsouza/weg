@@ -34,6 +34,9 @@ import (
 // the branch is moved back to start and the error is returned with the
 // paths, so the caller can restore them.
 func (f *FastImport) Finish(ctx context.Context) ([]string, error) {
+	if f.target != "" {
+		return nil, errs.Failure(errs.CodeFailure, "a replay onto "+f.target+" ends with End and Publish, not Finish", nil)
+	}
 	if f.closed {
 		return nil, errs.Failure(errs.CodeFailure, "the fast-import replay has already ended", nil)
 	}

@@ -104,9 +104,21 @@ func failure(args []string, out string, err error) error {
 // some commands (git rm) add the current directory as a pathspec of their
 // own and then refuse --pathspec-from-file.
 func (g Git) RunPaths(ctx context.Context, dir string, paths []string, args ...string) error {
+	top, prefix, err := g.workTree(ctx, dir)
+	if err != nil {
+		return err
+	}
+	c := g.cmd(top, append(args, "--pathspec-from-file=-", "--pathspec-file-nul")...)
+	c.Stdin = strings.NewReader(strings.Join(prefixed(prefix, paths), "\x00"))
+	return g.run(ctx, c)
+}
+
+// workTree returns the top of dir's work tree and dir's place in it, ""
+// or ending in "/".
+func (g Git) workTree(ctx context.Context, dir string) (string, string, error) {
 	out, err := g.r.Output(ctx, g.cmd(dir, "rev-parse", "--show-toplevel", "--show-prefix"))
 	if err != nil {
-		return errs.Failure(errs.CodeGit, "git rev-parse failed: could not locate the work tree of "+dir, err)
+		return "", "", errs.Failure(errs.CodeGit, "git rev-parse failed: could not locate the work tree of "+dir, err)
 	}
 	// --show-prefix prints an empty line at the top of the work tree.
 	lines := strings.SplitN(strings.TrimRight(string(out), "\n"), "\n", 2)
@@ -114,13 +126,17 @@ func (g Git) RunPaths(ctx context.Context, dir string, paths []string, args ...s
 	if len(lines) == 2 {
 		prefix = lines[1]
 	}
+	return top, prefix, nil
+}
+
+// prefixed returns paths (relative to dir) relative to the top of the work
+// tree, given dir's prefix there.
+func prefixed(prefix string, paths []string) []string {
 	full := make([]string, len(paths))
 	for i, p := range paths {
 		full[i] = prefix + filepath.ToSlash(p)
 	}
-	c := g.cmd(top, append(args, "--pathspec-from-file=-", "--pathspec-file-nul")...)
-	c.Stdin = strings.NewReader(strings.Join(full, "\x00"))
-	return g.run(ctx, c)
+	return full
 }
 
 // Head returns the commit HEAD points at, or "" for an unborn branch.

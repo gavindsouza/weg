@@ -1,0 +1,187 @@
+/*
+Copyright © 2025 Gavin <me@gavv.in>
+
+The branch plumbing a site branch needs: reading and creating refs,
+ancestry, the remote copies of a branch, dirty paths and merges.
+*/
+
+package gitx
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/gavindsouza/weg/internal/errs"
+	"github.com/gavindsouza/weg/internal/run"
+)
+
+// argBudget bounds the bytes of pathspecs one command line carries, well
+// below the kernel's limit on a single argument list.
+const argBudget = 64 << 10
+
+// Ref is a ref and the object it names.
+type Ref struct{ Name, OID string }
+
+// RevParse returns the commit rev names, and whether it names one. A
+// revision git would read as an option names none.
+func (g Git) RevParse(ctx context.Context, dir, rev string) (string, bool) {
+	if checkRev(rev) != nil {
+		return "", false
+	}
+	out, err := g.r.Output(ctx, g.cmd(dir, "rev-parse", "--verify", "--quiet", rev+"^{commit}"))
+	if err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(string(out)), true
+}
+
+// IsAncestor reports whether commit a is an ancestor of commit b, or b
+// itself.
+func (g Git) IsAncestor(ctx context.Context, dir, a, b string) (bool, error) {
+	if err := checkRev(a, b); err != nil {
+		return false, err
+	}
+	err := g.Run(ctx, dir, "merge-base", "--is-ancestor", a, b)
+	if err == nil {
+		return true, nil
+	}
+	if exit, ok := errors.AsType[*run.ExitError](err); ok && exit.Code == 1 {
+		return false, nil
+	}
+	return false, err
+}
+
+// RemoteRefs lists the remote-tracking copies of a branch: every
+// refs/remotes/<remote>/<suffix>, where suffix is a branch name such as
+// weg/site/catalog.
+func (g Git) RemoteRefs(ctx context.Context, dir, suffix string) ([]Ref, error) {
+	if suffix == "" || strings.HasPrefix(suffix, "/") || strings.ContainsAny(suffix, "*?[\\") {
+		return nil, errs.Failure(errs.CodeUnsafeArgument,
+			fmt.Sprintf("refusing branch name %q: it must be a plain branch name", suffix), nil)
+	}
+	out, err := g.Output(ctx, dir, "for-each-ref", "--format=%(refname)%00%(objectname)", "refs/remotes/*/"+suffix)
+	if err != nil {
+		return nil, err
+	}
+	var refs []Ref
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if line == "" {
+			continue
+		}
+		name, oid, ok := strings.Cut(line, "\x00")
+		if !ok {
+			return nil, errs.Failure(errs.CodeGit, fmt.Sprintf("unexpected git for-each-ref line %q", line), nil)
+		}
+		refs = append(refs, Ref{Name: name, OID: oid})
+	}
+	return refs, nil
+}
+
+// CreateRef points the full ref name ref at sha, failing if ref exists.
+func (g Git) CreateRef(ctx context.Context, dir, ref, sha string) error {
+	if err := errors.Join(checkRef(ref), checkRev(sha)); err != nil {
+		return err
+	}
+	zero, err := g.zeroOID(ctx, dir)
+	if err != nil {
+		return err
+	}
+	return g.Run(ctx, dir, "update-ref", "-m", "weg: create "+ref, ref, sha, zero)
+}
+
+// DirtyPaths returns which of paths (relative to dir; a directory stands
+// for every file below it) have staged, unstaged or untracked changes,
+// relative to dir and sorted. Ignored files are not reported.
+func (g Git) DirtyPaths(ctx context.Context, dir string, paths []string) ([]string, error) {
+	if len(paths) == 0 {
+		// git status without a pathspec would report the whole tree.
+		return nil, nil
+	}
+	top, prefix, err := g.workTree(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	var dirty []string
+	for _, chunk := range chunkArgs(prefixed(prefix, paths), argBudget) {
+		args := append([]string{"status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--"}, chunk...)
+		out, err := g.Output(ctx, top, args...)
+		if err == nil {
+			dirty, err = appendStatusPaths(dirty, out, prefix)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	slices.Sort(dirty)
+	return slices.Compact(dirty), nil
+}
+
+// appendStatusPaths appends the path of each "XY path" entry of git status
+// -z output to paths, with prefix (dir's place in the work tree) cut.
+func appendStatusPaths(paths []string, out []byte, prefix string) ([]string, error) {
+	for rec := range strings.SplitSeq(string(out), "\x00") {
+		if rec == "" {
+			continue
+		}
+		p, ok := "", len(rec) > 3 && rec[2] == ' '
+		if ok {
+			p, ok = strings.CutPrefix(rec[3:], prefix)
+		}
+		if !ok {
+			return nil, errs.Failure(errs.CodeGit, fmt.Sprintf("unexpected git status entry %q", rec), nil)
+		}
+		paths = append(paths, p)
+	}
+	return paths, nil
+}
+
+// chunkArgs splits args into runs whose bytes stay within budget; an
+// argument longer than budget gets a run of its own.
+func chunkArgs(args []string, budget int) [][]string {
+	var chunks [][]string
+	start, size := 0, 0
+	for i, a := range args {
+		if i > start && size+len(a)+1 > budget {
+			chunks = append(chunks, args[start:i])
+			start, size = i, 0
+		}
+		size += len(a) + 1
+	}
+	return append(chunks, args[start:])
+}
+
+// mergeArgs make a merge record what git merge would, without running
+// hooks, signing, or stashing the user's changes around it.
+var mergeArgs = []string{"merge", "--quiet", "--no-edit", "--no-verify", "--no-gpg-sign", "--no-autostash"}
+
+// Merge merges rev into HEAD's branch: a fast-forward when possible, a
+// merge commit otherwise. A conflict stops it as git merge stops, leaving
+// the conflict in the index and working tree to resolve or abort.
+func (g Git) Merge(ctx context.Context, dir, rev string) error {
+	return g.merge(ctx, dir, rev, "--ff")
+}
+
+// MergeFastForwardOnly moves HEAD's branch to rev, and the index and
+// working tree with it, only as a fast-forward. On an unborn branch it
+// checks rev out, refusing any untracked file at one of its paths.
+func (g Git) MergeFastForwardOnly(ctx context.Context, dir, rev string) error {
+	return g.merge(ctx, dir, rev, "--ff-only")
+}
+
+func (g Git) merge(ctx context.Context, dir, rev, ff string) error {
+	if err := checkRev(rev); err != nil {
+		return err
+	}
+	err := g.Run(ctx, dir, append(slices.Clone(mergeArgs), ff, rev)...)
+	if err == nil {
+		return nil
+	}
+	if _, conflicted := g.RevParse(ctx, dir, "MERGE_HEAD"); conflicted {
+		return errs.Failure(errs.CodeGit,
+			"merging "+rev+" stopped at conflicts: resolve them and commit, or run git merge --abort", err)
+	}
+	return err
+}

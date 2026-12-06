@@ -45,6 +45,12 @@ type FastImport struct {
 	start string
 	ref   string
 
+	// In ref mode (FastImportRef) the replay ends on target, not HEAD.
+	target    string
+	refExists bool   // target must be at start, rather than absent, to move
+	tip       string // the replayed tip once End has run
+	ended     bool   // End has run and Publish has not
+
 	ready   bool // the first Commit has read the config and the start tree
 	started bool // fast-import is running, or ran
 	closed  bool // no more commits are taken
@@ -132,7 +138,7 @@ func (f *FastImport) Commit(ctx context.Context, c ReplayCommit) (bool, error) {
 // writing a crash report, and deletes the scratch ref. It never touches
 // HEAD, the index or the working tree, and a second call does nothing.
 func (f *FastImport) Abort(ctx context.Context) error {
-	f.closed = true
+	f.closed, f.ended = true, false
 	if f.stream != nil {
 		_, _ = f.w.WriteString("done\n")
 		_ = f.w.Flush()
