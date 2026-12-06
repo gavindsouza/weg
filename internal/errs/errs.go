@@ -34,6 +34,14 @@ const (
 	CodeExportExists       = "export_exists"
 	CodeNoCredentials      = "no_credentials"
 	CodeConfig             = "config"
+	// CodeKeyringUnavailable is a refusal (exit 3): the keyring cannot be
+	// used in this session, so the credential is not read or written.
+	CodeKeyringUnavailable = "keyring_unavailable"
+	// CodeKeyringFailed is a keyring call that failed (exit 1).
+	CodeKeyringFailed = "keyring_failed"
+	// CodeKeyringTimeout is a keyring call that did not answer in time
+	// (exit 1, retryable).
+	CodeKeyringTimeout = "keyring_timeout"
 )
 
 // Error is a failure with a stable code and an exit status.

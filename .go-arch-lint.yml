@@ -68,6 +68,9 @@ components:
   credtoml:
     in: internal/files/credtoml
 
+  creds:
+    in: internal/creds
+
   site:
     in: internal/remote/site
 
@@ -174,6 +177,11 @@ deps:
     mayDependOn:
       - errs
       - fsutil
+  creds:
+    mayDependOn:
+      - errs
+      - fsutil
+      - credtoml
   site:
     mayDependOn:
       - errs
