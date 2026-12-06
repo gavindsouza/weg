@@ -651,3 +651,122 @@ func TestPushRecordsOnlyTheFinishedRowsOfAFile(t *testing.T) {
 		}
 	}
 }
+
+// A row created in a per-DocType file the push finished only in part, here
+// because the deletion of another row was declined, reaches HEAD under
+// the name the site gave it, while the declined deletion stays a local
+// edit. The rerun therefore never creates the row a second time.
+func TestPushRecordsACreatedRowBesideADeclinedDeletion(t *testing.T) {
+	sc, file := notesWithTwoFields(t)
+	sc.addYear(file, func(row map[string]any) bool { return row["fieldname"] != "pages" })
+	sc.commit("add year, drop pages")
+	decline := Options{Confirm: func(string) (bool, error) { return false, nil }}
+	head := sc.git("rev-parse", "HEAD")
+
+	sc.mustPush(decline)
+	sc.wantRecordMerge(head)
+	if got := sc.sent(); !slices.Equal(got, []string{"POST Custom Field/"}) {
+		t.Fatalf("writes %q, want the create of year", got)
+	}
+	created := sc.rowNames(sc.tip(), file)["year"]
+	if created == nil {
+		t.Fatal("the site branch does not record year")
+	}
+	if got := sc.rowNames("HEAD", file); !maps.Equal(got, map[string]any{"isbn": "Note-isbn", "year": created}) {
+		t.Errorf("HEAD's rows %v, want isbn and year as %v, and pages still dropped", got, created)
+	}
+
+	if _, err := sc.rerun(decline); err != nil {
+		t.Fatalf("rerun: %v", err)
+	}
+	sc.wantNoWrites()
+	if _, ok := sc.site.Get("Custom Field", "Note-pages"); !ok {
+		t.Error("the declined deletion of pages reached the site")
+	}
+}
+
+// A row created in a per-DocType file where the update of another row
+// failed reaches HEAD under the name the site gave it, while the failed
+// row keeps its local edit, and the rerun sends only that row.
+func TestPushRecordsACreatedRowBesideAFailedUpdate(t *testing.T) {
+	sc, file := notesWithTwoFields(t)
+	sc.addYear(file, func(row map[string]any) bool {
+		if row["fieldname"] == "pages" {
+			row["label"] = "local pages"
+		}
+		return true
+	})
+	sc.commit("add year, relabel pages")
+	sc.site.FailOn(http.MethodPut, "Custom Field", "Note-pages", http.StatusExpectationFailed,
+		"ValidationError", "pages is not valid")
+	head := sc.git("rev-parse", "HEAD")
+
+	if _, err := sc.push(Options{}); errs.ExitCode(err) != errs.ExitFailure {
+		t.Fatalf("push: %v, want exit 1", err)
+	}
+	sc.wantRecordMerge(head)
+	created := sc.rowNames(sc.tip(), file)["year"]
+	if created == nil {
+		t.Fatal("the site branch does not record year")
+	}
+	if got := sc.rowNames("HEAD", file)["year"]; got != created {
+		t.Errorf("HEAD's year is named %v, want %v", got, created)
+	}
+	if rows, _ := rowMaps(sc.readJSON("HEAD", file)["custom_fields"]); !slices.ContainsFunc(rows,
+		func(row map[string]any) bool { return row["fieldname"] == "pages" && row["label"] == "local pages" }) {
+		t.Error("HEAD lost the failed edit of pages")
+	}
+
+	sc.site.ClearFailures()
+	if _, err := sc.rerun(Options{}); err != nil {
+		t.Fatalf("rerun: %v", err)
+	}
+	if got := sc.sent(); !slices.Equal(got, []string{"PUT Custom Field/Note-pages"}) {
+		t.Errorf("rerun writes %q, want pages only", got)
+	}
+}
+
+// notesWithTwoFields clones a site whose DocType Note has the Custom
+// Fields isbn and pages, and returns the scenario and their file.
+func notesWithTwoFields(t *testing.T) (*scenario, string) {
+	t.Helper()
+	sc := cloneSiteExcluding(t, pushExcludesWithout("custom_field"), func(s *sitetest.Site) {
+		s.Seed("DocType", "Note", map[string]any{"module": "Projects"})
+		for _, f := range []string{"isbn", "pages"} {
+			s.Seed("Custom Field", "Note-"+f, map[string]any{
+				"dt": "Note", "fieldname": f, "label": f, "fieldtype": "Data", "is_system_generated": 0,
+			})
+		}
+	})
+	return sc, export.FilePath(site.EntityCustomField, "Note", "Projects")
+}
+
+// addYear keeps the rows of the Custom Field file that keep, after it
+// has edited them, and adds a year field without a name.
+func (sc *scenario) addYear(file string, keep func(row map[string]any) bool) {
+	sc.t.Helper()
+	sc.editJSON(file, func(doc map[string]any) {
+		rows, _ := rowMaps(doc["custom_fields"])
+		var kept []any
+		for _, row := range rows {
+			if keep(row) {
+				kept = append(kept, row)
+			}
+		}
+		doc["custom_fields"] = append(kept, map[string]any{
+			"doctype": "Custom Field", "dt": "Note", "fieldname": "year", "label": "year",
+			"fieldtype": "Data", "is_system_generated": 0,
+		})
+	})
+}
+
+// rowNames maps each row of the Custom Field file at rev to its name.
+func (sc *scenario) rowNames(rev, file string) map[string]any {
+	sc.t.Helper()
+	rows, _ := rowMaps(sc.readJSON(rev, file)["custom_fields"])
+	out := map[string]any{}
+	for _, row := range rows {
+		out[fmt.Sprint(row["fieldname"])] = row["name"]
+	}
+	return out
+}

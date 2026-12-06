@@ -395,7 +395,7 @@ func TestRecordMergeTakesAndDropsOnlyTheNamedPaths(t *testing.T) {
 
 	const date = "2026-12-07T10:00:00+01:00"
 	err := New(run.Exec{}).RecordMerge(t.Context(), dir, site, date, "Merge site",
-		[]string{"b.json"}, []string{"c.json", "gone.json"})
+		[]string{"b.json"}, []string{"c.json", "gone.json"}, nil)
 	if err != nil {
 		t.Fatalf("RecordMerge: %v", err)
 	}
@@ -417,24 +417,25 @@ func TestRecordMergeTakesAndDropsOnlyTheNamedPaths(t *testing.T) {
 	assertClean(t, dir)
 }
 
-// From a subdirectory of the work tree, the paths RecordMerge takes and
-// drops are relative to it.
+// From a subdirectory of the work tree, the paths RecordMerge takes,
+// drops and writes are relative to it.
 func TestRecordMergeFromASubdirectory(t *testing.T) {
 	fastImportEnv(t)
 	dir := gitRepo(t)
 	base := commitFiles(t, dir, "base", map[string]string{
-		"sub/a.json": "{}\n", "sub/b.json": "{}\n", "a.json": "{}\n", "b.json": "{}\n",
+		"sub/a.json": "{}\n", "sub/b.json": "{}\n", "sub/c.json": "{}\n", "a.json": "{}\n", "b.json": "{}\n",
 	})
 	gitOut(t, dir, "update-ref", siteRef, base)
 	site := commitOnRef(t, dir, map[string]string{"sub/a.json": "{\"site\": 1}\n", "a.json": "{\"site\": 1}\n"})
 
 	err := New(run.Exec{}).RecordMerge(t.Context(), filepath.Join(dir, "sub"), site, "2026-12-07T10:00:00Z",
-		"Merge site", []string{"a.json"}, []string{"b.json"})
+		"Merge site", []string{"a.json"}, []string{"b.json"}, []FileWrite{{Path: "c.json", Data: []byte("{\"both\": 1}\n")}})
 	if err != nil {
 		t.Fatalf("RecordMerge: %v", err)
 	}
 	files := treeFiles(t, dir)
-	if files["sub/a.json"] != "{\"site\": 1}\n" || files["a.json"] != "{}\n" || files["b.json"] != "{}\n" {
+	if files["sub/a.json"] != "{\"site\": 1}\n" || files["a.json"] != "{}\n" || files["b.json"] != "{}\n" ||
+		files["sub/c.json"] != "{\"both\": 1}\n" {
 		t.Errorf("work tree after the merge: %q", files)
 	}
 	if _, ok := files["sub/b.json"]; ok {
@@ -455,7 +456,7 @@ func TestRecordMergeFailureAbortsTheMerge(t *testing.T) {
 	before := stateOf(t, dir)
 
 	err := New(run.Exec{}).RecordMerge(t.Context(), dir, site, "2026-12-07T10:00:00Z", "Merge site",
-		[]string{"a.json", "missing.json"}, nil)
+		[]string{"a.json", "missing.json"}, nil, nil)
 	if e, ok := errors.AsType[*errs.Error](err); !ok || e.Code != errs.CodeGit {
 		t.Fatalf("RecordMerge error %v, want a git failure", err)
 	}
@@ -482,7 +483,7 @@ func TestRecordMergeArgs(t *testing.T) {
 	f.Register(`^git rm `, "", 0)
 	f.Register(`^git commit `, "", 0)
 	err := New(f).RecordMerge(t.Context(), "/w", "abc123", "2026-12-07T10:00:00Z", "Merge it",
-		[]string{"a.json"}, []string{"b.json"})
+		[]string{"a.json"}, []string{"b.json"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

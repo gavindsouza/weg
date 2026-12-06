@@ -38,11 +38,13 @@ type rowsKey struct {
 }
 
 // recording is the site branch commit a push builds, and what its merge
-// takes from it into HEAD's branch and drops there.
+// takes from it into HEAD's branch, drops there and writes there.
 type recording struct {
 	commit     gitx.ReplayCommit
 	take, drop []string
+	writes     []gitx.FileWrite  // HEAD's copies of the rows files the push finished in part
 	tipFiles   map[string][]byte // the site branch's files, read when a rows file needs them
+	headFiles  map[string][]byte // HEAD's files, read when a rows file needs them
 }
 
 // record runs after the writes, whatever their outcome: it commits what
@@ -119,8 +121,10 @@ func (w *writer) recordDocuments(ctx context.Context, rec *recording) error {
 // the site's file of that DocType to rec, as a pull builds it. A file
 // holding a change the push did not finish records only the finished
 // rows' new state over the site branch's file, and is not taken into
-// HEAD's branch: its other rows keep their local edits there, and site
-// changes to them wait for the next pull.
+// HEAD's branch: HEAD's copy gets the finished rows' new state instead,
+// so a row created without a name gets the site's, and its other rows
+// keep their local edits there; site changes to them wait for the next
+// pull.
 func (w *writer) recordRows(ctx context.Context, rec *recording) error {
 	keys, names := w.finishedRows()
 	for _, k := range keys {
@@ -160,12 +164,80 @@ func (w *writer) recordRowsFile(ctx context.Context, rec *recording, k rowsKey, 
 		return readBackFailed(def.Doctype, "rows of "+k.target, err)
 	}
 	if !complete {
+		if err = w.patchHeadRows(ctx, rec, def, k, rowsOf(e.Data[def.RowsKey])); err != nil {
+			return err
+		}
 		at := slices.Concat(tipPaths, headPaths, []string{e.FilePath})
 		if e, err = w.patchRows(ctx, rec, def, e, at, names); err != nil {
 			return err
 		}
 	}
 	return w.addEntity(ctx, rec, e, tipPaths, headPaths, complete)
+}
+
+// patchHeadRows adds to rec's writes HEAD's copy of the per-DocType file
+// k with each row the push created or updated there replaced by the
+// site's copy among siteRows. The file's other rows are left as HEAD has
+// them.
+func (w *writer) patchHeadRows(
+	ctx context.Context, rec *recording, def site.EntityDef, k rowsKey, siteRows []map[string]any,
+) error {
+	var done []finished
+	for _, f := range w.finished {
+		if f.c.Type == k.et && f.c.Action != Delete && f.c.Local[def.RowTarget] == k.target {
+			done = append(done, f)
+		}
+	}
+	if len(done) == 0 {
+		return nil
+	}
+	if rec.headFiles == nil {
+		files, err := export.ReadCommittedFilesAt(ctx, w.git, w.p.Plan.Dir, w.p.Plan.Head)
+		if err != nil {
+			return err
+		}
+		rec.headFiles = files
+	}
+	path := done[0].c.Path
+	doc, err := export.Assemble(def.Type, path, export.FilesReader(rec.headFiles))
+	if err != nil {
+		return fmt.Errorf("failed to record %s: %w", path, err)
+	}
+	rows, _ := rowMaps(doc[def.RowsKey])
+	doc[def.RowsKey] = withSiteRows(def.Type, rows, done, siteRows)
+	written, _, err := export.EntityFiles(def.Type, path, doc, w.secretsOf(ctx, def))
+	if err != nil {
+		return fmt.Errorf("failed to record %s: %w", path, err)
+	}
+	rec.writes = append(rec.writes, written...)
+	return nil
+}
+
+// withSiteRows returns rows with each row of a finished change in done
+// replaced by the site's copy among siteRows. A created row is found by
+// its content, as it has no name at HEAD.
+func withSiteRows(
+	et site.EntityType, rows []map[string]any, done []finished, siteRows []map[string]any,
+) []map[string]any {
+	bySite := map[string]map[string]any{}
+	for _, row := range siteRows {
+		bySite[rowName(row)] = row
+	}
+	done = slices.Clone(done)
+	for i, row := range rows {
+		name := rowName(row)
+		j := slices.IndexFunc(done, func(f finished) bool {
+			return f.c.Name == name && (name != "" || equal(et, f.c.Local, row))
+		})
+		if j < 0 {
+			continue
+		}
+		if now, onSite := bySite[done[j].name]; onSite {
+			rows[i] = now
+		}
+		done = slices.Delete(done, j, j+1)
+	}
+	return rows
 }
 
 // rowsFiles returns the files the DocType k's rows are at on the site
@@ -316,19 +388,25 @@ func (w *writer) publish(ctx context.Context, c gitx.ReplayCommit) (string, erro
 }
 
 // mergeBack merges the site branch's new tip into HEAD's branch, taking
-// rec's take and dropping its drop. The plan refused staged changes and
+// rec's take, dropping its drop and writing its writes. The plan refused staged changes and
 // uncommitted changes to the pushed documents' files; a file the site
 // now files elsewhere is checked here.
 func (w *writer) mergeBack(ctx context.Context, rec *recording, tip, date string) error {
 	plan := w.p.Plan
 	take := sortedSet(rec.take)
-	drop := slices.DeleteFunc(sortedSet(rec.drop), func(p string) bool { return slices.Contains(take, p) })
+	written := make([]string, 0, len(rec.writes))
+	for _, f := range rec.writes {
+		written = append(written, f.Path)
+	}
+	drop := slices.DeleteFunc(sortedSet(rec.drop), func(p string) bool {
+		return slices.Contains(take, p) || slices.Contains(written, p)
+	})
 	failed := func(err error) error {
 		return errs.Failure(errs.CodeGit, fmt.Sprintf(
 			"the site and %s hold the pushed documents, but merging the branch into yours failed; run git merge %s",
 			plan.Branch.Branch, plan.Branch.Branch), err)
 	}
-	dirty, err := w.git.DirtyPaths(ctx, plan.Dir, slices.Concat(take, drop))
+	dirty, err := w.git.DirtyPaths(ctx, plan.Dir, slices.Concat(take, drop, written))
 	if err != nil {
 		return failed(err)
 	}
@@ -336,7 +414,7 @@ func (w *writer) mergeBack(ctx context.Context, rec *recording, tip, date string
 		return failed(fmt.Errorf("uncommitted changes to %s", named(dirty)))
 	}
 	msg := fmt.Sprintf("Merge %s after pushing to %s", plan.Branch.Branch, plan.Config.Site.URL)
-	if err = w.git.RecordMerge(ctx, plan.Dir, tip, date, msg, take, drop); err != nil {
+	if err = w.git.RecordMerge(ctx, plan.Dir, tip, date, msg, take, drop, rec.writes); err != nil {
 		return failed(err)
 	}
 	return nil

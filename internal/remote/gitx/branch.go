@@ -8,9 +8,11 @@ ancestry, the remote copies of a branch, dirty paths and merges.
 package gitx
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -271,20 +273,51 @@ func (g Git) merge(ctx context.Context, dir, rev, ff string) error {
 	return err
 }
 
+// writeIndexed stores writes, paths relative to dir, in the index and
+// checks them out from there, so a merge abort undoes them with the rest.
+func (g Git) writeIndexed(ctx context.Context, dir string, writes []FileWrite) error {
+	if len(writes) == 0 {
+		return nil
+	}
+	top, prefix, err := g.workTree(ctx, dir)
+	if err != nil {
+		return err
+	}
+	paths := make([]string, 0, len(writes))
+	for _, w := range writes {
+		out, err := g.Input(ctx, dir, bytes.NewReader(w.Data), "hash-object", "-w", "--stdin")
+		if err != nil {
+			return err
+		}
+		mode := w.Mode
+		if mode == 0 {
+			mode = ModeFile
+		}
+		info := fmt.Sprintf("%o,%s,%s", mode, strings.TrimSpace(string(out)), prefix+filepath.ToSlash(w.Path))
+		if err = g.Run(ctx, top, "update-index", "--add", "--cacheinfo", info); err != nil {
+			return err
+		}
+		paths = append(paths, w.Path)
+	}
+	return g.RunPaths(ctx, dir, paths, "checkout", "-q")
+}
+
 // RecordMerge records rev as merged into HEAD's branch while keeping
-// HEAD's files, except take, checked out from rev, and drop, removed:
-// paths relative to dir. It is how a push brings what the site now holds
-// of the documents it wrote into the user's branch without touching
-// anything else, so a document the push did not write keeps its local
-// edit. The merge commit is dated date (any format git accepts; the
+// HEAD's files, except take, checked out from rev, drop, removed, and
+// writes, written with their content: paths relative to dir. It is how a
+// push brings what the site now holds of the documents it wrote into the
+// user's branch without touching anything else, so a document the push
+// did not write keeps its local edit. The merge commit is dated date (any format git accepts; the
 // committer date matches), runs no hooks and is never signed. On a
 // failure the merge is aborted, leaving HEAD, the index and the work tree
 // as they were.
-func (g Git) RecordMerge(ctx context.Context, dir, rev, date, msg string, take, drop []string) error {
+func (g Git) RecordMerge(
+	ctx context.Context, dir, rev, date, msg string, take, drop []string, writes []FileWrite,
+) error {
 	if err := checkRev(rev); err != nil {
 		return err
 	}
-	err := g.recordMerge(ctx, dir, rev, date, msg, take, drop)
+	err := g.recordMerge(ctx, dir, rev, date, msg, take, drop, writes)
 	if err == nil {
 		return nil
 	}
@@ -296,7 +329,9 @@ func (g Git) RecordMerge(ctx context.Context, dir, rev, date, msg string, take, 
 	return err
 }
 
-func (g Git) recordMerge(ctx context.Context, dir, rev, date, msg string, take, drop []string) error {
+func (g Git) recordMerge(
+	ctx context.Context, dir, rev, date, msg string, take, drop []string, writes []FileWrite,
+) error {
 	args := append(slices.Clone(mergeArgs), "--no-ff", "--no-commit", "-s", "ours", rev)
 	if err := g.Run(ctx, dir, args...); err != nil {
 		return err
@@ -310,6 +345,9 @@ func (g Git) recordMerge(ctx context.Context, dir, rev, date, msg string, take, 
 		if err := g.RunPaths(ctx, dir, drop, "rm", "-q", "--ignore-unmatch"); err != nil {
 			return err
 		}
+	}
+	if err := g.writeIndexed(ctx, dir, writes); err != nil {
+		return err
 	}
 	c := g.cmd(dir, "commit", "--quiet", "--no-verify", "--no-gpg-sign", "--date="+date, "--message="+msg)
 	c.Env = append(c.Env, "GIT_COMMITTER_DATE="+date)
