@@ -100,6 +100,11 @@ components:
   sitebranch:
     in: internal/remote/sitebranch
 
+  # A fake Frappe site for tests; only tests import it, and it imports no
+  # project package.
+  sitetest:
+    in: internal/remote/site/sitetest
+
   progress:
     in: internal/remote/progress
 
