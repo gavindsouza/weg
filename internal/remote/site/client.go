@@ -15,10 +15,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -294,47 +296,66 @@ func listParams(filters map[string]any, fields []string) (url.Values, error) {
 	return params, nil
 }
 
-// GetAll retrieves all documents of a type (handles pagination)
+// listPageSize is the number of rows GetAll asks for per page.
+const listPageSize = 100
+
+// GetAll returns every document of doctype that matches filters (field to
+// value, or to an ["in", values] pair), with fields, name always among
+// them. It pages in name order, each page after the last name served, so a
+// record saved between two pages is neither served twice nor skipped, as
+// it would be with offsets into an order that moves.
 func (c *Client) GetAll(
 	ctx context.Context, doctype string, filters map[string]any, fields []string,
 ) ([]map[string]any, error) {
-	var allDocs []map[string]any
-	pageSize := 100
-	offset := 0
-
-	for {
-		endpoint := fmt.Sprintf("/api/resource/%s", url.PathEscape(doctype))
-
-		params, err := listParams(filters, fields)
+	if !slices.Contains(fields, "name") && !slices.Contains(fields, "*") {
+		fields = append(slices.Clone(fields), "name")
+	}
+	base := listFilters(doctype, filters)
+	var all []map[string]any
+	for last := ""; ; {
+		page := base
+		if last != "" {
+			page = append(slices.Clone(base), []any{doctype, "name", ">", last})
+		}
+		body, err := c.GetListPage(ctx, doctype, ListQuery{
+			Filters: page, Fields: fields, OrderBy: "name asc", Length: listPageSize,
+		})
 		if err != nil {
 			return nil, err
 		}
-		params.Set("limit_page_length", fmt.Sprintf("%d", pageSize))
-		params.Set("limit_start", fmt.Sprintf("%d", offset))
-
-		endpoint += "?" + params.Encode()
-
-		respBody, err := c.request(ctx, http.MethodGet, endpoint, nil)
-		if err != nil {
-			return nil, err
-		}
-
 		var result struct {
 			Data []map[string]any `json:"data"`
 		}
-		if err := json.Unmarshal(respBody, &result); err != nil {
+		if err := json.Unmarshal(body, &result); err != nil {
 			return nil, fmt.Errorf("failed to parse response: %w", err)
 		}
-
-		allDocs = append(allDocs, result.Data...)
-
-		if len(result.Data) < pageSize {
-			break
+		all = append(all, result.Data...)
+		if len(result.Data) < listPageSize {
+			return all, nil
 		}
-		offset += pageSize
+		next, _ := result.Data[len(result.Data)-1]["name"].(string)
+		if next == "" || next == last {
+			return nil, fmt.Errorf("list %s: a full page ends without a name to continue after", doctype)
+		}
+		last = next
 	}
+}
 
-	return allDocs, nil
+// listFilters turns a filter map into Frappe's filter list,
+// [doctype, field, operator, value], in field order. An ["in", values]
+// pair keeps its operator; any other value is compared with "=".
+func listFilters(doctype string, filters map[string]any) []any {
+	out := []any{}
+	for _, field := range slices.Sorted(maps.Keys(filters)) {
+		op, value := "=", filters[field]
+		if pair, ok := value.([]any); ok && len(pair) == 2 {
+			if name, isOp := pair[0].(string); isOp {
+				op, value = name, pair[1]
+			}
+		}
+		out = append(out, []any{doctype, field, op, value})
+	}
+	return out
 }
 
 // ListQuery is one page of a resource list query.

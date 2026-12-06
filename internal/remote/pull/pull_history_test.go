@@ -54,7 +54,11 @@ type fakeHistorySite struct {
 	// with instead (403: the API user may not read it; 5xx: a failure).
 	docStatus    map[string]int
 	versionCalls atomic.Int32 // Version requests come in parallel
-	server       *httptest.Server
+	// beforeVersions, when set, is called with each Version list request's
+	// query before it is answered, so a test can change the rows between
+	// pages.
+	beforeVersions func(q url.Values)
+	server         *httptest.Server
 }
 
 func newFakeHistorySite(t *testing.T) *fakeHistorySite {
@@ -118,6 +122,9 @@ func (s *fakeHistorySite) failWith(w http.ResponseWriter, status int) bool {
 
 func (s *fakeHistorySite) serveVersions(w http.ResponseWriter, q url.Values) {
 	s.versionCalls.Add(1)
+	if s.beforeVersions != nil {
+		s.beforeVersions(q)
+	}
 	if s.failVersion {
 		w.WriteHeader(http.StatusInternalServerError)
 		s.reply(w, map[string]any{"exc": "boom"})
@@ -193,24 +200,9 @@ func (s *fakeHistorySite) serveDocument(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNotFound)
 }
 
-// deletedRows answers a Deleted Document list request: a filter list (the
-// replay: deleted_doctype "in", creation bounds; ordered and paged) or a
-// filter dict (the custom DocType check: deleted_doctype only).
+// deletedRows answers a Deleted Document list request: its filter list
+// (deleted_doctype, creation bounds, or a name cursor), order and page.
 func (s *fakeHistorySite) deletedRows(q url.Values) []map[string]string {
-	var list [][]any
-	var dict map[string]any
-	if err := json.Unmarshal([]byte(q.Get("filters")), &list); err != nil {
-		if err := json.Unmarshal([]byte(q.Get("filters")), &dict); err != nil {
-			s.t.Errorf("Deleted Document filters: %v", err)
-		}
-		var rows []map[string]string
-		for _, d := range s.deleted {
-			if dict["deleted_doctype"] == nil || d["deleted_doctype"] == dict["deleted_doctype"] {
-				rows = append(rows, d)
-			}
-		}
-		return rows
-	}
 	filters := requestFilters(s.t, q)
 	byName := map[string]map[string]string{}
 	var rows []map[string]any

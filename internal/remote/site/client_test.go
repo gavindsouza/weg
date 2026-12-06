@@ -5,6 +5,7 @@ package site
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -154,48 +155,48 @@ func TestClientGetList(t *testing.T) {
 	}
 }
 
+// GetAll pages in name order, each page after the last name served, from
+// the list's start: a record saved between pages moves no offset.
 func TestClientGetAll(t *testing.T) {
-	callCount := 0
+	var queries []url.Values
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		callCount++
-
+		queries = append(queries, r.URL.Query())
 		w.Header().Set("Content-Type", "application/json")
-
-		// Simulate pagination
-		if callCount == 1 {
-			// First page - return full page
-			docs := make([]map[string]any, 100)
-			for i := 0; i < 100; i++ {
-				docs[i] = map[string]any{"name": i}
-			}
-			if err := json.NewEncoder(w).Encode(map[string]any{"data": docs}); err != nil {
-				t.Error(err)
-			}
-		} else {
-			// Second page - return partial (end of data)
-			docs := make([]map[string]any, 50)
-			for i := 0; i < 50; i++ {
-				docs[i] = map[string]any{"name": 100 + i}
-			}
-			if err := json.NewEncoder(w).Encode(map[string]any{"data": docs}); err != nil {
-				t.Error(err)
-			}
+		first, n := 0, 100
+		if len(queries) > 1 {
+			first, n = 100, 50
+		}
+		docs := make([]map[string]any, n)
+		for i := range n {
+			docs[i] = map[string]any{"name": fmt.Sprintf("dt%03d", first+i)}
+		}
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": docs}); err != nil {
+			t.Error(err)
 		}
 	}))
 	defer server.Close()
 
 	client := NewClient(server.URL, "key", "secret")
-	docs, err := client.GetAll(t.Context(), "DocType", nil, []string{"*"})
+	docs, err := client.GetAll(t.Context(), "DocType", map[string]any{"custom": 1}, []string{"module"})
 	if err != nil {
 		t.Fatalf("GetAll failed: %v", err)
 	}
-
-	if len(docs) != 150 {
-		t.Errorf("expected 150 docs from pagination, got %d", len(docs))
+	if len(docs) != 150 || len(queries) != 2 {
+		t.Fatalf("got %d docs in %d requests, want 150 in 2", len(docs), len(queries))
 	}
-
-	if callCount != 2 {
-		t.Errorf("expected 2 API calls for pagination, got %d", callCount)
+	want := []map[string]string{{
+		"filters": `[["DocType","custom","=",1]]`, "fields": `["module","name"]`,
+		"order_by": "name asc", "limit_start": "0", "limit_page_length": "100",
+	}, {
+		"filters": `[["DocType","custom","=",1],["DocType","name","\u003e","dt099"]]`, "fields": `["module","name"]`,
+		"order_by": "name asc", "limit_start": "0", "limit_page_length": "100",
+	}}
+	for i, q := range queries {
+		for k, v := range want[i] {
+			if q.Get(k) != v {
+				t.Errorf("page %d: %s = %s, want %s", i+1, k, q.Get(k), v)
+			}
+		}
 	}
 }
 

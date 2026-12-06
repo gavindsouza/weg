@@ -654,9 +654,9 @@ func fetchOf(t *testing.T, f *Fetcher, et site.EntityType) ([]site.Entity, error
 }
 
 // TestFetchListRequests pins the list request of every shipped type: its
-// doctype, filter and fields, in registry order. Each type lists name and
-// the fields its placement reads; Custom Fields and Property Setters list
-// every field because their rows are exported as listed.
+// doctype, filter list and fields, in registry order. Each type lists name
+// and the fields its placement reads; Custom Fields and Property Setters
+// list every field because their rows are exported as listed.
 func TestFetchListRequests(t *testing.T) {
 	var got []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -677,16 +677,16 @@ func TestFetchListRequests(t *testing.T) {
 		t.Fatalf("FetchAll: %v", err)
 	}
 	want := []string{
-		`DocType {"custom":1} ["name","module"]`,
-		`Custom Field {"is_system_generated":0} ["*"]`,
-		`Property Setter  ["*"]`,
-		`Client Script  ["name","dt"]`,
-		`Server Script  ["name","script_type","reference_doctype","module"]`,
-		`Report {"is_standard":"No"} ["name","ref_doctype"]`,
-		`Print Format {"standard":"No"} ["name","doc_type"]`,
-		`Workflow  ["name","document_type"]`,
-		`Notification  ["name","document_type"]`,
-		`Letter Head  ["name"]`,
+		`DocType [["DocType","custom","=",1]] ["name","module"]`,
+		`Custom Field [["Custom Field","is_system_generated","=",0]] ["*"]`,
+		`Property Setter [] ["*"]`,
+		`Client Script [] ["name","dt"]`,
+		`Server Script [] ["name","script_type","reference_doctype","module"]`,
+		`Report [["Report","is_standard","=","No"]] ["name","ref_doctype"]`,
+		`Print Format [["Print Format","standard","=","No"]] ["name","doc_type"]`,
+		`Workflow [] ["name","document_type"]`,
+		`Notification [] ["name","document_type"]`,
+		`Letter Head [] ["name"]`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("list requests:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

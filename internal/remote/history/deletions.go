@@ -41,21 +41,24 @@ func buildDeletionFilters(doctypes []string, window HistoryWindow) []any {
 // entity doctypes created inside window, oldest first, as records with
 // Deleted set: Docname is the deleted document, Owner the user who deleted
 // it and Creation when. Frappe writes no Version on delete, so these rows
-// are the only record of who removed a document.
+// are the only record of who removed a document. Pages are read in
+// creation order from a keyset, as the Versions are.
 func (f *Fetcher) FetchDeletions(ctx context.Context, window HistoryWindow) ([]site.VersionRecord, error) {
 	doctypes := f.enabledVersionedDoctypes()
 	if len(doctypes) == 0 {
 		return nil, nil
 	}
-	filters := buildDeletionFilters(doctypes, window)
+	base := buildDeletionFilters(doctypes, window)
 
 	var recs []site.VersionRecord
-	for offset := 0; ; offset += versionPageSize {
+	var cur keyset
+	for {
+		filters, skip := cur.page("Deleted Document", base)
 		body, err := f.Client.GetListPage(ctx, "Deleted Document", site.ListQuery{
 			Filters: filters,
 			Fields:  deletedDocumentFields,
 			OrderBy: "creation asc, name asc",
-			Start:   offset,
+			Start:   skip,
 			Length:  versionPageSize,
 		})
 		if err != nil {
@@ -73,7 +76,12 @@ func (f *Fetcher) FetchDeletions(ctx context.Context, window HistoryWindow) ([]s
 		if err := json.Unmarshal(body, &page); err != nil {
 			return nil, fmt.Errorf("parse deleted documents: %w", err)
 		}
+		fresh := 0
 		for _, d := range page.Data {
+			if !cur.take(d.Name, d.Creation) {
+				continue
+			}
+			fresh++
 			recs = append(recs, site.VersionRecord{
 				Name:       d.Name,
 				RefDoctype: d.DeletedDoctype,
@@ -85,6 +93,9 @@ func (f *Fetcher) FetchDeletions(ctx context.Context, window HistoryWindow) ([]s
 		}
 		if len(page.Data) < versionPageSize {
 			break
+		}
+		if fresh == 0 {
+			return nil, fmt.Errorf("deleted documents: %w", errNoProgress)
 		}
 	}
 	sort.SliceStable(recs, func(i, j int) bool { return lessVersion(recs[i], recs[j]) })

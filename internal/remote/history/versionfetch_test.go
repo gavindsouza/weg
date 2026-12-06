@@ -213,44 +213,50 @@ func TestTruncateJSONL_NoopCases(t *testing.T) {
 	}
 }
 
+// A cursor records the keyset a stream reached and its record count.
 func TestCursorRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "v.cursor")
-	if got := readCursor(path); got != 0 {
-		t.Fatalf("absent cursor = %d, want 0", got)
+	if got := readCursor(path); got.total != 0 || got.creation != "" {
+		t.Fatalf("absent cursor = %+v, want the start", got)
 	}
-	if err := writeCursor(path, 342); err != nil {
+	want := versionCursor{keyset: keyset{creation: "2026-10-20 10:01:39.000000", atCreation: 2}, total: 342}
+	if err := writeCursor(path, want); err != nil {
 		t.Fatal(err)
 	}
-	if got := readCursor(path); got != 342 {
-		t.Fatalf("round-trip = %d, want 342", got)
+	if got := readCursor(path); !reflect.DeepEqual(got, want) {
+		t.Fatalf("round-trip = %+v, want %+v", got, want)
 	}
 }
 
 // A torn cursor write (possible before writeCursor became atomic via
-// fsutil.AtomicWrite) leaves an empty or garbage cursor file. Resume semantics
-// require that such a cursor reads as 0 so the JSONL is truncated to zero and
-// the whole stream is refetched — the pipeline restarts cleanly instead of
-// trusting a corrupt offset and skipping records.
+// fsutil.AtomicWrite) leaves an empty or garbage cursor file, and an older
+// weg wrote a bare count. Resume semantics require that such a cursor reads
+// as the start so the JSONL is truncated to zero and the whole stream is
+// refetched — the pipeline restarts cleanly instead of trusting a corrupt
+// offset and skipping records.
 func TestReadCursor_TornWriteResumesFromZero(t *testing.T) {
 	dir := t.TempDir()
 
 	cases := map[string]string{
-		"empty":    "",     // torn write: file created, contents never landed
-		"garbage":  "abc",  // partial/corrupt contents
-		"negative": "-5\n", // never valid
+		"empty":         "",                                   // torn write: file created, contents never landed
+		"garbage":       "abc",                                // partial/corrupt contents
+		"negative":      "\t-5\t3\n",                          // never valid
+		"count only":    "342\n",                              // an older weg's cursor
+		"taken no time": "\t2\t5\n",                           // rows taken at no creation
+		"more taken":    "2026-10-20 10:00:00.000000\t5\t3\n", // more taken at one time than in all
 	}
 	for name, contents := range cases {
 		t.Run(name, func(t *testing.T) {
 			cursorPath := filepath.Join(dir, name+".cursor")
 			writeFixture(t, cursorPath, contents)
-			if got := readCursor(cursorPath); got != 0 {
-				t.Fatalf("readCursor(%q) = %d, want 0", contents, got)
+			if got := readCursor(cursorPath); !reflect.DeepEqual(got, versionCursor{}) {
+				t.Fatalf("readCursor(%q) = %+v, want the start", contents, got)
 			}
 		})
 	}
 
-	// With the cursor read as 0, resume must discard everything already
-	// staged: truncateJSONL(path, 0) empties the JSONL so the refetch
+	// With the cursor read as the start, resume must discard everything
+	// already staged: truncateJSONL(path, 0) empties the JSONL so the refetch
 	// starts from a clean slate (cursor never lags behind data on disk).
 	jsonlPath := filepath.Join(dir, "v.jsonl")
 	writeFixture(t, jsonlPath, "{\"name\":\"a\"}\n{\"name\":\"b\"}\n")
@@ -271,14 +277,14 @@ func TestReadCursor_TornWriteResumesFromZero(t *testing.T) {
 func TestWriteCursor_AtomicOverwrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "v.cursor")
 
-	if err := writeCursor(path, 100); err != nil {
+	if err := writeCursor(path, versionCursor{keyset: keyset{creation: "a", atCreation: 3}, total: 100}); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeCursor(path, 7); err != nil {
+	if err := writeCursor(path, versionCursor{total: 7}); err != nil {
 		t.Fatal(err)
 	}
-	if got := readCursor(path); got != 7 {
-		t.Fatalf("cursor after overwrite = %d, want 7", got)
+	if got := readCursor(path); got.total != 7 || got.creation != "" || got.atCreation != 0 {
+		t.Fatalf("cursor after overwrite = %+v, want a count of 7", got)
 	}
 	data, _ := os.ReadFile(path)
 	if len(data) == 0 {
@@ -312,8 +318,15 @@ func writeJSON(t *testing.T, w http.ResponseWriter, v any) {
 	}
 }
 
-// versionSite serves total Server Script Version rows in creation order and
-// none for any other doctype, and records each page's start.
+// versionCreation is when the i-th Version of versionSite was made: each a
+// second after the one before.
+func versionCreation(i int) string {
+	return fmt.Sprintf("2026-10-20 10:%02d:%02d.000000", i/60, i%60)
+}
+
+// versionSite serves total Server Script Version rows in creation order,
+// from the creation a page's ">=" filter names on, and none for any other
+// doctype, and records each page's start.
 func versionSite(t *testing.T, total int, starts *[]int) *Fetcher {
 	t.Helper()
 	var mu sync.Mutex
@@ -321,17 +334,30 @@ func versionSite(t *testing.T, total int, starts *[]int) *Fetcher {
 		q := r.URL.Query()
 		start, _ := strconv.Atoi(q.Get("limit_start"))
 		size, _ := strconv.Atoi(q.Get("limit_page_length"))
+		var filters [][]any
+		if err := json.Unmarshal([]byte(q.Get("filters")), &filters); err != nil {
+			t.Errorf("filters: %v", err)
+		}
+		from := ""
+		for _, f := range filters {
+			if f[1] == "creation" && f[2] == ">=" {
+				from, _ = f[3].(string)
+			}
+		}
 		var rows []site.VersionRecord
 		if strings.Contains(q.Get("filters"), `"Server Script"`) {
 			mu.Lock()
 			*starts = append(*starts, start)
 			mu.Unlock()
-			for i := start; i < total && i < start+size; i++ {
-				rows = append(rows, site.VersionRecord{
-					Name: fmt.Sprintf("v%03d", i), RefDoctype: "Server Script", Docname: "S",
-					Creation: fmt.Sprintf("2026-10-20 10:%02d:%02d.000000", i/60, i%60),
-				})
+			for i := range total {
+				if versionCreation(i) >= from {
+					rows = append(rows, site.VersionRecord{
+						Name: fmt.Sprintf("v%03d", i), RefDoctype: "Server Script", Docname: "S",
+						Creation: versionCreation(i),
+					})
+				}
 			}
+			rows = rows[min(start, len(rows)):min(start+size, len(rows))]
 		}
 		writeJSON(t, w, map[string]any{"data": rows})
 	}))
@@ -377,11 +403,14 @@ func TestFetchDoctypeVersionsStagesPages(t *testing.T) {
 	if len(names) != 230 || names[0] != "v000" || names[229] != "v229" {
 		t.Fatalf("staged %d records (%v ... ), want v000 to v229", len(names), names[:min(3, len(names))])
 	}
-	if got := readCursor(versionCursorPath(dir, "Server Script")); got != 230 {
-		t.Errorf("cursor = %d, want 230", got)
+	want := versionCursor{keyset: keyset{creation: versionCreation(229), atCreation: 1}, total: 230}
+	if got := readCursor(versionCursorPath(dir, "Server Script")); !reflect.DeepEqual(got, want) {
+		t.Errorf("cursor = %+v, want %+v", got, want)
 	}
-	if fmt.Sprint(starts) != "[0 100 200]" || fmt.Sprint(counts) != "[100 200 230]" {
-		t.Errorf("page starts = %v, progress = %v; want [0 100 200], [100 200 230]", starts, counts)
+	// Each page after the first starts at the last creation taken and skips
+	// the one row taken at it.
+	if fmt.Sprint(starts) != "[0 1 1]" || fmt.Sprint(counts) != "[100 200 230]" {
+		t.Errorf("page starts = %v, progress = %v; want [0 1 1], [100 200 230]", starts, counts)
 	}
 
 	if err := f.fetchDoctypeVersions(t.Context(), dir, "Report", HistoryWindow{}, nil); err != nil {
@@ -400,19 +429,20 @@ func TestFetchDoctypeVersionsResumesFromCursor(t *testing.T) {
 	dir := t.TempDir()
 	var staged strings.Builder
 	for i := range 100 {
-		fmt.Fprintf(&staged, `{"name":"v%03d"}`+"\n", i)
+		fmt.Fprintf(&staged, `{"name":"v%03d","creation":%q}`+"\n", i, versionCreation(i))
 	}
 	staged.WriteString(`{"name":"torn`)
 	writeFixture(t, versionJSONLPath(dir, "Server Script"), staged.String())
-	if err := writeCursor(versionCursorPath(dir, "Server Script"), 100); err != nil {
+	cur := versionCursor{keyset: keyset{creation: versionCreation(99), atCreation: 1}, total: 100}
+	if err := writeCursor(versionCursorPath(dir, "Server Script"), cur); err != nil {
 		t.Fatal(err)
 	}
 
 	if err := f.fetchDoctypeVersions(t.Context(), dir, "Server Script", HistoryWindow{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(starts) != "[100 200]" {
-		t.Errorf("page starts = %v, want [100 200]", starts)
+	if fmt.Sprint(starts) != "[1 1]" {
+		t.Errorf("page starts = %v, want [1 1]", starts)
 	}
 	names := stagedNames(t, versionJSONLPath(dir, "Server Script"))
 	for i, n := range names {

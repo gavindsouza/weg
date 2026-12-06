@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -50,8 +51,8 @@ func marshalPlain(t *testing.T, v any) string {
 	return strings.TrimSpace(b.String())
 }
 
-// FetchDeletions pages through the trash and returns the rows as deletion
-// records, oldest first.
+// FetchDeletions pages through the trash from a keyset on creation and
+// returns the rows as deletion records, oldest first.
 func TestFetchDeletionsPages(t *testing.T) {
 	const total = 230
 	var requests int
@@ -64,17 +65,7 @@ func TestFetchDeletionsPages(t *testing.T) {
 		if q.Get("order_by") != "creation asc, name asc" {
 			t.Errorf("order_by = %q", q.Get("order_by"))
 		}
-		start, _ := strconv.Atoi(q.Get("limit_start"))
-		size, _ := strconv.Atoi(q.Get("limit_page_length"))
-		var rows []map[string]string
-		for i := start; i < total && i < start+size; i++ {
-			rows = append(rows, map[string]string{
-				"name": fmt.Sprintf("d%03d", i), "deleted_doctype": "Server Script",
-				"deleted_name": fmt.Sprintf("S%d", i), "owner": "a@example.com",
-				"creation": fmt.Sprintf("2026-10-20 10:%02d:%02d.000000", i/60, i%60),
-			})
-		}
-		writeJSON(t, w, map[string]any{"data": rows})
+		writeJSON(t, w, map[string]any{"data": trashPage(t, q, total)})
 	}))
 	defer srv.Close()
 
@@ -95,6 +86,35 @@ func TestFetchDeletionsPages(t *testing.T) {
 			t.Fatalf("records out of order at %d", i)
 		}
 	}
+}
+
+// trashPage is the page q asks for of a trash holding total Server Script
+// deletions a second apart: the rows from the creation its ">=" filter
+// names on, from limit_start.
+func trashPage(t *testing.T, q url.Values, total int) []map[string]string {
+	t.Helper()
+	start, _ := strconv.Atoi(q.Get("limit_start"))
+	size, _ := strconv.Atoi(q.Get("limit_page_length"))
+	var filters [][]any
+	if err := json.Unmarshal([]byte(q.Get("filters")), &filters); err != nil {
+		t.Errorf("filters: %v", err)
+	}
+	from := ""
+	for _, f := range filters {
+		if f[1] == "creation" && f[2] == ">=" {
+			from, _ = f[3].(string)
+		}
+	}
+	var rows []map[string]string
+	for i := range total {
+		if creation := versionCreation(i); creation >= from {
+			rows = append(rows, map[string]string{
+				"name": fmt.Sprintf("d%03d", i), "deleted_doctype": "Server Script",
+				"deleted_name": fmt.Sprintf("S%d", i), "owner": "a@example.com", "creation": creation,
+			})
+		}
+	}
+	return rows[min(start, len(rows)):min(start+size, len(rows))]
 }
 
 // planSite answers GetDoc from a table keyed "<doctype>/<name>": a status
