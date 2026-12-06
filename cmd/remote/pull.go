@@ -26,8 +26,10 @@ changed the same file.
 Pull exits 3 and changes nothing when a file it would change has uncommitted
 changes, or anything is staged and the pull must merge into local commits
 (uncommitted_changes), when the site branch is behind the team's git
-remote (site_branch_behind), or when [scope] modules names a module the site
-does not have (unknown_module). Ctrl-C leaves the export unchanged.
+remote (site_branch_behind), when an export made before the site branch has
+a push baseline that cannot start it (unknown_push_baseline), or when [scope]
+modules names a module the site does not have (unknown_module). Ctrl-C
+leaves the export unchanged.
 
 A 404 removes a file only when the same API user can list the document's
 DocType; otherwise the file stays and a warning says why.

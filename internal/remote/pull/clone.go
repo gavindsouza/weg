@@ -883,8 +883,8 @@ type localState struct {
 // work a push has yet to send: what HEAD changed since the site branch's
 // start, and what is not committed.
 func readLocalState(ctx context.Context, git gitx.Git, dir string, s siteRef) localState {
-	st := localState{changed: make(map[string]bool), hasBaseline: s.baseline, err: s.err}
-	if st.err != nil || git.Head(ctx, dir) == "" {
+	st := localState{changed: make(map[string]bool), hasBaseline: s.baseline}
+	if git.Head(ctx, dir) == "" {
 		return st
 	}
 	revs := [][]string{{"HEAD"}}

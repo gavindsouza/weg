@@ -33,9 +33,8 @@ type siteRef struct {
 	exists bool   // the ref exists, at start
 
 	// baseline says start is a known site state, so the changes from it to
-	// HEAD are local work. err says local work cannot be told at all.
+	// HEAD are local work.
 	baseline bool
-	err      error
 }
 
 // newSiteRef names the site branch of the export at dir for config and
@@ -66,7 +65,9 @@ func (e *engine) newSiteRef(ctx context.Context, dir string, config *remote.Site
 // branch, a remote's copy is the start, and the branch is created when the
 // pull lands. An export made before the site branch has neither; its first
 // pull starts the branch at the push baseline when that is an ancestor of
-// HEAD, and at HEAD otherwise.
+// HEAD, and at HEAD when there is no push baseline. A push baseline that is
+// not a commit, or not an ancestor of HEAD, is refused: starting at HEAD
+// would record unpushed local commits as the site's.
 func (e *engine) openSiteRef(ctx context.Context, dir string, config *remote.SiteConfig) (siteRef, error) {
 	s, err := e.newSiteRef(ctx, dir, config)
 	if err != nil {
@@ -93,19 +94,27 @@ func (e *engine) openSiteRef(ctx context.Context, dir string, config *remote.Sit
 	}
 	commit, ok := e.git.RevParse(ctx, dir, base)
 	if !ok {
-		s.err = fmt.Errorf("the push baseline %s in %s is not a commit here", base, export.PushBaselineFile)
-		return s, nil
+		return s, unknownBaseline(s.branch, base, "is not a commit here")
 	}
 	isAncestor, err := e.git.IsAncestor(ctx, dir, commit, head)
 	if err != nil {
 		return s, errs.Failure(errs.CodeGit, "could not compare the push baseline with HEAD", err)
 	}
 	if !isAncestor {
-		s.err = fmt.Errorf("the push baseline %s in %s is not an ancestor of HEAD", base, export.PushBaselineFile)
-		return s, nil
+		return s, unknownBaseline(s.branch, base, "is not an ancestor of HEAD")
 	}
 	s.start, s.baseline = commit, true
 	return s, nil
+}
+
+// unknownBaseline is the refusal, with exit 3, for an export without a site
+// branch whose push baseline base cannot start one, for the reason why.
+func unknownBaseline(branch, base, why string) error {
+	return errs.Refused(errs.CodeUnknownPushBaseline, fmt.Sprintf(
+		"the push baseline %s in %s %s, so where the site branch %s starts is unknown and the pull changed nothing",
+		base, export.PushBaselineFile, why, branch)).
+		WithHint(fmt.Sprintf("create it at the last commit whose files match the site (git branch %s <commit>), "+
+			"or remove %s if HEAD holds no unpushed work, then pull again", branch, export.PushBaselineFile))
 }
 
 // refuseBehind refuses, with exit 3, a site branch that lacks commits of a

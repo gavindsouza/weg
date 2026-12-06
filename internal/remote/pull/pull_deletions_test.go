@@ -536,7 +536,8 @@ func TestPullKeepsUnpushedLocalFiles(t *testing.T) {
 }
 
 // When the push baseline is not a commit of the repository, local work
-// cannot be told apart, so the pull removes nothing rather than guess.
+// cannot be told apart, so the pull refuses and removes nothing rather than
+// guess.
 func TestPullKeepsEverythingWithUnknownPushBaseline(t *testing.T) {
 	site := newFakeHistorySite(t)
 	keep := map[string]any{"doctype": "Server Script", "name": "Keep", "script": "k = 1"}
@@ -547,9 +548,10 @@ func TestPullKeepsEverythingWithUnknownPushBaseline(t *testing.T) {
 		entityAt(remote.EntityServerScript, "Gone", "Custom", gonePath, gone),
 	})
 	writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte("1111111111111111111111111111111111111111"))
-	if err := repo.pull(deletionsUntil,
-		[]remote.Entity{entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep)}); err != nil {
-		t.Fatalf("pull: %v", err)
+	err := repo.pull(deletionsUntil,
+		[]remote.Entity{entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep)})
+	if ce := requireRefused(t, err, errs.CodeUnknownPushBaseline); ce.Hint == "" {
+		t.Errorf("refusal %q says nothing about what to do", ce.Message)
 	}
 	if !repo.inHead("HEAD", gonePath) {
 		t.Errorf("%s was removed although local work is unknown", gonePath)

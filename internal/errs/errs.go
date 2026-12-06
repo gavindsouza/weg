@@ -57,6 +57,10 @@ const (
 	// CodeSiteBranchBehind is a refusal (exit 3): the team's git remote
 	// holds site branch commits the export's site branch lacks.
 	CodeSiteBranchBehind = "site_branch_behind"
+	// CodeUnknownPushBaseline is a refusal (exit 3): an export made before
+	// the site branch has a push baseline that is not a commit, or not an
+	// ancestor of HEAD, so the site branch has no known start.
+	CodeUnknownPushBaseline = "unknown_push_baseline"
 	// CodeUnknownModule is a [scope] module the site has no Module Def
 	// for: a usage error (exit 2) for clone --modules, a refusal (exit 3)
 	// for a pull of an export whose site.toml names it.

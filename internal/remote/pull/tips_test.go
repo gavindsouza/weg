@@ -28,7 +28,7 @@ var pinnedTips = []struct{ pull, tip string }{
 	{"TestPullDecodesVersionValues/unreadable_meta#1", "e69fc947c1e5f373228973a0658efa9d5d1b300f"},
 	{"TestPullDeletedAndRecreatedInWindow#1", "9d527db7e8c6304f05ff1e82052053b153707449"},
 	{"TestPullDeletionStaysInsideExport#1", "73dc464001feda74a23978484e0fb242578bba15"},
-	{"TestPullKeepsEverythingWithUnknownPushBaseline#1", "8f7a463cb89007d28a7a0f750ee0a44f52b4f497"},
+	{"TestPullKeepsEverythingWithUnknownPushBaseline#1", "b446223198c44582dd246449ac900ad9b5d1d183"},
 	{"TestPullKeepsRecordRestoredInWindow/incomplete_fetch#1", "346004df30d95f508a7c7276f3570c38380e0e6f"},
 	{"TestPullKeepsRecordRestoredInWindow/short_list#1", "346004df30d95f508a7c7276f3570c38380e0e6f"},
 	{"TestPullKeepsRecordRestoredInWindow/short_list_with_baseline#1", "346004df30d95f508a7c7276f3570c38380e0e6f"},

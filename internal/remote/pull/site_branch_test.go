@@ -374,3 +374,54 @@ func TestPullRefusesDirtyPathTheSiteBranchChangedBefore(t *testing.T) {
 	}
 	requireSameState(t, before, sc.fullSnapshot("after"))
 }
+
+// An export made before the site branch whose push baseline is not a
+// commit, or not an ancestor of HEAD (after an amend, a rebase or a branch
+// switch), gives the site branch no known start. Starting it at HEAD would
+// record unpushed local commits as the site's and the push baseline would
+// then skip them, so the pull refuses with exit 3 and changes nothing.
+// Creating the site branch at a commit that matches the site, as the hint
+// says, lets the next pull through with the local work still to push.
+func TestPullRefusesUnknownPushBaseline(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		baseline func(sc *scenario) string
+	}{
+		{"not a commit", func(*scenario) string { return "1111111111111111111111111111111111111111" }},
+		{"not an ancestor", func(sc *scenario) string {
+			pushed := sc.git("rev-parse", "HEAD")
+			sc.write(otherCode, "x = 8")
+			sc.git("commit", "-q", "--amend", "-a", "-m", "feat: local edit, amended")
+			return pushed
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sc := cloneScripts(t, nil, "Calc", "Other")
+			cloneHead := sc.git("rev-parse", "HEAD")
+			sc.git("update-ref", "-d", siteRefName)
+			sc.write(otherCode, "x = 9")
+			sc.git("commit", "-q", "-am", "feat: local edit")
+			sc.write(".weg/last_push_commit", tc.baseline(sc)+"\n")
+			sc.editOnSite("x = 2")
+			before := sc.fullSnapshot("before")
+
+			_, err := sc.pull(PullOptions{})
+			ce := requireRefused(t, err, "unknown_push_baseline")
+			if !strings.Contains(ce.Hint, "git branch "+siteBranch) {
+				t.Errorf("hint = %q, want it to say how to start %s", ce.Hint, siteBranch)
+			}
+			requireSameState(t, before, sc.fullSnapshot("after"))
+
+			sc.git("branch", siteBranch, cloneHead)
+			if _, err := sc.pull(PullOptions{}); err != nil {
+				t.Fatalf("pull after creating %s: %v", siteBranch, err)
+			}
+			if sc.read(calcCode) != "x = 2" {
+				t.Errorf("the site's edit is missing from %s", calcCode)
+			}
+			if diff := sc.git("diff", "--name-only", sc.pushBaseline(), "HEAD"); diff != otherCode {
+				t.Errorf("git diff --name-only <push baseline> HEAD = %q, want the unpushed %s", diff, otherCode)
+			}
+		})
+	}
+}
