@@ -460,41 +460,6 @@ type historyRun struct {
 	// fromCommitted starts each document's replay from its file on the site
 	// branch (pull); otherwise documents are replayed from nothing (clone).
 	fromCommitted bool
-
-	// recordSync runs right before commitFinal stages the final commit. The
-	// returned restore puts the previous value back if that commit fails.
-	// May be nil.
-	recordSync func() (restore func(), err error)
-}
-
-// commitFinal writes the new sync state, stages everything under run.dir and
-// commits it with the given author and message. Only run.dir is staged and
-// committed: when the export is a subdirectory of a larger repository, the
-// rest of that repository is left as it was. If staging or the commit fails,
-// the sync state is restored, so the next run covers the same window again.
-func commitFinal(ctx context.Context, git gitx.Git, run historyRun, author, msg string) error {
-	restore := func() {}
-	if run.recordSync != nil {
-		r, err := run.recordSync()
-		if err != nil {
-			return err
-		}
-		restore = r
-	}
-	err := func() error {
-		if err := git.Run(ctx, run.dir, "add", "-A", "--", "."); err != nil {
-			return err
-		}
-		staged, err := git.HasStaged(ctx, run.dir, ".")
-		if err != nil || !staged {
-			return err
-		}
-		return git.CommitAuthored(ctx, run.dir, author, "", msg, ".")
-	}()
-	if err != nil {
-		restore()
-	}
-	return err
 }
 
 // reconstructHistory runs the streaming version-history pipeline: a parallel,
@@ -970,69 +935,6 @@ func (e *engine) snapshotAfterHistoryFailure(ctx context.Context, r *replay, fet
 	return &historyFallbackError{err: fetchErr, retry: retry}
 }
 
-// restoreExport undoes a failed pull: HEAD goes back to startHead and every
-// path the pull wrote or removed gets its startHead content back (or is
-// removed, if startHead did not have it). Staged changes to other paths are
-// kept. Those paths were already overwritten with site content by the pull,
-// so restoring them loses nothing that was not lost already.
-func (e *engine) restoreExport(ctx context.Context, dir, startHead string, touched map[string]bool) error {
-	if e.git.Head(ctx, dir) != startHead {
-		if err := e.git.ResetSoft(ctx, dir, startHead); err != nil {
-			return err
-		}
-	}
-	out, err := e.git.ListTree(ctx, dir, startHead, true)
-	if err != nil {
-		return errs.Failure(errs.CodeGit, "git ls-tree failed: could not list "+startHead, err)
-	}
-	restore, remove := splitTouched(out, touched)
-	if len(restore) > 0 {
-		if err := e.git.CheckoutPaths(ctx, dir, startHead, restore); err != nil {
-			return err
-		}
-	}
-	return e.removeAdded(ctx, dir, remove)
-}
-
-// splitTouched sorts the touched paths into those the NUL-separated tree
-// listing holds, to restore, and the rest, to remove, each list sorted.
-func splitTouched(tree []byte, touched map[string]bool) (restore, remove []string) {
-	inHead := make(map[string]bool)
-	for _, p := range strings.Split(string(tree), "\x00") {
-		inHead[p] = true
-	}
-	for p := range touched {
-		if !filepath.IsLocal(p) {
-			continue // never written: paths are checked before they are touched
-		}
-		if inHead[p] {
-			restore = append(restore, p)
-		} else {
-			remove = append(remove, p)
-		}
-	}
-	sort.Strings(restore)
-	sort.Strings(remove)
-	return restore, remove
-}
-
-// removeAdded removes paths a failed pull added from the index and the
-// working tree. A file left behind is reported.
-func (e *engine) removeAdded(ctx context.Context, dir string, paths []string) error {
-	if len(paths) == 0 {
-		return nil
-	}
-	if err := e.git.RunPaths(ctx, dir, paths, "rm", "-q", "--cached", "--ignore-unmatch"); err != nil {
-		return err
-	}
-	for _, p := range paths {
-		if err := export.RemoveLeftover(dir, p); err != nil {
-			e.warn("Could not remove %s left by the failed pull: %v", p, err)
-		}
-	}
-	return nil
-}
-
 // customDoctypeSet is the set of currently-custom DocType names (custom=1).
 func customDoctypeSet(entities []remote.Entity) map[string]bool {
 	set := make(map[string]bool)
@@ -1051,19 +953,6 @@ func entityPathSet(entities []remote.Entity) map[string]bool {
 		set[e.FilePath] = true
 	}
 	return set
-}
-
-// savePushBaseline records the HEAD of the export at dir as its push
-// baseline. An unborn HEAD records nothing, and a failed write is reported:
-// the clone itself succeeded.
-func (e *engine) savePushBaseline(ctx context.Context, dir string) {
-	head := e.git.Head(ctx, dir)
-	if head == "" {
-		return
-	}
-	if err := export.WritePushBaseline(dir, head); err != nil {
-		e.warn("Could not record the push baseline: %v", err)
-	}
 }
 
 // formatGitDate formats a replayed commit's time for git --date, keeping

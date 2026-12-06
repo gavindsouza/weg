@@ -65,10 +65,6 @@ type FastImport struct {
 	cur  map[string]entry // the tip's files under dir
 	dirs map[string]int   // files in cur below each directory
 
-	final   map[string][]byte // the last bytes written to each path still present
-	written map[string]bool   // every path a commit wrote
-	touched map[string]bool   // every path a commit wrote or removed
-
 	stream run.Stream
 	w      *bufio.Writer
 }
@@ -98,7 +94,6 @@ func (g Git) FastImport(dir, start string) *FastImport {
 		ref:     "refs/weg/replay/" + strconv.Itoa(os.Getpid()),
 		authors: map[string]ident{},
 		cur:     map[string]entry{}, dirs: map[string]int{},
-		final: map[string][]byte{}, written: map[string]bool{}, touched: map[string]bool{},
 	}
 }
 
@@ -129,7 +124,6 @@ func (f *FastImport) Commit(ctx context.Context, c ReplayCommit) (bool, error) {
 		f.rollback(undo)
 		return false, fmt.Errorf("replay %s: %w", c.Label, err)
 	}
-	f.record(c.Removed, writes)
 	if made {
 		f.commits++
 	}
@@ -503,18 +497,6 @@ func (f *FastImport) countParents(p string, n int) {
 		if p[i] == '/' {
 			f.dirs[p[:i]] += n
 		}
-	}
-}
-
-// record notes the paths a commit wrote and removed, made or not.
-func (f *FastImport) record(removed []string, writes []FileWrite) {
-	for _, p := range removed {
-		f.touched[p] = true
-		delete(f.final, p)
-	}
-	for _, w := range writes {
-		f.touched[w.Path], f.written[w.Path] = true, true
-		f.final[w.Path] = w.Data
 	}
 }
 

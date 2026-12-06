@@ -896,23 +896,3 @@ func TestReconstructHistoryPullKeepsStagedWorkOutOfReplay(t *testing.T) {
 		t.Errorf("status of notes.txt = %q, want it still staged", st)
 	}
 }
-
-// commitFinal puts the previous sync state back when the final commit fails,
-// so the next run covers the same window.
-func TestCommitFinalRestoresSyncOnFailure(t *testing.T) {
-	dir := t.TempDir()
-	gitRun(t, dir, "init", "-q")
-	writeFile(t, filepath.Join(dir, "a.txt"), []byte("a"))
-	writeFile(t, filepath.Join(dir, ".git", "index.lock"), nil)
-
-	restored := false
-	run := historyRun{dir: dir, recordSync: func() (func(), error) {
-		return func() { restored = true }, nil
-	}}
-	if err := commitFinal(t.Context(), newTestEngine(t).git, run, "", "msg"); err == nil {
-		t.Fatal("commitFinal succeeded with a locked index")
-	}
-	if !restored {
-		t.Fatal("sync state was not restored")
-	}
-}

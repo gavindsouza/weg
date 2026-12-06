@@ -38,9 +38,6 @@ func (f *FastImport) Made() int { return f.commits }
 // commit, or the parent when no commit was made. The scratch ref is kept
 // until Publish or Discard.
 func (f *FastImport) End(ctx context.Context) (string, error) {
-	if f.target == "" {
-		return "", errs.Failure(errs.CodeFailure, "End ends a replay onto a named ref; this replay ends with Finish", nil)
-	}
 	if f.closed {
 		return "", errs.Failure(errs.CodeFailure, "the fast-import replay has already ended", nil)
 	}

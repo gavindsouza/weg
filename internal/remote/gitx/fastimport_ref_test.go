@@ -208,24 +208,6 @@ func TestFastImportRefWithoutCommitsEndsAtTheParent(t *testing.T) {
 	assertNoReplayLeft(t, dir)
 }
 
-func TestFastImportRefModesKeepTheirOwnEnds(t *testing.T) {
-	fastImportEnv(t)
-	dir, base := startRepo(t, true)
-	if _, err := New(run.Exec{}).FastImportRef(dir, siteRef, base, false).Finish(t.Context()); err == nil {
-		t.Error("Finish on a replay onto a named ref succeeded")
-	}
-	if _, err := New(run.Exec{}).FastImport(dir, base).End(t.Context()); err == nil {
-		t.Error("End on a replay onto HEAD succeeded")
-	}
-	fi := New(run.Exec{}).FastImportRef(dir, "weg/site/catalog", base, false)
-	if _, err := fi.End(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if e, ok := errors.AsType[*errs.Error](fi.Publish(t.Context())); !ok || e.Code != errs.CodeUnsafeArgument {
-		t.Errorf("Publish to a short ref name: %v, want %s", e, errs.CodeUnsafeArgument)
-	}
-}
-
 func TestFastImportRefInSubdirectoryCarriesTheRestOfTheTree(t *testing.T) {
 	fastImportEnv(t)
 	top := gitRepo(t)

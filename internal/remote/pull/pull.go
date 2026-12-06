@@ -7,7 +7,6 @@ package pull
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/gavindsouza/weg/internal/creds"
@@ -207,45 +206,4 @@ func (e *engine) pullSnapshot(
 	}
 	e.step("Changes committed")
 	return nil
-}
-
-// advancePushBaseline moves the push baseline (.weg/last_push_commit) over
-// the commits a pull made, when it pointed at the commit the pull started
-// from and the export had no uncommitted changes (which the pull's final
-// commit would have taken in): those commits then hold only site state, and
-// a push must not send them back, least of all a removed file as a deletion
-// of the document on the site. Otherwise it stays, and any file the pull
-// removed is named, since the next push lists it as a deletion.
-func (e *engine) advancePushBaseline(ctx context.Context, dir, startHead string, clean bool) {
-	head := e.git.Head(ctx, dir)
-	if startHead == "" || head == "" || head == startHead {
-		return
-	}
-	base, ok := export.ReadPushBaseline(dir)
-	if !ok {
-		return
-	}
-	if clean && base == startHead {
-		if err := export.WritePushBaseline(dir, head); err != nil {
-			e.warn("Could not update the push baseline: %v", err)
-		}
-		return
-	}
-	out, err := e.git.DiffNameOnly(ctx, dir, "D", startHead, head)
-	if err != nil {
-		return
-	}
-	var removed []string
-	for _, p := range strings.Split(string(out), "\x00") {
-		if p != "" {
-			removed = append(removed, p)
-		}
-	}
-	if len(removed) > 0 {
-		e.warn("This pull removed %d files the site no longer has, but local changes are unpushed, "+
-			"so 'weg remote push' will list them as deletions; skip those when it asks:", len(removed))
-		for _, p := range removed {
-			e.warn("  - %s", p)
-		}
-	}
 }
