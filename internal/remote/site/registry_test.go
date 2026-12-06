@@ -1,6 +1,9 @@
 package site
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // Every row is complete and reachable by its key and its doctype, and its
 // list filter holds only values the exportability check understands.
@@ -129,6 +132,46 @@ func TestRegistryPlace(t *testing.T) {
 		}
 		if module, ref := def.Place(listed); module != c.module || ref != c.ref {
 			t.Errorf("%s Place reads a field outside PlaceFields %v", c.et, def.PlaceFields)
+		}
+	}
+}
+
+// A push writes Flow Tools and Skills before the Agents that use them and
+// Agents before their Triggers (ADR 0013), and DocTypes before every other
+// shipped type. Only the Flow types have their links checked.
+func TestRegistryPushOrder(t *testing.T) {
+	stage := func(et EntityType) int {
+		def, ok := Lookup(et)
+		if !ok {
+			t.Fatalf("%s is not declared", et)
+		}
+		return def.PushStage
+	}
+	cases := []struct {
+		name        string
+		first, then EntityType
+		equal       bool
+	}{
+		{"Tool and Skill share a stage", EntityFlowTool, EntityFlowSkill, true},
+		{"Skill before Agent", EntityFlowSkill, EntityFlowAgent, false},
+		{"Tool before Agent", EntityFlowTool, EntityFlowAgent, false},
+		{"Agent before Trigger", EntityFlowAgent, EntityFlowTrigger, false},
+	}
+	for _, c := range cases {
+		lo, hi := stage(c.first), stage(c.then)
+		if c.equal && lo != hi || !c.equal && lo >= hi {
+			t.Errorf("%s: %s stage %d, %s stage %d", c.name, c.first, lo, c.then, hi)
+		}
+	}
+
+	flow := []EntityType{EntityFlowAgent, EntityFlowTool, EntityFlowTrigger, EntityFlowSkill}
+	docType := stage(EntityDocType)
+	for _, def := range Entities() {
+		if def.Shipped && def.Type != EntityDocType && def.PushStage <= docType {
+			t.Errorf("%s stage %d is not above DocType's %d", def.Type, def.PushStage, docType)
+		}
+		if want := slices.Contains(flow, def.Type); def.CheckLinks != want {
+			t.Errorf("%s CheckLinks = %v, want %v", def.Type, def.CheckLinks, want)
 		}
 	}
 }

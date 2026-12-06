@@ -55,15 +55,12 @@ func remoteCreate(ctx context.Context, client *remote.Client, doctype string, do
 	return &RemoteResult{Success: true, Data: data}, nil
 }
 
-// remoteUpdate updates an existing document via HTTP
+// remoteUpdate updates an existing document via HTTP. The document's own
+// modified is the value the update was based on; the client refuses an
+// update without one.
 func remoteUpdate(ctx context.Context, client *remote.Client, doctype, name string, doc map[string]any) (*RemoteResult, error) {
-	// Convert to map[string]any
-	docIface := make(map[string]any)
-	for k, v := range doc {
-		docIface[k] = v
-	}
-
-	data, err := client.UpdateDoc(ctx, doctype, name, docIface)
+	modified, _ := doc["modified"].(string)
+	data, err := client.UpdateDoc(ctx, doctype, name, doc, modified)
 	if err != nil {
 		return &RemoteResult{Success: false, Error: err.Error()}, nil
 	}

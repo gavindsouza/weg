@@ -65,6 +65,26 @@ const (
 	// for: a usage error (exit 2) for clone --modules, a refusal (exit 3)
 	// for a pull of an export whose site.toml names it.
 	CodeUnknownModule = "unknown_module"
+	// CodeSiteChanged is a refusal (exit 3): the site's copy of a document
+	// is not the one a push was based on. Its modified moved, it holds a
+	// document the push would create, it deleted one the push would
+	// update, or it answered a write with a TimestampMismatchError.
+	CodeSiteChanged = "site_changed"
+	// CodeMissingLinkTarget is a refusal (exit 3): a pushed document links
+	// to a record that neither the site nor the push holds.
+	CodeMissingLinkTarget = "missing_link_target"
+	// CodeDoctypeMissing is a refusal (exit 3): the site has no doctype for
+	// an entity type a push would write.
+	CodeDoctypeMissing = "doctype_missing"
+	// CodeInvalidDocument is a refusal (exit 3): a pushed file is not valid
+	// JSON, or a document to create has no name.
+	CodeInvalidDocument = "invalid_document"
+	// CodePushIncomplete is a push that wrote some documents and failed on
+	// another (exit 1); a rerun sends what is left.
+	CodePushIncomplete = "push_incomplete"
+	// CodeMissingModified is an update built without the modified value it
+	// was based on, which weg never sends (exit 1).
+	CodeMissingModified = "missing_modified"
 )
 
 // Error is a failure with a stable code and an exit status.

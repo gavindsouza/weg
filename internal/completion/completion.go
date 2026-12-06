@@ -4,9 +4,11 @@ package completion
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/gavindsouza/weg/internal/config"
+	"github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/gavindsouza/weg/internal/state"
 	"github.com/spf13/cobra"
 )
@@ -109,18 +111,19 @@ func GetInstalledAppNames() []string {
 	return st.AppNames()
 }
 
-// CommonDocTypes returns a list of common Frappe DocTypes for completion.
-// These are frequently used doctypes that don't require database access.
-var CommonDocTypes = []string{
+// CommonDocTypes lists common Frappe DocTypes for completion, which need no
+// database access: the hand-kept ones followed by every doctype weg
+// exports, read from the entity registry so that it stays their only
+// declaration.
+var CommonDocTypes = commonDocTypes()
+
+// handKeptDocTypes are frequently used doctypes weg does not export.
+var handKeptDocTypes = []string{
 	// Core
 	"User",
 	"Role",
-	"DocType",
 	"Module Def",
-	"Report",
 	"Page",
-	"Print Format",
-	"Workflow",
 	"Workflow State",
 	"Workflow Action",
 	// ERPNext common
@@ -142,11 +145,20 @@ var CommonDocTypes = []string{
 	"Communication",
 	"Email Account",
 	"Email Template",
-	"Notification",
 	"Web Page",
 	"Blog Post",
 	"System Settings",
 	"Website Settings",
+}
+
+func commonDocTypes() []string {
+	out := slices.Clone(handKeptDocTypes)
+	for _, def := range site.Entities() {
+		if def.Shipped {
+			out = append(out, def.Doctype)
+		}
+	}
+	return out
 }
 
 // CompleteSiteNames provides cobra completion for site names.

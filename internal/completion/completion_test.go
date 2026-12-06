@@ -3,8 +3,10 @@ package completion
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/spf13/cobra"
 )
 
@@ -26,6 +28,26 @@ func TestCommonDocTypes(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("expected %q to be in CommonDocTypes", dt)
+		}
+	}
+}
+
+// Every doctype weg exports is offered once, from the registry, and the
+// hand-kept list declares none of them.
+func TestCommonDocTypesFromRegistry(t *testing.T) {
+	count := map[string]int{}
+	for _, dt := range CommonDocTypes {
+		count[dt]++
+	}
+	for _, def := range site.Entities() {
+		if !def.Shipped {
+			continue
+		}
+		if count[def.Doctype] != 1 {
+			t.Errorf("%q appears %d times in CommonDocTypes, want 1", def.Doctype, count[def.Doctype])
+		}
+		if slices.Contains(handKeptDocTypes, def.Doctype) {
+			t.Errorf("%q is exported and must come from the registry, not the hand-kept list", def.Doctype)
 		}
 	}
 }

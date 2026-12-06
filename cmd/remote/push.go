@@ -716,13 +716,10 @@ func pushDoc(client *remote.Client, doctype, name string, data map[string]any, f
 			doctype, name, localMod, remoteMod)
 	}
 
-	// Copy the server's modified timestamp so the update passes Frappe's
-	// timestamp check (check_if_latest)
-	if remoteMod != "" {
-		data["modified"] = remoteMod
-	}
-
-	saved, err := client.UpdateDoc(context.Background(), doctype, name, data)
+	// Send the server's modified timestamp so the update passes Frappe's
+	// timestamp check (check_if_latest). The client refuses an update
+	// without one.
+	saved, err := client.UpdateDoc(context.Background(), doctype, name, data, remoteMod)
 	if err != nil {
 		return nil, outcomeSkipped, err
 	}
