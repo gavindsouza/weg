@@ -35,10 +35,6 @@ const (
 	VersionCacheDir = ".weg/tmp/versions"
 	// ModulesFile lists the export's modules, one per line.
 	ModulesFile = "modules.txt"
-	// WorkspaceDir is the expanded workspace, outside the exported content.
-	WorkspaceDir = "weg_workspace"
-	// WorkspaceStateFile records the workspace's expansion state.
-	WorkspaceStateFile = ".weg/workspace_state.json"
 )
 
 // Create creates the export directory and any missing parents.
@@ -137,7 +133,7 @@ func ResetForResume(dir string) error {
 // outsideExport reports whether a path under the export directory is weg's
 // own state or the workspace rather than exported site content.
 func outsideExport(p string) bool {
-	return strings.HasPrefix(p, WegDir+"/") || strings.HasPrefix(p, WorkspaceDir+"/")
+	return strings.HasPrefix(p, WegDir+"/")
 }
 
 // ReadCommittedFiles returns the JSON files committed at HEAD under dir, and

@@ -197,7 +197,6 @@ func TestReadCommittedFilesSkipsStateAndWorkspace(t *testing.T) {
 			for p, s := range map[string]string{
 				"projects/server_script/a.json": `{"name": "A"}`,
 				".weg/cache.json":               "{}",
-				"weg_workspace/a.json":          "{}",
 				"notes.txt":                     "x",
 			} {
 				writeFile(t, filepath.Join(dir, p), s)

@@ -816,7 +816,6 @@ func TestReadCommittedFiles(t *testing.T) {
 	write("custom/doctype/g/g.json", "{}")
 	write(".weg/site.toml", "x")
 	write(".weg/cache.json", "{}")
-	write("weg_workspace/a.json", "{}")
 	write("notes.txt", "x")
 	gitRun(t, dir, "add", "-A")
 	gitRun(t, dir, "commit", "-q", "-m", "base")

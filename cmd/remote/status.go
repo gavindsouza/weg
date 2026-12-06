@@ -183,7 +183,7 @@ func detectRemoteChanges(client *remote.Client, config *remote.SiteConfig, baseD
 		}
 
 		// Skip .weg directory
-		if strings.HasPrefix(relPath, ".weg") || strings.HasPrefix(relPath, "weg_workspace") {
+		if strings.HasPrefix(relPath, ".weg") {
 			return nil
 		}
 

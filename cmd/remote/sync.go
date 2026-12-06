@@ -11,11 +11,9 @@ import (
 
 	"github.com/gavindsouza/weg/internal/creds"
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
-	"github.com/gavindsouza/weg/internal/iostreams"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/history"
-	"github.com/gavindsouza/weg/internal/remote/pull"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/spf13/cobra"
 )
@@ -160,9 +158,6 @@ func runSync(cobraCmd *cobra.Command, args []string) error {
 				output.Errorf("Failed to write %s: %v", entity.Name, err)
 			}
 		}
-
-		// Keep the workspace in step with the freshly-written JSONs
-		pull.RefreshWorkspaceAfterPull(".", newStderrSink(iostreams.System()))
 
 		// Commit pulled changes if any
 		gitStatus = exec.Command("git", "status", "--porcelain")

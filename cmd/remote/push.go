@@ -248,7 +248,7 @@ func findChangedEntities(baseDir string, includeUncommitted bool) ([]localEntity
 		if !strings.HasSuffix(filePath, ".json") {
 			continue
 		}
-		if strings.HasPrefix(filePath, ".weg/") || strings.HasPrefix(filePath, "weg_workspace/") {
+		if strings.HasPrefix(filePath, ".weg/") {
 			continue
 		}
 
@@ -447,7 +447,7 @@ func findDeletedEntities(baseDir string, includeUncommitted bool) ([]localEntity
 		if seen[filePath] || !strings.HasSuffix(filePath, ".json") {
 			continue
 		}
-		if strings.HasPrefix(filePath, ".weg/") || strings.HasPrefix(filePath, "weg_workspace/") {
+		if strings.HasPrefix(filePath, ".weg/") {
 			continue
 		}
 		seen[filePath] = true

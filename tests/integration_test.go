@@ -11,12 +11,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gavindsouza/weg/internal/creds"
 	"github.com/gavindsouza/weg/internal/remote/export"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
-	"github.com/gavindsouza/weg/internal/remote/workspace"
 )
 
 // Note: state package has State, AppState, SiteState types
@@ -107,80 +105,4 @@ func (k noKeyring) Set(string, string, string) error {
 func (k noKeyring) Delete(string, string) error {
 	k.t.Fatal("the keyring was called")
 	return nil
-}
-
-// TestWorkspaceExpandCollapseWorkflow tests the workspace expansion and state tracking workflow
-func TestWorkspaceExpandCollapseWorkflow(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	// Step 1: Create initial workspace state
-	wsState := &workspace.WorkspaceState{
-		Files: make(map[string]workspace.FileState),
-	}
-
-	// Step 2: Add a tracked file
-	workspacePath := filepath.Join(export.WorkspaceDir, "server_scripts", "test_script.py")
-	wsState.Files[workspacePath] = workspace.FileState{
-		Source:         "entities/Server Script/test_script.json",
-		Field:          "script",
-		ExpandedAt:     time.Now(),
-		SourceMtime:    time.Now(),
-		WorkspaceMtime: time.Now(),
-	}
-
-	// Step 3: Save state
-	if err := wsState.Save(tmpDir); err != nil {
-		t.Fatalf("Failed to save workspace state: %v", err)
-	}
-
-	// Step 4: Load state and verify
-	loadedState, err := workspace.LoadState(tmpDir)
-	if err != nil {
-		t.Fatalf("Failed to load workspace state: %v", err)
-	}
-
-	if len(loadedState.Files) != 1 {
-		t.Errorf("Expected 1 file in state, got %d", len(loadedState.Files))
-	}
-
-	fileState, exists := loadedState.Files[workspacePath]
-	if !exists {
-		t.Error("Expected file state to exist")
-	}
-	if fileState.Field != "script" {
-		t.Errorf("Expected field 'script', got %s", fileState.Field)
-	}
-}
-
-// TestCodeFieldMapping tests that code field mappings work correctly
-func TestCodeFieldMapping(t *testing.T) {
-	tests := []struct {
-		entityType string
-		field      string
-		wantExt    string
-		wantLang   string
-	}{
-		{"server_script", "script", ".py", "python"},
-		{"client_script", "script", ".js", "javascript"},
-		{"report", "report_script", ".py", "python"},
-		{"report", "javascript", ".js", "javascript"},
-		{"report", "query", ".sql", "sql"},
-		{"print_format", "html", ".html", "html"},
-		{"print_format", "css", ".css", "css"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.entityType+"/"+tt.field, func(t *testing.T) {
-			cf := workspace.GetCodeFieldForEntity(tt.entityType, tt.field)
-			if cf == nil {
-				t.Fatalf("Expected code field for %s/%s", tt.entityType, tt.field)
-			}
-			if cf.Extension != tt.wantExt {
-				t.Errorf("Extension = %s, want %s", cf.Extension, tt.wantExt)
-			}
-			if cf.Language != tt.wantLang {
-				t.Errorf("Language = %s, want %s", cf.Language, tt.wantLang)
-			}
-		})
-	}
 }

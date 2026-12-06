@@ -5,7 +5,7 @@
 #   2  project, creds, files/*
 #   3  frappe, remote/site, remote/gitx
 #   4  remote/export, services, toolchain, selfupdate
-#   5  remote/history, remote/workspace
+#   5  remote/history
 #   6  remote/pull, remote/push, env
 #   7  cli/cmdutil, cli/*
 #
@@ -96,9 +96,6 @@ components:
 
   history:
     in: internal/remote/history
-
-  workspace:
-    in: internal/remote/workspace
 
   pull:
     in: internal/remote/pull
@@ -243,11 +240,6 @@ deps:
       - site
       - gitx
       - export
-  workspace:
-    mayDependOn:
-      - errs
-      - fsutil
-      - export
   pull:
     mayDependOn:
       - errs
@@ -260,7 +252,6 @@ deps:
       - gitx
       - export
       - history
-      - workspace
       - creds
       - project
   # The bridge: the one strict component that may reach legacy code. It
