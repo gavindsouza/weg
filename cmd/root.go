@@ -133,6 +133,14 @@ func Root(f *cmdutil.Factory) *cobra.Command {
 		b := clishell.NewCmdBench(f, nil)
 		b.GroupID = groupDeployment
 		rootCmd.AddCommand(b)
+
+		py := clishell.NewCmdPy(f, nil)
+		py.GroupID = groupSiteData
+		rootCmd.AddCommand(py)
+
+		ex := clishell.NewCmdExec(f, nil)
+		ex.GroupID = groupSiteData
+		rootCmd.AddCommand(ex)
 	})
 	return rootCmd
 }
@@ -172,7 +180,7 @@ func init() {
 	}{
 		{groupGettingStarted, []*cobra.Command{newCmd, initCmd, bootstrapCmd}},
 		{groupDailyDev, []*cobra.Command{startCmd, stopCmd, restartCmd, statusCmd, syncCmd, testCmd, log.LogCmd, doctorCmd}},
-		{groupSiteData, []*cobra.Command{site.SiteCmd, pyCmd, execCmd}},
+		{groupSiteData, []*cobra.Command{site.SiteCmd}},
 		{groupApps, []*cobra.Command{addCmd, removeCmd, app.AppCmd, updateCmd}},
 		{groupWegItself, []*cobra.Command{selfCmd, versionCmd, convertCmd}},
 	} {

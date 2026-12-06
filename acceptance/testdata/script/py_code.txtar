@@ -1,5 +1,5 @@
 # Contract: py takes inline code with -c, as python does, as well as a
-# file.
+# file. The code travels in the helper's request, not on its command line.
 chmod 755 bench/env/bin/python
 cd bench
 exits 0 weg py --site site1.localhost -c 'print(frappe.local.site)'
@@ -8,12 +8,10 @@ grep 'print\(frappe\.local\.site\)' $CALLS/python.log
 
 -- bench/env/bin/python --
 #!/bin/sh
-printf '%s\n' "$*" >>"$CALLS/python.log"
+cat >>"$CALLS/python.log"
 echo site1.localhost
+printf '%s\n' '{"ok":true,"channel":"fd3","data":null}' >&3
 -- bench/weg.toml --
-[bench]
-name = "bench"
-
 [frappe]
 version = "15"
 database = "mariadb"

@@ -30,7 +30,6 @@ Examples:
 var execSite string
 
 func init() {
-	rootCmd.AddCommand(execCmd)
 	execCmd.Flags().StringVar(&execSite, "site", "", "Site to use (default: current site)")
 }
 

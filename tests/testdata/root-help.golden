@@ -33,8 +33,8 @@ Site & Data:
   call        Call a whitelisted Frappe method
   db          Run SQL and open the database shell
   doc         Read, create, change and delete documents
-  exec        Run a command in the bench context
-  py          Run Python with frappe context pre-loaded
+  exec        Run a command in the bench environment
+  py          Run Python with frappe connected to the site
   site        Manage Frappe sites
 
 Apps:

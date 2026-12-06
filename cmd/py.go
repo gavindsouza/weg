@@ -46,7 +46,6 @@ Examples:
 var pySite string
 
 func init() {
-	rootCmd.AddCommand(pyCmd)
 	pyCmd.Flags().StringVar(&pySite, "site", "", "Site to connect to (default: current site)")
 }
 
