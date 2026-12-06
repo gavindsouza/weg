@@ -61,6 +61,12 @@ type scenario struct {
 // Flow Agent, its tools table and Flow Tool.
 func cloneSite(t *testing.T, seed func(*sitetest.Site)) *scenario {
 	t.Helper()
+	return cloneSiteExcluding(t, pushExcludes, seed)
+}
+
+// cloneSiteExcluding is cloneSite with the clone's --exclude list.
+func cloneSiteExcluding(t *testing.T, exclude string, seed func(*sitetest.Site)) *scenario {
+	t.Helper()
 	gitEnv(t)
 	s := sitetest.New(t)
 	s.SetMeta("Flow Agent", map[string]sitetest.Field{
@@ -79,7 +85,7 @@ func cloneSite(t *testing.T, seed func(*sitetest.Site)) *scenario {
 	}
 	dir := filepath.Join(t.TempDir(), "acme")
 	err := pull.Clone(t.Context(), []string{s.URL(), dir}, pull.CloneOptions{
-		APIKey: "key", APISecret: "secret", NonInteractive: true, Runner: run.Exec{}, Exclude: pushExcludes,
+		APIKey: "key", APISecret: "secret", NonInteractive: true, Runner: run.Exec{}, Exclude: exclude,
 	})
 	if err != nil {
 		t.Fatalf("clone: %v", err)
