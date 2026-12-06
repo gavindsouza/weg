@@ -1,5 +1,5 @@
-// Package credfile decodes and updates the TOML credentials files.
-package credfile
+// Package credtoml decodes and updates the TOML credentials files.
+package credtoml
 
 import (
 	"bytes"

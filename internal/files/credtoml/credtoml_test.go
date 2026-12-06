@@ -1,4 +1,4 @@
-package credfile
+package credtoml
 
 import (
 	"os"

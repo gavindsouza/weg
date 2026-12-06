@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gavindsouza/weg/internal/files/credfile"
+	"github.com/gavindsouza/weg/internal/files/credtoml"
 	"github.com/gavindsouza/weg/internal/files/sitetoml"
 )
 
@@ -235,7 +235,7 @@ func localCredentials(dir string) *Credentials {
 		return nil
 	}
 	var creds Credentials
-	if credfile.Decode(data, &creds) != nil {
+	if credtoml.Decode(data, &creds) != nil {
 		return nil
 	}
 	if creds.Auth.APIKey == "" || creds.Auth.APISecret == "" {
@@ -260,7 +260,7 @@ func globalCredentials(siteHost string) *Credentials {
 		return nil
 	}
 	var globalCreds GlobalCredentials
-	if credfile.Decode(data, &globalCreds) != nil {
+	if credtoml.Decode(data, &globalCreds) != nil {
 		return nil
 	}
 	auth := globalCreds.Sites[siteHost]
@@ -287,7 +287,7 @@ func ExtractHost(urlStr string) string {
 // Save writes credentials to .weg/credentials.toml
 func (c *Credentials) Save(dir string) error {
 	path := filepath.Join(dir, ".weg", "credentials.toml")
-	if err := credfile.UpdateTable(path, "auth", c.Auth, 0o600); err != nil {
+	if err := credtoml.UpdateTable(path, "auth", c.Auth, 0o600); err != nil {
 		return fmt.Errorf("failed to write credentials: %w", err)
 	}
 	return nil
@@ -311,7 +311,7 @@ func LoadGlobalCredentials() (*GlobalCredentials, error) {
 	}
 
 	var creds GlobalCredentials
-	if err := credfile.Decode(data, &creds); err != nil {
+	if err := credtoml.Decode(data, &creds); err != nil {
 		return nil, fmt.Errorf("failed to parse global credentials: %w", err)
 	}
 
@@ -338,7 +338,7 @@ func SaveGlobalCredentials(siteHost string, auth *CredentialAuth) error {
 	// Add/update this site's credentials
 	creds.Sites[siteHost] = auth
 
-	return credfile.UpdateTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0o600)
+	return credtoml.UpdateTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0o600)
 }
 
 // HasGlobalCredentials checks if credentials exist globally for a site
@@ -370,7 +370,7 @@ func RemoveGlobalCredentials(siteHost string) error {
 		return err
 	}
 
-	return credfile.UpdateTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0o600)
+	return credtoml.UpdateTable(filepath.Join(globalDir, "credentials.toml"), "site", creds.Sites, 0o600)
 }
 
 // IsRemoteSite checks if a directory is a remote site clone

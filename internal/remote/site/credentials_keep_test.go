@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/gavindsouza/weg/internal/files/credfile"
+	"github.com/gavindsouza/weg/internal/files/credtoml"
 	"github.com/gavindsouza/weg/internal/fsutil"
 )
 
@@ -16,7 +16,7 @@ func decodeMap(t *testing.T, path string) map[string]any {
 		t.Fatal(err)
 	}
 	m := map[string]any{}
-	if err := credfile.Decode(data, &m); err != nil {
+	if err := credtoml.Decode(data, &m); err != nil {
 		t.Fatal(err)
 	}
 	return m
