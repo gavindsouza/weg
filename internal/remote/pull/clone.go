@@ -636,11 +636,12 @@ func (e *engine) fetchVersions(ctx context.Context, r *replay) error {
 }
 
 // fetchDeletions reads the window's Deleted Document rows. Frappe writes
-// no Version on delete; these rows say who deleted what, and when. They
-// only credit and date a removal the site confirms: without them a
-// confirmed deletion lands in the reconcile commit.
+// no Version on delete; these rows say who deleted what, and when. A pull
+// uses them only to credit and date a removal the site confirms: without
+// them a confirmed deletion lands in the reconcile commit. A clone also
+// reads the deleted documents, which it replays from.
 func (e *engine) fetchDeletions(ctx context.Context, r *replay) {
-	deletions, err := r.fetcher.FetchDeletions(ctx, r.window)
+	deletions, err := r.fetcher.FetchDeletions(ctx, r.window, !r.fromCommitted)
 	if err != nil {
 		e.warn("Could not read the site's Deleted Document rows (%v); deletions land in the reconcile commit "+
 			"instead of in commits by who deleted them", err)
@@ -658,6 +659,9 @@ func (e *engine) replayCommits(
 	ctx, gitCtx context.Context, r *replay, customDoctypes map[string]bool,
 ) (*history.HistoryResult, error) {
 	opts := history.HistoryOptions{Window: r.window, Deletions: r.deletions, Baseline: r.committed}
+	if opts.Baseline == nil {
+		opts.Baseline = map[string][]byte{} // a clone: nothing is committed yet
+	}
 	users := func(emails []string) map[string]remote.UserInfo {
 		e.step("Fetching user information...")
 		u, err := r.fetcher.Client.GetUsers(context.WithoutCancel(ctx), emails)
@@ -728,6 +732,9 @@ func (e *engine) reportReplay(hist *history.HistoryResult) {
 	}
 	if hist.DeletionsUnexported > 0 {
 		e.step("Skipped %d deletions of documents outside the export", hist.DeletionsUnexported)
+	}
+	for _, doc := range hist.Unplaced {
+		e.warn("Could not tell the module of the deleted %s; its history is filed under _/", doc)
 	}
 	for _, dt := range hist.FieldTypesUnread {
 		e.warn("Could not read the field types of %s; formatted fields are carried by the reconcile commit", dt)

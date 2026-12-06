@@ -3,11 +3,10 @@ Copyright © 2025 Gavin <me@gavv.in>
 
 Streaming history builder: replays staged Version JSONL in chronological order,
 forward-reconstructing each entity's state and yielding one commit per version.
-The JSONL is read twice (a planning pass, then the replay). Memory is bounded
-to live entity states (O(entities)), not O(versions), except for the diffs kept
-to rebuild a state backwards from the current one: those of Custom Field and
-Property Setter rows (small), and on a pull those of the few documents missing
-from the committed export.
+The JSONL is read twice (a planning pass, then the replay). Memory holds the
+live entity states and the diffs kept to rebuild a document's starting state
+backwards from its end state: every document's on a clone, and on a pull those
+of the few documents missing from the committed export.
 */
 
 package history
@@ -47,21 +46,25 @@ type HistoryOptions struct {
 	// Window bounds the replayed Versions and carries the site's time zone.
 	Window HistoryWindow
 
-	// Baseline is the committed export a pull starts from: file path (as
-	// Entity.FilePath) to file content. Nil means a clone, which replays from
-	// nothing. With a baseline, each document's replay starts from its
-	// committed file (or, if it has none, from its current state with the
-	// window's changes undone), a document created inside the window gets a
-	// creation commit by its owner, and Versions of documents that are
-	// neither committed nor exported now are dropped instead of committed.
+	// Baseline is the committed export the replay starts from: file path
+	// (as Entity.FilePath) to file content, empty for a clone. Each
+	// document's replay starts from its committed file or, if it has none,
+	// from its end state with the window's changes undone: its current
+	// state, or the Deleted Document data of a deletion that ends it. A
+	// document created inside the window gets a creation commit by its
+	// owner, and Versions of documents whose state the replay cannot start
+	// from are counted instead of committed, so every commit holds whole
+	// documents.
 	Baseline map[string][]byte
 
 	// Deletions are the site's Deleted Document rows inside the window
-	// (FetchDeletions). A deletion of a document the replay holds at that
-	// point (committed, or written by an earlier replayed commit) removes
-	// its file, or its row from a Custom Field / Property Setter file, in a
-	// commit by the user who deleted it; any other deletion is counted in
-	// HistoryResult.DeletionsUnexported.
+	// (FetchDeletions), oldest first. A deletion of a document the replay
+	// holds at that point (committed, or written by an earlier replayed
+	// commit) removes its file, or its row from a Custom Field / Property
+	// Setter file, in a commit by the user who deleted it; any other
+	// deletion is counted in HistoryResult.DeletionsUnexported. A row that
+	// carries the deleted document's data (a clone's) lets the replay start
+	// that document from it.
 	Deletions []site.VersionRecord
 }
 
@@ -70,7 +73,11 @@ type HistoryResult struct {
 	SeenPaths     map[string]bool // file paths history wrote (for reconcile)
 	OutsideWindow int             // Versions outside the window (already replayed by an earlier pull)
 	Unexported    int             // Versions of documents outside the export (system generated, deleted unseen)
-	Dropped       []string        // Versions whose data could not be parsed, one reason each
+	Dropped       []string        // Versions and deletions whose data could not be parsed, one reason each
+
+	// Unplaced names the deleted documents whose module could not be told:
+	// their history is filed under the catch-all module.
+	Unplaced []string
 
 	// FieldTypesUnread names the doctypes whose field meta could not be
 	// read, with the reason. Their Versions changed only name and
@@ -106,6 +113,9 @@ func (f *Fetcher) StreamHistory(
 	emit func(ReconstructedCommit) error,
 ) (*HistoryResult, error) {
 	h := newHistoryIndex(entities, opts.Baseline)
+	h.addDeletions(opts.Deletions, func(def site.EntityDef, doc map[string]any) string {
+		return f.placeModule(ctx, def, doc)
+	})
 	w := f.newHistoryWalker(tmpDir, customDoctypes, h, opts)
 
 	// Pass 1: plan the replay.
@@ -123,76 +133,64 @@ func (f *Fetcher) StreamHistory(
 	return res, err
 }
 
-// newHistoryWalker builds the walker of a run. A pull also replays a
-// creation for each document new in the window and skips the changes of a
-// document it cannot start from up to its last deletion.
+// newHistoryWalker builds the walker of a run. It also replays a creation
+// for each document new in the window and skips the changes of a document
+// it cannot start from up to its last deletion.
 func (f *Fetcher) newHistoryWalker(
 	tmpDir string, customDoctypes map[string]bool, h *historyIndex, opts HistoryOptions,
 ) *historyWalker {
-	w := &historyWalker{
+	lastDeletion := lastDeletions(opts.Deletions)
+	return &historyWalker{
 		f:              f,
 		tmpDir:         tmpDir,
 		customDoctypes: customDoctypes,
 		index:          h,
 		window:         opts.Window,
 		deletions:      opts.Deletions,
+		synthetic:      h.creations(opts.Window, lastDeletion),
+		skipUntil:      h.unknownBeforeDeletion(lastDeletion),
 	}
-	lastDeletion := lastDeletions(opts.Deletions)
-	if !h.clone {
-		w.synthetic = h.creations(opts.Window, lastDeletion)
-		w.skipUntil = h.unknownBeforeDeletion(lastDeletion)
-	}
-	return w
 }
 
 // replayPlan is what the planning pass learns: each document's last change,
-// the owners to resolve, the documents with an insert Version, and the
-// changes needed to rebuild uncommitted documents backwards. A document
-// deleted in the window and created again is rebuilt from its current state
-// with only the changes after the deletion undone.
+// the owners to resolve, the lifecycles with an insert Version, and the
+// changes needed to rebuild each lifecycle's starting state backwards from
+// its end state.
 type replayPlan struct {
-	index     *historyIndex
-	last      map[string]string           // unit -> id of its last event
-	undo      map[string][]map[string]any // unit -> diffs to undo, oldest first
-	owners    map[string]bool             // owner emails seen
-	recreated map[string]bool             // units deleted earlier in the window
-	// inserted marks the units with an insert Version in the window after
-	// their last deletion. That Version is their create commit, so the one
-	// synthesized from the document's creation (which comes before it, as
-	// Frappe writes the Version after inserting the document) is dropped,
-	// and their state is rebuilt from the current one.
-	inserted map[string]bool
+	index  *historyIndex
+	last   map[string]string            // unit -> id of its last event
+	undo   map[segment][]map[string]any // lifecycle -> diffs to undo, oldest first
+	owners map[string]bool              // owner emails seen
+	// inserted marks the lifecycles with an insert Version. That Version is
+	// their create commit, so the one synthesized from the document's
+	// creation (which comes before it, as Frappe writes the Version after
+	// inserting the document) is dropped.
+	inserted map[segment]bool
 }
 
 func newReplayPlan(h *historyIndex) *replayPlan {
 	return &replayPlan{
-		index:     h,
-		last:      make(map[string]string),
-		undo:      make(map[string][]map[string]any),
-		owners:    make(map[string]bool),
-		recreated: make(map[string]bool),
-		inserted:  make(map[string]bool),
+		index:    h,
+		last:     make(map[string]string),
+		undo:     make(map[segment][]map[string]any),
+		owners:   make(map[string]bool),
+		inserted: make(map[segment]bool),
 	}
 }
 
 // observe records one event of the planning pass. It never fails; the error
 // is the walker's callback signature.
 func (p *replayPlan) observe(ev historyEvent) error {
-	unit := ev.ref.unit
-	p.last[unit] = ev.id()
+	seg := ev.ref.segment()
+	p.last[ev.ref.unit] = ev.id()
 	if ev.rec.Owner != "" {
 		p.owners[ev.rec.Owner] = true
 	}
 	if ev.isInsertVersion() {
-		p.inserted[unit] = true
+		p.inserted[seg] = true
 	}
-	switch {
-	case ev.deleted:
-		delete(p.undo, unit)
-		delete(p.inserted, unit)
-		p.recreated[unit] = true
-	case !ev.created && (p.index.rebuildsBackwards(ev.ref) || p.recreated[unit] || p.inserted[unit]):
-		p.undo[unit] = append(p.undo[unit], ev.data)
+	if !ev.deleted && !ev.created && !p.index.startsCommitted(ev.ref) {
+		p.undo[seg] = append(p.undo[seg], ev.data)
 	}
 	return nil
 }
@@ -221,16 +219,17 @@ func ownerInfo(
 type historyReplay struct {
 	deletionReplay
 
-	last     map[string]string           // from the plan: unit -> id of its last event
-	undo     map[string][]map[string]any // from the plan: diffs to undo
-	inserted map[string]bool             // from the plan: units with an insert Version
+	last     map[string]string            // from the plan: unit -> id of its last event
+	undo     map[segment][]map[string]any // from the plan: diffs to undo
+	inserted map[segment]bool             // from the plan: lifecycles with an insert Version
 
 	// decoders reads the Version values of a doctype's fields.
 	decoders func(doctype string) decoder
 
-	// unknownAfterDeletion counts changes to documents created again after
-	// their deletion and gone again now.
-	unknownAfterDeletion int
+	// unknownStart counts changes to documents in a lifecycle whose end
+	// state the replay does not know (deleted again with no data), so it
+	// has no whole document to commit them on.
+	unknownStart int
 }
 
 func newHistoryReplay(
@@ -265,59 +264,69 @@ func (r *historyReplay) replay(ev historyEvent) error {
 	if ev.deleted {
 		return r.apply(ev)
 	}
-	if ev.created && r.inserted[ev.ref.unit] {
+	if ev.created && r.inserted[ev.ref.segment()] {
 		return nil // the document's insert Version is its create commit
 	}
 	state, ok := r.fileState(ev.ref)
 	if !ok {
+		r.unknownStart++
 		return nil
 	}
 	isLast := r.last[ev.ref.unit] == ev.id()
 	state, entityData := r.applyChange(ev, state, isLast)
 	r.files[ev.ref.file] = state
-	if len(state) == 0 {
-		// Nothing is known of the document: it is not exported now and
-		// nothing committed it, so there is no content to commit.
-		return nil
-	}
+	delete(r.removed, ev.ref.file)
 	return r.emitChange(ev, state, entityData)
 }
 
-// fileState returns the state an event's file is replayed onto: the state
-// the replay holds, else the file's starting state, else (after a replayed
-// deletion removed it) its restarted state. It reports false for a document
-// created again after its deletion and gone again now: the pull never sees
-// what it held in between.
+// fileState returns the state an event's file is replayed onto, holding the
+// document (or row) the event is about: the state the replay holds, else
+// the committed file, else the document's lifecycle start (start). It
+// reports false when the replay knows no whole document to start from.
 func (r *historyReplay) fileState(ref unitRef) (map[string]any, bool) {
-	if state, ok := r.files[ref.file]; ok {
+	state, held := r.files[ref.file]
+	if !held {
+		if doc, ok := r.h.baseDoc[ref.file]; ok && !r.removed[ref.file] {
+			state, held = deepCopyMap(doc), true
+		}
+	}
+	def, _ := site.Lookup(ref.et)
+	if def.RowsKey == "" {
+		if held {
+			return state, true
+		}
+		return r.start(ref)
+	}
+	if !held {
+		target := strings.TrimPrefix(ref.file, string(ref.et)+":")
+		state = map[string]any{"doctype": target, def.RowsKey: []any{}}
+	}
+	if findRow(state[def.RowsKey], ref.docname) != nil {
 		return state, true
 	}
-	var state map[string]any
-	if r.removed[ref.file] {
-		if r.goneAgain(ref) {
-			r.unknownAfterDeletion++
-			return nil, false
-		}
-		state = r.h.restartFile(ref, r.undo, r.decoderOf(ref))
-	} else {
-		state = r.h.initialFile(ref, r.undo, r.inserted[ref.unit], r.decoderOf(ref))
+	row, ok := r.start(ref)
+	if !ok {
+		return nil, false
 	}
-	delete(r.removed, ref.file)
+	state[def.RowsKey] = insertRow(state[def.RowsKey], row, r.h.rowOrder[ref.file])
 	return state, true
+}
+
+// start is the state a document (or row) starts its lifecycle in: its end
+// state with the lifecycle's replayed changes undone. It reports false
+// when the end state is unknown.
+func (r *historyReplay) start(ref unitRef) (map[string]any, bool) {
+	end, ok := r.h.end(ref)
+	if !ok {
+		return nil, false
+	}
+	return undoChanges(end, r.undo[ref.segment()], r.decoderOf(ref)), true
 }
 
 // decoderOf is the decoder of the fields of the document ref is about.
 func (r *historyReplay) decoderOf(ref unitRef) decoder {
 	def, _ := site.Lookup(ref.et)
 	return r.decoders(def.Doctype)
-}
-
-// goneAgain reports whether, on a pull, a document whose file a replayed
-// deletion removed is not exported now either.
-func (r *historyReplay) goneAgain(ref unitRef) bool {
-	_, cur := r.h.current[ref.file]
-	def, _ := site.Lookup(ref.et)
-	return !cur && def.RowsKey == "" && !r.h.clone
 }
 
 // applyChange applies an event to its file's state. It returns the file's
@@ -348,11 +357,7 @@ func (r *historyReplay) applyRowChange(
 	ev historyEvent, state map[string]any, rowsKey string, isLast bool,
 ) map[string]any {
 	ref := ev.ref
-	row := findRow(state[rowsKey], ref.docname)
-	if row == nil {
-		row = r.h.initialRow(ref, r.undo, r.decoderOf(ref))
-		state[rowsKey] = insertRow(state[rowsKey], row, r.h.rowOrder[ref.file])
-	}
+	row := findRow(state[rowsKey], ref.docname) // fileState put it there
 	if ev.creates() {
 		stampCreation(row, ev.rec)
 	} else {
@@ -403,9 +408,10 @@ func (r *historyReplay) emitChange(ev historyEvent, state, entityData map[string
 // finish adds the walker's counts to the result.
 func (r *historyReplay) finish(stats walkStats) *HistoryResult {
 	r.result.OutsideWindow = stats.outsideWindow
-	r.result.Unexported = stats.unexported + r.unknownAfterDeletion
+	r.result.Unexported = stats.unexported + r.unknownStart
 	r.result.DeletionsUnexported += stats.unexportedDeletions
-	r.result.Dropped = stats.dropped
+	r.result.Dropped = append(r.h.dropped, stats.dropped...)
+	r.result.Unplaced = r.h.unplaced
 	return r.result
 }
 
@@ -586,15 +592,26 @@ func (ev historyEvent) id() string {
 	return ev.rec.Name
 }
 
-// unitRef identifies what a Version is about: the document (unit) and the
-// exported file holding it. They differ only for Custom Field and Property
-// Setter rows, which live in their target DocType's file.
+// unitRef identifies what a Version is about: the document (unit), the
+// exported file holding it and the lifecycle of the document it falls in.
+// Unit and file differ only for Custom Field and Property Setter rows,
+// which live in their target DocType's file.
 type unitRef struct {
 	unit    string // "<type>:<docname>"
 	file    string // "<type>:<entity name>" of the exported file
 	et      site.EntityType
 	docname string
+	seg     int // the unit's deletions before this record in the replay's order
 }
+
+// segment is one lifecycle of a unit: the stretch of its records up to and
+// including the deletion that ends it, or up to now for the last one.
+type segment struct {
+	unit string
+	n    int
+}
+
+func (r unitRef) segment() segment { return segment{r.unit, r.seg} }
 
 func entityKey(et site.EntityType, name string) string { return string(et) + ":" + name }
 
@@ -656,9 +673,10 @@ func (w *historyWalker) walk(fn func(historyEvent) error) (walkStats, error) {
 	for k, v := range w.skipUntil {
 		skipUntil[k] = v
 	}
+	segs := make(map[string]int) // unit -> deletions met so far
 
 	err = mergeVersions(readers, func(v site.VersionRecord) error {
-		ev, ok := w.event(v, skipUntil, &stats)
+		ev, ok := w.event(v, skipUntil, segs, &stats)
 		if !ok {
 			return nil
 		}
@@ -712,13 +730,22 @@ func recordStream(recs []site.VersionRecord) (io.Reader, error) {
 }
 
 // event resolves one merged record to a historyEvent. It reports false for a
-// record the replay does not take, counting it in stats.
+// record the replay does not take, counting it in stats. segs counts each
+// unit's deletions met so far, every one of them, so a record's lifecycle
+// is the same in both passes and matches the index's deletions.
 func (w *historyWalker) event(
-	v site.VersionRecord, skipUntil map[string]string, stats *walkStats,
+	v site.VersionRecord, skipUntil map[string]string, segs map[string]int, stats *walkStats,
 ) (historyEvent, bool) {
 	def, ok := shippedDoctype(v.RefDoctype)
+	if !ok {
+		return historyEvent{}, false
+	}
 	et := def.Type
-	if !ok || !w.inScope(et, v) {
+	seg := segs[entityKey(et, v.Docname)]
+	if v.Deleted {
+		segs[entityKey(et, v.Docname)]++
+	}
+	if !w.inScope(et, v) {
 		return historyEvent{}, false
 	}
 	when, hasWhen := w.window.ParseSiteTime(v.Creation)
@@ -727,6 +754,7 @@ func (w *historyWalker) event(
 		return historyEvent{}, false
 	}
 	ref, ok := w.index.resolve(et, v.Docname)
+	ref.seg = seg
 	if !ok || skipped(skipUntil, ref.unit, v) {
 		stats.notExported(v)
 		return historyEvent{}, false
@@ -744,9 +772,11 @@ func (w *historyWalker) event(
 // inScope reports whether a record's doctype history is replayed. DocType
 // history is dominated by framework churn; keep only the docnames confirmed
 // custom (current custom set + confirmed-deleted). A deletion needs no such
-// vouching: it only removes what the replay holds.
+// vouching: it only removes what the replay holds. Nor does a creation weg
+// synthesizes: it comes from an exported document, or from the data of a
+// deleted one that matched the export's filter.
 func (w *historyWalker) inScope(et site.EntityType, v site.VersionRecord) bool {
-	return et != site.EntityDocType || v.Deleted || w.customDoctypes[v.Docname]
+	return et != site.EntityDocType || v.Deleted || v.Synthetic || w.customDoctypes[v.Docname]
 }
 
 // skipped reports whether a unit's record falls before the end of its
@@ -777,10 +807,10 @@ func versionDiff(v site.VersionRecord, stats *walkStats) (map[string]any, bool) 
 	return data, true
 }
 
-// historyIndex knows which documents exist now (entities) and in the
-// committed export (baseline), and where each one's file lives.
+// historyIndex knows which documents exist now (entities), in the
+// committed export (baseline) and, for those deleted in the window, at each
+// deletion (deletions), and where each one's file lives.
 type historyIndex struct {
-	clone       bool                      // no baseline: replay from nothing
 	current     map[string]site.Entity    // file key -> current entity
 	currentRows map[string]map[string]any // row unit -> current row
 	rowFile     map[string]string         // row unit -> file key (current, else committed)
@@ -788,11 +818,22 @@ type historyIndex struct {
 	basePath    map[string]string         // file key -> committed path
 	baseDoc     map[string]map[string]any // file key -> committed content
 	baseRows    map[string]bool           // row units present in committed files
+
+	// deletions holds each unit's deletions in the window, in the
+	// replay's order; deletion n ends the unit's lifecycle n.
+	deletions map[string][]deletedDoc
+	// placed is where a file no current or committed document places
+	// lives: one only deleted documents (or rows) held.
+	placed map[string]placement
+	// dropped and unplaced name the deletions whose data could not be
+	// read and the deleted documents filed under the catch-all module.
+	dropped, unplaced []string
 }
 
 func newHistoryIndex(entities []site.Entity, baseline map[string][]byte) *historyIndex {
 	h := &historyIndex{
-		clone:       baseline == nil,
+		deletions:   make(map[string][]deletedDoc),
+		placed:      make(map[string]placement),
 		current:     make(map[string]site.Entity),
 		currentRows: make(map[string]map[string]any),
 		rowFile:     make(map[string]string),
@@ -895,9 +936,9 @@ func (h *historyIndex) currentPath(key string) string {
 }
 
 // resolve maps a Version's document to its unit and file. It fails for a
-// Custom Field / Property Setter row that is in no exported file (system
-// generated, or created and deleted unseen) and, on a pull, for any document
-// that is neither committed nor exported now.
+// document (or Custom Field / Property Setter row) that is neither
+// committed, nor exported now, nor deleted in the window with its data
+// known: system generated, or created and deleted unseen.
 func (h *historyIndex) resolve(et site.EntityType, docname string) (unitRef, bool) {
 	unit := entityKey(et, docname)
 	if def, _ := site.Lookup(et); def.RowsKey != "" {
@@ -907,91 +948,52 @@ func (h *historyIndex) resolve(et site.EntityType, docname string) (unitRef, boo
 		}
 		return unitRef{unit: unit, file: file, et: et, docname: docname}, true
 	}
-	if !h.clone {
-		_, cur := h.current[unit]
-		_, base := h.basePath[unit]
-		if !cur && !base {
-			return unitRef{}, false
-		}
+	_, cur := h.current[unit]
+	_, base := h.basePath[unit]
+	if !cur && !base && !h.deletedWithData(unit) {
+		return unitRef{}, false
 	}
 	return unitRef{unit: unit, file: unit, et: et, docname: docname}, true
 }
 
-// path is the file a unit's changes are written to: where the document is
-// exported now, else where it was committed, else (a clone replaying a
-// deleted document) under the catch-all module.
+// path is the file a unit's changes are written to: where the document was
+// when the deletion that ends its lifecycle took it, else where it is
+// exported now, else where it was committed, else where the deleted
+// documents or rows of its file place it.
 func (h *historyIndex) path(ref unitRef) string {
+	if d, ok := h.deletion(ref); ok && d.data != nil && d.path != "" {
+		return d.path
+	}
 	if e, ok := h.current[ref.file]; ok {
 		return e.FilePath
 	}
 	if p, ok := h.basePath[ref.file]; ok {
 		return p
 	}
-	// ponytail: unresolved module for vanished entities lands under _/.
+	if p, ok := h.placed[ref.file]; ok {
+		return p.path
+	}
 	return export.FilePath(ref.et, ref.docname, "_")
 }
 
 func (h *historyIndex) module(ref unitRef) string {
+	if d, ok := h.deletion(ref); ok && d.data != nil && d.module != "" {
+		return d.module
+	}
 	if e, ok := h.current[ref.file]; ok {
 		return e.Module
+	}
+	if p, ok := h.placed[ref.file]; ok {
+		return p.module
 	}
 	return "_"
 }
 
-// rebuildsBackwards reports whether a unit's starting state is derived from
-// its current state by undoing the replayed changes: a row exported now but
-// not committed, or, on a pull, a document exported now but not committed.
-func (h *historyIndex) rebuildsBackwards(ref unitRef) bool {
-	if def, _ := site.Lookup(ref.et); def.RowsKey != "" {
-		_, cur := h.currentRows[ref.unit]
-		return cur && !h.baseRows[ref.unit]
-	}
-	if h.clone {
-		return false
-	}
-	_, cur := h.current[ref.unit]
-	_, base := h.basePath[ref.unit]
-	return cur && !base
-}
-
-// initialFile is a file's state before the first replayed change to it:
-// the committed file, else the document as it is now with the replayed
-// changes undone when it rebuilds backwards or has an insert Version
-// (inserted), else nothing. dec reads the undone Versions' values.
-func (h *historyIndex) initialFile(
-	ref unitRef, undo map[string][]map[string]any, inserted bool, dec decoder,
-) map[string]any {
-	if doc, ok := h.baseDoc[ref.file]; ok {
-		return deepCopyMap(doc)
-	}
-	if def, _ := site.Lookup(ref.et); def.RowsKey != "" {
-		target := strings.TrimPrefix(ref.file, string(ref.et)+":")
-		return map[string]any{"doctype": target, def.RowsKey: []any{}}
-	}
-	if cur, ok := h.current[ref.file]; ok && (inserted || h.rebuildsBackwards(ref)) {
-		return undoChanges(cur.Data, undo[ref.unit], dec)
-	}
-	return map[string]any{}
-}
-
-// restartFile is a file's state when a document comes back after a
-// replayed deletion removed its file: the document as it is now with the
-// changes since the deletion undone, or an empty DocType file for a row.
-func (h *historyIndex) restartFile(ref unitRef, undo map[string][]map[string]any, dec decoder) map[string]any {
-	if def, _ := site.Lookup(ref.et); def.RowsKey != "" {
-		target := strings.TrimPrefix(ref.file, string(ref.et)+":")
-		return map[string]any{"doctype": target, def.RowsKey: []any{}}
-	}
-	if cur, ok := h.current[ref.file]; ok {
-		return undoChanges(cur.Data, undo[ref.unit], dec)
-	}
-	return map[string]any{}
-}
-
-// unknownBeforeDeletion returns, for a pull, the documents deleted in the
-// window that the committed export does not hold, mapped to their last
-// deletion: the pull has no state to replay their earlier changes or that
-// deletion against. Whatever they are now starts after it.
+// unknownBeforeDeletion returns the documents deleted in the window that
+// the committed export does not hold and no deletion's data describes,
+// mapped to their last deletion: the replay has no state to replay their
+// earlier changes or that deletion against. Whatever they are now starts
+// after it.
 func (h *historyIndex) unknownBeforeDeletion(lastDeletion map[string]site.VersionRecord) map[string]string {
 	skip := make(map[string]string)
 	for unit, d := range lastDeletion {
@@ -1000,25 +1002,17 @@ func (h *historyIndex) unknownBeforeDeletion(lastDeletion map[string]site.Versio
 		if def, _ := site.Lookup(et); def.RowsKey == "" {
 			_, held = h.basePath[unit]
 		}
-		if !held {
+		if !held && !h.deletedWithData(unit) {
 			skip[unit] = d.Name
 		}
 	}
 	return skip
 }
 
-// initialRow is a Custom Field / Property Setter row's state before its first
-// replayed change, for a row its file does not hold yet.
-func (h *historyIndex) initialRow(ref unitRef, undo map[string][]map[string]any, dec decoder) map[string]any {
-	if cur, ok := h.currentRows[ref.unit]; ok {
-		return undoChanges(cur, undo[ref.unit], dec)
-	}
-	return map[string]any{"name": ref.docname}
-}
-
 // creations synthesizes a creation record for every document (or row)
 // exported now, created inside the window, and either missing from the
-// baseline or created again after a deletion in the window (lastDeletion).
+// baseline or created again after a deletion in the window (lastDeletion),
+// and for every lifecycle a deletion's data describes (deletedCreations).
 // v15 and v16 write no Version on insert, so without these a new document
 // would first appear in whichever later change touched it, credited to that
 // editor. Where the window holds an insert Version for the document, the
@@ -1042,6 +1036,7 @@ func (h *historyIndex) creations(
 		}
 		recs = appendCreation(recs, window, lastDeletion, h.current[h.rowFile[unit]].Type, getString(row, "name"), row)
 	}
+	recs = append(recs, h.deletedCreations(window)...)
 	sort.Slice(recs, func(i, j int) bool {
 		if recs[i].Creation != recs[j].Creation {
 			return recs[i].Creation < recs[j].Creation

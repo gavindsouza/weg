@@ -52,8 +52,16 @@ func marshalPlain(t *testing.T, v any) string {
 }
 
 // FetchDeletions pages through the trash from a keyset on creation and
-// returns the rows as deletion records, oldest first.
+// returns the rows as deletion records, oldest first. Only when asked for
+// it does it read each deleted document's data, which a clone replays from.
 func TestFetchDeletionsPages(t *testing.T) {
+	for _, withData := range []bool{false, true} {
+		t.Run(fmt.Sprintf("data=%v", withData), func(t *testing.T) { testFetchDeletionsPages(t, withData) })
+	}
+}
+
+func testFetchDeletionsPages(t *testing.T, withData bool) {
+	t.Helper()
 	const total = 230
 	var requests int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,13 +73,16 @@ func TestFetchDeletionsPages(t *testing.T) {
 		if q.Get("order_by") != "creation asc, name asc" {
 			t.Errorf("order_by = %q", q.Get("order_by"))
 		}
+		if asked := strings.Contains(q.Get("fields"), `"data"`); asked != withData {
+			t.Errorf("fields = %s, want data read: %v", q.Get("fields"), withData)
+		}
 		writeJSON(t, w, map[string]any{"data": trashPage(t, q, total)})
 	}))
 	defer srv.Close()
 
 	cfg := site.NewSiteConfig(srv.URL, "test")
 	f := NewFetcher(site.NewClient(srv.URL, "k", "s"), cfg)
-	recs, err := f.FetchDeletions(t.Context(), HistoryWindow{})
+	recs, err := f.FetchDeletions(t.Context(), HistoryWindow{}, withData)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,6 +91,9 @@ func TestFetchDeletionsPages(t *testing.T) {
 	}
 	if r := recs[0]; !r.Deleted || r.RefDoctype != "Server Script" || r.Docname != "S0" || r.Owner != "a@example.com" {
 		t.Errorf("first record = %+v", r)
+	}
+	if got, want := recs[0].Data, map[bool]string{true: `{"name":"S0"}`}[withData]; got != want {
+		t.Errorf("first record's data = %q, want %q", got, want)
 	}
 	for i := 1; i < len(recs); i++ {
 		if lessVersion(recs[i], recs[i-1]) {
@@ -90,7 +104,7 @@ func TestFetchDeletionsPages(t *testing.T) {
 
 // trashPage is the page q asks for of a trash holding total Server Script
 // deletions a second apart: the rows from the creation its ">=" filter
-// names on, from limit_start.
+// names on, from limit_start, with their data when its fields name it.
 func trashPage(t *testing.T, q url.Values, total int) []map[string]string {
 	t.Helper()
 	start, _ := strconv.Atoi(q.Get("limit_start"))
@@ -112,6 +126,9 @@ func trashPage(t *testing.T, q url.Values, total int) []map[string]string {
 				"name": fmt.Sprintf("d%03d", i), "deleted_doctype": "Server Script",
 				"deleted_name": fmt.Sprintf("S%d", i), "owner": "a@example.com", "creation": creation,
 			})
+			if strings.Contains(q.Get("fields"), `"data"`) {
+				rows[len(rows)-1]["data"] = fmt.Sprintf(`{"name":"S%d"}`, i)
+			}
 		}
 	}
 	return rows[min(start, len(rows)):min(start+size, len(rows))]

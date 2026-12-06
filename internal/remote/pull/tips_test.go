@@ -15,7 +15,7 @@ import (
 // a map literal because gosec reads a test named for crediting as a
 // credential.
 var pinnedTips = []struct{ pull, tip string }{
-	{"TestCloneReplayScenario#1", "eff2ce1d978da71eb3660d8bde58230fdd9619c0"},
+	{"TestCloneReplayScenario#1", "2f1eb9508feb8be5ddf869201ccc3776bc5d6c21"},
 	{"TestPullAsksTheSiteForEachRow/narrowed_list#1", "0603cebcf947aaa59b1652bd46a0732fc57632cf"},
 	{"TestPullAsksTheSiteForEachRow/short_page#1", "94107a9a1074e51d453d9ad43b2f61fa1c0d4656"},
 	{"TestPullConfirmsModuleMoves#1", "470469f12ffd1ce796e66230ea20702f288cf9d3"},

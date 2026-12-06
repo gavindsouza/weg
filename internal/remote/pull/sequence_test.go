@@ -204,6 +204,7 @@ func TestCloneAndPullCommandSequence(t *testing.T) {
 	cloneArgv, cloneEvents := s.clone(CloneOptions{})
 	s.change()
 	pullArgv, pullEvents := s.pull(PullOptions{})
+	logReplay(t, s.dir, "")
 
 	s.check("clone git commands", cloneArgv, wantCloneArgv)
 	s.check("pull git commands", pullArgv, wantPullArgv)
@@ -293,10 +294,10 @@ func TestSnapshotCloneAndPullCommandSequence(t *testing.T) {
 }
 
 // wantCloneArgv checks the site branch's name, reads the export's prefix,
-// the config and the identities the commits need, streams the one Version
-// as Alice's commit and the reconcile commit into fast-import on a scratch
-// ref, creates the site branch at its tip and checks it out on the unborn
-// branch. Nothing touches the index or the working tree before that merge,
+// the config and the identities the commits need, streams Carol's create
+// of Calc, the one Version as Alice's commit and the reconcile commit into
+// fast-import on a scratch ref, creates the site branch at its tip and
+// checks it out on the unborn branch. Nothing touches the index or the working tree before that merge,
 // and no git add or git commit runs: the reconcile commit is built from the
 // fetch.
 var wantCloneArgv = []string{
@@ -308,9 +309,10 @@ var wantCloneArgv = []string{
 	"git var GIT_AUTHOR_IDENT",
 	"git fast-import --done --quiet --force --date-format=raw",
 	"git var GIT_AUTHOR_IDENT",
+	"git var GIT_AUTHOR_IDENT",
 	"git rev-parse --verify --quiet refs/weg/replay/<pid>^{commit}",
 	"git rev-parse --show-object-format",
-	"git update-ref -m weg: replay 2 commits refs/heads/weg/site/site <clone-head> " + zeroOID,
+	"git update-ref -m weg: replay 3 commits refs/heads/weg/site/site <clone-head> " + zeroOID,
 	"git update-ref -d refs/weg/replay/<pid>",
 	"git rev-parse --verify --quiet HEAD^{commit}",
 	"git merge --quiet --no-edit --no-verify --no-gpg-sign --no-autostash --ff-only refs/heads/weg/site/site",
@@ -367,7 +369,7 @@ var wantCloneEvents = []string{
 	"4 fetched version records =1",
 	"0 Reconstructing history...",
 	"0 Fetching user information...",
-	"0 Reconstructed 1 commits from version history",
+	"0 Reconstructed 2 commits from version history",
 	"0 Initializing workspace...",
 	"0 Workspace initialized",
 	"0 ",

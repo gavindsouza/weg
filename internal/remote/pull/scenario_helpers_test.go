@@ -166,5 +166,6 @@ func TestCloneReplayScenario(t *testing.T) {
 	if err != nil {
 		t.Fatalf("clone: %v", err)
 	}
+	logReplay(t, dir, "")
 	checkPinnedTip(t, gitRun(t, dir, "rev-parse", "HEAD"))
 }
