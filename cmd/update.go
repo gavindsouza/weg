@@ -12,10 +12,10 @@ import (
 	"github.com/gavindsouza/weg/internal/apps"
 	"github.com/gavindsouza/weg/internal/config"
 	"github.com/gavindsouza/weg/internal/errors"
+	"github.com/gavindsouza/weg/internal/frappe"
 	"github.com/gavindsouza/weg/internal/runtime"
 	"github.com/gavindsouza/weg/internal/services"
 	"github.com/gavindsouza/weg/internal/state"
-	"github.com/gavindsouza/weg/tools"
 	"github.com/spf13/cobra"
 )
 
@@ -331,10 +331,13 @@ func analyzeChanges(repoPath, oldCommit, newCommit string) changeAnalysis {
 
 // runMigrateForUpdate runs database migrations during update
 func runMigrateForUpdate(benchPath string) error {
-	cmd := tools.FrappeCmd(benchPath, "frappe", "--site", "all", "migrate")
+	cmd, err := frappe.BenchCommand("", benchPath, []string{"frappe", "--site", "all", "migrate"})
+	if err != nil {
+		return err
+	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	return runInterruptible(cmd)
 }
 
 // isServicesRunning checks if weg services are currently running
@@ -344,11 +347,14 @@ func isServicesRunning(benchPath string) bool {
 }
 
 func runBuildAll(benchPath string) error {
-	buildCmd := tools.FrappeCmd(benchPath, "frappe", "build")
+	buildCmd, err := frappe.BenchCommand("", benchPath, []string{"frappe", "build"})
+	if err != nil {
+		return err
+	}
 	buildCmd.Stdout = os.Stdout
 	buildCmd.Stderr = os.Stderr
 
-	if err := buildCmd.Run(); err != nil {
+	if err := runInterruptible(buildCmd); err != nil {
 		return fmt.Errorf("build failed: %w", err)
 	}
 

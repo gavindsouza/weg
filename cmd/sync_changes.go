@@ -1,18 +1,21 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 
 	"github.com/gavindsouza/weg/internal/apps"
 	"github.com/gavindsouza/weg/internal/config"
+	"github.com/gavindsouza/weg/internal/frappe"
 	"github.com/gavindsouza/weg/internal/fsutil"
 	"github.com/gavindsouza/weg/internal/output"
+	"github.com/gavindsouza/weg/internal/run"
 	"github.com/gavindsouza/weg/internal/services"
 	"github.com/gavindsouza/weg/internal/state"
-	"github.com/gavindsouza/weg/tools"
 )
 
 // applyAppChanges applies configuration changes to an app-centric project
@@ -541,10 +544,26 @@ func createSite(sitesDir string, cfg *config.SiteConfig, appsToInstall []string)
 
 // runFrappe runs a frappe bench_helper command with output attached.
 func runFrappe(benchPath string, args ...string) error {
-	cmd := tools.FrappeCmd(benchPath, args...)
+	cmd, err := frappe.BenchCommand("", benchPath, args)
+	if err != nil {
+		return err
+	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	return runInterruptible(cmd)
+}
+
+// runInterruptible runs c. c runs in its own process group, so a Ctrl-C
+// typed at the terminal reaches weg and not c: weg then stops c and exits
+// with status 130, as it did when c shared its group.
+func runInterruptible(c run.Cmd) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	err := run.Exec{}.Run(ctx, c)
+	if ctx.Err() != nil {
+		os.Exit(130)
+	}
+	return err
 }
 
 // ensureMariaDBRootPassword makes sure the devbox-managed MariaDB root login

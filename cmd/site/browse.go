@@ -1,18 +1,19 @@
 package site
 
 import (
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/gavindsouza/weg/internal/completion"
 	"github.com/gavindsouza/weg/internal/config"
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
+	"github.com/gavindsouza/weg/internal/frappe"
 	"github.com/gavindsouza/weg/internal/output"
+	"github.com/gavindsouza/weg/internal/run"
 	"github.com/gavindsouza/weg/internal/runtime"
-	"github.com/gavindsouza/weg/tools"
 	"github.com/spf13/cobra"
 )
 
@@ -79,14 +80,19 @@ func runBrowse(cmd *cobra.Command, args []string) error {
 	}
 
 	// Run frappe browse via devbox
-	execCmd := tools.FrappeCmd(benchPath, "frappe", "--site", site, "browse", "--user", browseUser)
+	execCmd, err := frappe.BenchCommand("", benchPath, []string{"frappe", "--site", site, "browse", "--user", browseUser})
+	if err != nil {
+		return err
+	}
 	execCmd.Stdout = os.Stdout
 	execCmd.Stderr = os.Stderr
 	execCmd.Stdin = os.Stdin
+	execCmd.Foreground = true
 
-	if err := execCmd.Run(); err != nil {
+	if err := runInterruptible(execCmd); err != nil {
 		// Check if it's just stderr output (not a real error)
-		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() != 0 {
+		var exitErr *run.ExitError
+		if errors.As(err, &exitErr) && exitErr.Code != 0 {
 			return fmt.Errorf("browse failed: %w", err)
 		}
 	}

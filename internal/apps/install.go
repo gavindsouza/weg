@@ -1,14 +1,19 @@
 package apps
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"sort"
 
 	"github.com/BurntSushi/toml"
+	"github.com/gavindsouza/weg/internal/frappe"
 	"github.com/gavindsouza/weg/internal/fsutil"
+	"github.com/gavindsouza/weg/internal/run"
 	"github.com/gavindsouza/weg/tools"
 )
 
@@ -65,8 +70,7 @@ func InstallPythonDeps(appPath string, opts InstallOptions) error {
 	// Plus what `bench setup requirements --dev` adds (a weg bench is a dev
 	// bench), in the same resolution as the app's own pins.
 	specs := append([]string{"-e", appPath}, benchDevDependencies(appPath)...)
-	runner := tools.NewRunnerWithOptions(opts.BenchPath, opts.Verbose)
-	if err := runner.Run("uv", uvPipInstall(opts.BenchPath, specs...)...); err != nil {
+	if err := runInBench(opts.BenchPath, opts.Verbose, "uv", uvPipInstall(opts.BenchPath, specs...)...); err != nil {
 		return fmt.Errorf("failed to install Python dependencies: %w", err)
 	}
 	return nil
@@ -134,12 +138,10 @@ func InstallNodeDeps(appPath string, opts InstallOptions) error {
 		install = []string{"--cwd", absApp, "install"}
 	}
 
-	runner := tools.NewRunnerWithOptions(opts.BenchPath, opts.Verbose)
-
 	// Try with frozen lockfile first, fall back to without
-	err = runner.Run(pm, append(install, "--frozen-lockfile")...)
+	err = runInBench(opts.BenchPath, opts.Verbose, pm, append(install, "--frozen-lockfile")...)
 	if err != nil {
-		err = runner.Run(pm, install...)
+		err = runInBench(opts.BenchPath, opts.Verbose, pm, install...)
 	}
 
 	if err != nil {
@@ -267,20 +269,70 @@ func LinkLocalApp(name, sourcePath string, opts InstallOptions) error {
 
 // InstallAppOnSite installs an app on a Frappe site
 func InstallAppOnSite(siteName, appName string, opts InstallOptions) error {
-	cmd := tools.FrappeCmd(opts.BenchPath, "frappe", "--site", siteName, "install-app", appName)
-	if opts.Verbose {
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-	}
-	return cmd.Run()
+	return runSiteCommand(opts, "frappe", "--site", siteName, "install-app", appName)
 }
 
 // UninstallAppFromSite uninstalls an app from a Frappe site
 func UninstallAppFromSite(siteName, appName string, opts InstallOptions) error {
-	cmd := tools.FrappeCmd(opts.BenchPath, "frappe", "--site", siteName, "uninstall-app", appName, "--yes")
-	if opts.Verbose {
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
+	return runSiteCommand(opts, "frappe", "--site", siteName, "uninstall-app", appName, "--yes")
+}
+
+// runSiteCommand runs a bench_helper command in the bench, showing its
+// output in verbose mode.
+func runSiteCommand(opts InstallOptions, args ...string) error {
+	c, err := frappe.BenchCommand("", opts.BenchPath, args)
+	if err != nil {
+		return err
 	}
-	return cmd.Run()
+	if opts.Verbose {
+		c.Stdout = os.Stdout
+		c.Stderr = os.Stderr
+	}
+	return runInterruptible(c)
+}
+
+// benchProcess builds the process that runs name with args from the bench
+// root: behind `devbox run -c <bench> --` when the bench has a devbox.json,
+// else directly.
+func benchProcess(benchPath, name string, args ...string) run.Cmd {
+	argv := append([]string{name}, args...)
+	if info, err := os.Stat(filepath.Join(benchPath, "devbox.json")); err == nil && !info.IsDir() {
+		argv = append([]string{"devbox", "run", "-c", benchPath, "--"}, argv...)
+	}
+	return run.Cmd{Name: argv[0], Args: argv[1:], Dir: benchPath}
+}
+
+// runInBench runs name with args in the bench. Verbose streams the output
+// to the terminal; otherwise the output is captured and a failure carries
+// it.
+func runInBench(benchPath string, verbose bool, name string, args ...string) error {
+	c := benchProcess(benchPath, name, args...)
+	if verbose {
+		c.Stdout = os.Stdout
+		c.Stderr = os.Stderr
+		return runInterruptible(c)
+	}
+	var out bytes.Buffer
+	c.Stdout = &out
+	c.Stderr = &out
+	if err := runInterruptible(c); err != nil {
+		if out.Len() == 0 {
+			return fmt.Errorf("%s failed: %w", name, err)
+		}
+		return fmt.Errorf("%s failed: %w\nOutput:\n%s", name, err, out.Bytes())
+	}
+	return nil
+}
+
+// runInterruptible runs c. c runs in its own process group, so a Ctrl-C
+// typed at the terminal reaches weg and not c: weg then stops c and exits
+// with status 130, as it did when c shared its group.
+func runInterruptible(c run.Cmd) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	err := run.Exec{}.Run(ctx, c)
+	if ctx.Err() != nil {
+		os.Exit(130)
+	}
+	return err
 }

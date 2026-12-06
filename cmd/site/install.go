@@ -8,10 +8,10 @@ import (
 	"github.com/gavindsouza/weg/internal/completion"
 	"github.com/gavindsouza/weg/internal/config"
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
+	"github.com/gavindsouza/weg/internal/frappe"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/services"
 	"github.com/gavindsouza/weg/internal/state"
-	"github.com/gavindsouza/weg/tools"
 	"github.com/spf13/cobra"
 )
 
@@ -87,11 +87,14 @@ func runInstall(cmd *cobra.Command, args []string) error {
 	if _, err := services.StartDatabase(benchPath); err != nil {
 		return err
 	}
-	benchCmd := tools.FrappeCmd(benchPath, "frappe", "--site", siteName, "install-app", appName)
+	benchCmd, err := frappe.BenchCommand("", benchPath, []string{"frappe", "--site", siteName, "install-app", appName})
+	if err != nil {
+		return err
+	}
 	benchCmd.Stdout = os.Stdout
 	benchCmd.Stderr = os.Stderr
 
-	if err := benchCmd.Run(); err != nil {
+	if err := runInterruptible(benchCmd); err != nil {
 		return fmt.Errorf("failed to install app: %w", err)
 	}
 

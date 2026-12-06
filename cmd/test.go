@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/gavindsouza/weg/internal/config"
+	"github.com/gavindsouza/weg/internal/frappe"
 	"github.com/gavindsouza/weg/tools"
 	"github.com/spf13/cobra"
 )
@@ -204,17 +206,21 @@ func runSingleTest(benchPath, appName, site, version string, args []string) erro
 	cmdArgs := []string{"frappe", "--site", site, "run-tests", "--app", appName}
 	cmdArgs = append(cmdArgs, args...)
 
-	testCommand := tools.FrappeCmd(benchPath, cmdArgs...)
+	testCommand, err := frappe.BenchCommand("", benchPath, cmdArgs)
+	if err != nil {
+		return err
+	}
 	testCommand.Stdout = os.Stdout
 	testCommand.Stderr = os.Stderr
 	testCommand.Stdin = os.Stdin
+	testCommand.Foreground = true
 
 	// Set environment for specific version if needed
 	if version != "" {
 		testCommand.Env = withEnv(testCommand.Env, fmt.Sprintf("FRAPPE_VERSION=%s", version))
 	}
 
-	return testCommand.Run()
+	return runInterruptible(testCommand)
 }
 
 // withEnv appends to a command's env without dropping the inherited one
@@ -258,20 +264,27 @@ func runVersionTest(benchPath, appName, site, version string, args []string) tes
 	cmdArgs := []string{"frappe", "--site", site, "run-tests", "--app", appName}
 	cmdArgs = append(cmdArgs, args...)
 
-	testCommand := tools.FrappeCmd(versionBenchPath, cmdArgs...)
+	testCommand, err := frappe.BenchCommand("", versionBenchPath, cmdArgs)
+	if err != nil {
+		result.Error = err
+		return result
+	}
 	if version != "" {
 		testCommand.Env = withEnv(testCommand.Env, fmt.Sprintf("FRAPPE_VERSION=%s", version))
 	}
 
 	if testParallel {
-		output, err := testCommand.CombinedOutput()
-		result.Output = string(output)
+		var output bytes.Buffer
+		testCommand.Stdout = &output
+		testCommand.Stderr = &output
+		err := runInterruptible(testCommand)
+		result.Output = output.String()
 		result.Error = err
 		result.Success = err == nil
 	} else {
 		testCommand.Stdout = os.Stdout
 		testCommand.Stderr = os.Stderr
-		err := testCommand.Run()
+		err := runInterruptible(testCommand)
 		result.Error = err
 		result.Success = err == nil
 	}

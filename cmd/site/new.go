@@ -9,10 +9,10 @@ import (
 
 	"github.com/gavindsouza/weg/internal/config"
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
+	"github.com/gavindsouza/weg/internal/frappe"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/services"
 	"github.com/gavindsouza/weg/internal/state"
-	"github.com/gavindsouza/weg/tools"
 	"github.com/spf13/cobra"
 )
 
@@ -98,11 +98,14 @@ func runNew(cmd *cobra.Command, args []string) error {
 	cmdArgs := []string{"frappe", "new-site", siteName, "--admin-password", adminPassword,
 		"--db-root-username", "root", "--db-root-password", dbRootPass, "--db-socket", mysqlSocket}
 
-	benchCmd := tools.FrappeCmd(benchPath, cmdArgs...)
+	benchCmd, err := frappe.BenchCommand("", benchPath, cmdArgs)
+	if err != nil {
+		return err
+	}
 	benchCmd.Stdout = os.Stdout
 	benchCmd.Stderr = os.Stderr
 
-	if err := benchCmd.Run(); err != nil {
+	if err := runInterruptible(benchCmd); err != nil {
 		return fmt.Errorf("failed to create site: %w", err)
 	}
 
@@ -110,11 +113,14 @@ func runNew(cmd *cobra.Command, args []string) error {
 	for _, appName := range installApps {
 		output.Infof("Installing %s on %s...", appName, siteName)
 
-		installCmd := tools.FrappeCmd(benchPath, "frappe", "--site", siteName, "install-app", appName)
+		installCmd, err := frappe.BenchCommand("", benchPath, []string{"frappe", "--site", siteName, "install-app", appName})
+		if err != nil {
+			return err
+		}
 		installCmd.Stdout = os.Stdout
 		installCmd.Stderr = os.Stderr
 
-		if err := installCmd.Run(); err != nil {
+		if err := runInterruptible(installCmd); err != nil {
 			output.Warningf("failed to install %s: %v", appName, err)
 		}
 	}

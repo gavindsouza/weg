@@ -2,16 +2,20 @@ package site
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
 
-	"github.com/gavindsouza/weg/internal/api"
 	"github.com/gavindsouza/weg/internal/config"
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
+	"github.com/gavindsouza/weg/internal/frappe"
 	"github.com/gavindsouza/weg/internal/output"
+	"github.com/gavindsouza/weg/internal/run"
 	"github.com/gavindsouza/weg/internal/state"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -116,37 +120,15 @@ func runPassword(cmd *cobra.Command, args []string) error {
 
 	output.Infof("Setting password for %s on %s...", user, site)
 
-	// Execute password update
-	executor := api.NewExecutor(benchPath, site, "Administrator")
-
-	// Build the script to update password
-	script := fmt.Sprintf(`import frappe
-import json
-import os
-
-os.chdir('%s')
-frappe.init(site='%s')
-frappe.connect()
-
-try:
-    from frappe.utils.password import update_password
-    update_password('%s', '%s', logout_all_sessions=%s)
-    frappe.db.commit()
-    print(json.dumps({"success": True, "data": "password updated"}))
-except Exception as ex:
-    frappe.db.rollback()
-    print(json.dumps({"success": False, "error": str(ex)}))
-finally:
-    frappe.destroy()
-`, filepath.Join(benchPath, "sites"), site, user, escapeForPython(password), pythonBool(passwordLogout))
-
-	apiResult, err := executor.ExecuteRaw(script)
-	if err != nil {
-		return fmt.Errorf("failed to set password: %w", err)
+	// Frappe's own set-password command takes the user and password as
+	// arguments, so they travel as data rather than inside Python source.
+	frappeArgs := []string{"frappe", "--site", site, "set-password"}
+	if passwordLogout {
+		frappeArgs = append(frappeArgs, "--logout-all-sessions")
 	}
-
-	if !apiResult.Success {
-		return fmt.Errorf("failed to set password: %s", apiResult.Error)
+	frappeArgs = append(frappeArgs, "--", user, password)
+	if err := runFrappeQuiet(benchPath, frappeArgs...); err != nil {
+		return fmt.Errorf("failed to set password: %w", err)
 	}
 
 	output.Printf("Password updated for %s", user)
@@ -191,16 +173,34 @@ func promptPassword(user string) (string, error) {
 	return strings.TrimSpace(password), nil
 }
 
-func escapeForPython(s string) string {
-	// Escape single quotes and backslashes for Python string
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, `'`, `\'`)
-	return s
+// runFrappeQuiet runs a bench_helper command in the bench with its output
+// captured; a failure carries the output.
+func runFrappeQuiet(benchPath string, args ...string) error {
+	c, err := frappe.BenchCommand("", benchPath, args)
+	if err != nil {
+		return err
+	}
+	var out bytes.Buffer
+	c.Stdout = &out
+	c.Stderr = &out
+	if err := runInterruptible(c); err != nil {
+		if msg := strings.TrimSpace(out.String()); msg != "" {
+			return fmt.Errorf("%w: %s", err, msg)
+		}
+		return err
+	}
+	return nil
 }
 
-func pythonBool(b bool) string {
-	if b {
-		return "True"
+// runInterruptible runs c. c runs in its own process group, so a Ctrl-C
+// typed at the terminal reaches weg and not c: weg then stops c and exits
+// with status 130, as it did when c shared its group.
+func runInterruptible(c run.Cmd) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	err := run.Exec{}.Run(ctx, c)
+	if ctx.Err() != nil {
+		os.Exit(130)
 	}
-	return "False"
+	return err
 }

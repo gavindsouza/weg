@@ -1,17 +1,21 @@
 package app
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 
-	"github.com/gavindsouza/weg/internal/api"
 	"github.com/gavindsouza/weg/internal/completion"
 	"github.com/gavindsouza/weg/internal/config"
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
+	"github.com/gavindsouza/weg/internal/frappe"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/prompt"
+	"github.com/gavindsouza/weg/internal/run"
 	"github.com/gavindsouza/weg/internal/state"
 	"github.com/spf13/cobra"
 )
@@ -104,41 +108,18 @@ func runReinstall(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	executor := api.NewExecutor(benchPath, site, "Administrator")
-
-	// First, uninstall the app
+	// Frappe's own uninstall-app, install-app and clear-cache commands take
+	// the site and app as arguments, so they travel as data rather than
+	// inside Python source.
 	output.Infof("Uninstalling %s from %s...", appName, site)
 
-	uninstallScript := fmt.Sprintf(`import frappe
-import json
-import os
-
-os.chdir('%s')
-frappe.init(site='%s')
-frappe.connect()
-
-try:
-    from frappe.installer import remove_app
-    remove_app('%s', dry_run=False, yes=True)
-    frappe.db.commit()
-    print(json.dumps({"success": True}))
-except Exception as ex:
-    frappe.db.rollback()
-    print(json.dumps({"success": False, "error": str(ex)}))
-finally:
-    frappe.destroy()
-`, filepath.Join(benchPath, "sites"), site, appName)
-
-	uninstallResult, err := executor.ExecuteRaw(uninstallScript)
+	uninstallOutput, err := frappeOutput(benchPath, "frappe", "--site", site, "uninstall-app", appName, "--yes")
 	if err != nil {
 		return fmt.Errorf("failed to uninstall app: %w", err)
 	}
 
-	if !uninstallResult.Success {
-		// If uninstall fails because app isn't installed, continue
-		if !strings.Contains(uninstallResult.Error, "not installed") {
-			return fmt.Errorf("failed to uninstall app: %s", uninstallResult.Error)
-		}
+	// uninstall-app reports an app the site does not have and exits 0.
+	if strings.Contains(uninstallOutput, "not installed") {
 		output.Infof("App %s was not installed, proceeding with install...", appName)
 	} else {
 		output.Successf("Uninstalled %s", appName)
@@ -147,57 +128,47 @@ finally:
 	// Now, install the app
 	output.Infof("Installing %s on %s...", appName, site)
 
-	installScript := fmt.Sprintf(`import frappe
-import json
-import os
-
-os.chdir('%s')
-frappe.init(site='%s')
-frappe.connect()
-
-try:
-    from frappe.installer import install_app
-    install_app('%s')
-    frappe.db.commit()
-    print(json.dumps({"success": True}))
-except Exception as ex:
-    frappe.db.rollback()
-    print(json.dumps({"success": False, "error": str(ex)}))
-finally:
-    frappe.destroy()
-`, filepath.Join(benchPath, "sites"), site, appName)
-
-	installResult, err := executor.ExecuteRaw(installScript)
-	if err != nil {
+	if _, err := frappeOutput(benchPath, "frappe", "--site", site, "install-app", appName); err != nil {
 		return fmt.Errorf("failed to install app: %w", err)
-	}
-
-	if !installResult.Success {
-		return fmt.Errorf("failed to install app: %s", installResult.Error)
 	}
 
 	// Clear cache after reinstall
 	output.Info("Clearing cache...")
 
-	clearScript := fmt.Sprintf(`import frappe
-import json
-import os
-
-os.chdir('%s')
-frappe.init(site='%s')
-frappe.connect()
-
-try:
-    frappe.clear_cache()
-    print(json.dumps({"success": True}))
-except Exception as ex:
-    print(json.dumps({"success": False, "error": str(ex)}))
-finally:
-    frappe.destroy()
-`, filepath.Join(benchPath, "sites"), site)
-
-	executor.ExecuteRaw(clearScript) // Ignore errors
+	_, _ = frappeOutput(benchPath, "frappe", "--site", site, "clear-cache") // Ignore errors
 
 	output.Successf("Reinstalled %s on %s", appName, site)
 	return nil
+}
+
+// frappeOutput runs a bench_helper command in the bench and returns its
+// combined output; a failure carries the output.
+func frappeOutput(benchPath string, args ...string) (string, error) {
+	c, err := frappe.BenchCommand("", benchPath, args)
+	if err != nil {
+		return "", err
+	}
+	var out bytes.Buffer
+	c.Stdout = &out
+	c.Stderr = &out
+	if err := runInterruptible(c); err != nil {
+		if msg := strings.TrimSpace(out.String()); msg != "" {
+			return out.String(), fmt.Errorf("%w: %s", err, msg)
+		}
+		return out.String(), err
+	}
+	return out.String(), nil
+}
+
+// runInterruptible runs c. c runs in its own process group, so a Ctrl-C
+// typed at the terminal reaches weg and not c: weg then stops c and exits
+// with status 130, as it did when c shared its group.
+func runInterruptible(c run.Cmd) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	err := run.Exec{}.Run(ctx, c)
+	if ctx.Err() != nil {
+		os.Exit(130)
+	}
+	return err
 }

@@ -1,11 +1,13 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -13,8 +15,9 @@ import (
 	"time"
 
 	"github.com/gavindsouza/weg/internal/config"
+	"github.com/gavindsouza/weg/internal/frappe"
 	"github.com/gavindsouza/weg/internal/output"
-	"github.com/gavindsouza/weg/tools"
+	"github.com/gavindsouza/weg/internal/run"
 	"gopkg.in/yaml.v3"
 )
 
@@ -197,10 +200,13 @@ func DropSite(benchPath, name, rootPassword string, dropArgs ...string) error {
 	}
 
 	args := append([]string{"frappe", "drop-site", name, "--force", "--db-root-password", rootPassword}, dropArgs...)
-	cmd := tools.FrappeCmd(benchPath, args...)
+	cmd, err := frappe.BenchCommand("", benchPath, args)
+	if err != nil {
+		return err
+	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	if dropErr := cmd.Run(); dropErr != nil {
+	if dropErr := runInterruptible(cmd); dropErr != nil {
 		var conf struct {
 			DBName string `json:"db_name"`
 			DBUser string `json:"db_user"`
@@ -539,4 +545,17 @@ func WriteProcessCompose(benchPath string, config *ProcessComposeConfig) error {
 func GenerateAndWrite(opts ComposeOptions) error {
 	config := GenerateProcessCompose(opts)
 	return WriteProcessCompose(opts.BenchPath, config)
+}
+
+// runInterruptible runs c. c runs in its own process group, so a Ctrl-C
+// typed at the terminal reaches weg and not c: weg then stops c and exits
+// with status 130, as it did when c shared its group.
+func runInterruptible(c run.Cmd) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	err := run.Exec{}.Run(ctx, c)
+	if ctx.Err() != nil {
+		os.Exit(130)
+	}
+	return err
 }

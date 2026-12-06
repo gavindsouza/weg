@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gavindsouza/weg/internal/api"
 	"github.com/gavindsouza/weg/internal/completion"
 	"github.com/gavindsouza/weg/internal/config"
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
@@ -151,25 +150,7 @@ func runRestore(cmd *cobra.Command, args []string) error {
 	// Clear cache
 	if restoreClearCache {
 		output.Print("  Clearing cache...")
-		executor := api.NewExecutor(benchPath, site, "Administrator")
-		script := fmt.Sprintf(`import frappe
-import json
-import os
-
-os.chdir('%s')
-frappe.init(site='%s')
-frappe.connect()
-
-try:
-    frappe.clear_cache()
-    print(json.dumps({"success": True}))
-except Exception as ex:
-    print(json.dumps({"success": False, "error": str(ex)}))
-finally:
-    frappe.destroy()
-`, filepath.Join(benchPath, "sites"), site)
-
-		if _, err := executor.ExecuteRaw(script); err != nil {
+		if err := runFrappeQuiet(benchPath, "frappe", "--site", site, "clear-cache"); err != nil {
 			output.Warningf("failed to clear cache: %v", err)
 		}
 	}
