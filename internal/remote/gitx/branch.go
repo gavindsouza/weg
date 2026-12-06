@@ -80,6 +80,20 @@ func (g Git) RemoteRefs(ctx context.Context, dir, suffix string) ([]Ref, error) 
 	return refs, nil
 }
 
+// CheckBranchName refuses name unless git takes it, unchanged, as a branch
+// name.
+func (g Git) CheckBranchName(ctx context.Context, dir, name string) error {
+	refusal := errs.Failure(errs.CodeUnsafeArgument, fmt.Sprintf("%q is not a valid git branch name", name), nil)
+	if name == "" || strings.HasPrefix(name, "-") {
+		return refusal
+	}
+	out, err := g.r.Output(ctx, g.cmd(dir, "check-ref-format", "--branch", name))
+	if err != nil || strings.TrimSpace(string(out)) != name {
+		return refusal
+	}
+	return nil
+}
+
 // CreateRef points the full ref name ref at sha, failing if ref exists.
 func (g Git) CreateRef(ctx context.Context, dir, ref, sha string) error {
 	if err := errors.Join(checkRef(ref), checkRev(sha)); err != nil {

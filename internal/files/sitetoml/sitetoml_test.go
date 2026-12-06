@@ -99,6 +99,9 @@ func TestSaveMatchesEncoder(t *testing.T) {
 	if !bytes.Equal(got, want.Bytes()) {
 		t.Errorf("Save wrote\n%s\nwant\n%s", got, want.Bytes())
 	}
+	if encoded, encErr := c.Encode(); encErr != nil || !bytes.Equal(encoded, got) {
+		t.Errorf("Encode = %q, %v; want the bytes Save wrote", encoded, encErr)
+	}
 	if !bytes.Contains(got, []byte("cloned_at = 2026-01-02T03:04:05+01:00\n")) {
 		t.Errorf("cloned_at is not a TOML datetime:\n%s", got)
 	}

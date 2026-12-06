@@ -51,6 +51,9 @@ const (
 	CodeSiteAuth = "site_auth"
 	// CodeSiteError is any other error status from the site (exit 1).
 	CodeSiteError = "site_error"
+	// CodeUncommittedChanges is a refusal (exit 3): a pull would change
+	// files with uncommitted changes.
+	CodeUncommittedChanges = "uncommitted_changes"
 )
 
 // Error is a failure with a stable code and an exit status.

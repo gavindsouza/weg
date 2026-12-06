@@ -6,6 +6,7 @@ package pull
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -307,9 +308,7 @@ func newHistoryRepoIn(t *testing.T, site *fakeHistorySite, lastSync time.Time, b
 		t.Fatal(err)
 	}
 	eng := newTestEngine(t)
-	if err := eng.writeAllEntities(dir, base, filepath.Join(dir, "modules.txt")); err != nil {
-		t.Fatal(err)
-	}
+	writeEntities(t, dir, base)
 	gitRun(t, dir, "add", "-A")
 	gitRun(t, dir, "commit", "-q", "-m", "chore(sync): scheduled export")
 	return &historyRepo{t: t, root: root, dir: dir, site: site, config: cfg, eng: eng}
@@ -322,32 +321,64 @@ func (r *historyRepo) pull(until time.Time, current []remote.Entity) error {
 }
 
 // pullContext runs the history pipeline once, under ctx, with the
-// repository's own writer only.
+// repository's own writer only, onto the export's site branch. The config's
+// last_sync then follows site.toml, where only a pull that lands moves it.
 func (r *historyRepo) pullContext(ctx context.Context, until time.Time, result *remote.FetchResult) error {
 	r.t.Helper()
 	client := remote.NewClient(r.site.server.URL, "key", "secret")
 	cfg := r.config
-	return r.eng.reconstructHistory(ctx, historyRun{
+	site, err := r.eng.openSiteRef(ctx, r.dir, cfg)
+	if err != nil {
+		return err
+	}
+	err = r.eng.reconstructHistory(ctx, historyRun{
 		dir:           r.dir,
 		siteURL:       cfg.Site.URL,
-		modulesFile:   filepath.Join(r.dir, "modules.txt"),
+		config:        cfg,
+		site:          site,
 		fetcher:       history.NewFetcher(client, cfg),
 		result:        result,
 		since:         cfg.Sync.LastSync,
 		until:         until,
 		fromCommitted: true,
-		recordSync: func() (func(), error) {
-			prev := cfg.Sync.LastSync
-			cfg.Sync.LastSync = until
-			restore := func() {
-				cfg.Sync.LastSync = prev
-				if err := cfg.Save(r.dir); err != nil {
-					r.t.Errorf("restore last_sync: %v", err)
-				}
-			}
-			return restore, cfg.Save(r.dir)
-		},
 	})
+	if saved, loadErr := remote.LoadSiteConfig(r.dir); loadErr == nil {
+		cfg.Sync.LastSync = saved.Sync.LastSync
+	}
+	return err
+}
+
+// snapshotPull runs a snapshot pull (--no-history) of result at until in
+// the export, as the command does from inside it.
+func (r *historyRepo) snapshotPull(until time.Time, result *remote.FetchResult) error {
+	r.t.Helper()
+	r.t.Chdir(r.dir)
+	eng := newTestEngine(r.t)
+	site, err := eng.openSiteRef(r.t.Context(), ".", r.config)
+	if err != nil {
+		return err
+	}
+	fetcher := history.NewFetcher(remote.NewClient(r.site.server.URL, "key", "secret"), r.config)
+	return eng.pullSnapshot(r.t.Context(), ".", r.config, site,
+		&fetched{fetcher: fetcher, result: result, syncedAt: until}, "")
+}
+
+// writeEntities writes entities and their modules.txt into the export at
+// dir, as a pull leaves them.
+func writeEntities(t *testing.T, dir string, entities []remote.Entity) {
+	t.Helper()
+	mods := make(map[string]bool)
+	for _, ent := range entities {
+		if err := export.WriteEntity(dir, ent); err != nil {
+			t.Fatal(err)
+		}
+		mods[ent.Module] = true
+	}
+	if len(entities) > 0 {
+		if err := export.WriteModules(filepath.Join(dir, export.ModulesFile), mods); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 type loggedCommit struct {
@@ -659,8 +690,11 @@ func TestReconstructHistoryPullUnknownTimeZone(t *testing.T) {
 	}
 }
 
-// A git failure while replaying stops the pull before the reconcile commit
-// and before last_sync is written, instead of being ignored.
+// A git failure is not ignored. The replay goes to the site branch and
+// never touches the index, so a stale index lock first stops the merge
+// that brings the site branch in: the pull fails, HEAD and the working
+// tree's site.toml are as they were, and the site branch holds the pulled
+// commits, as after a git fetch.
 func TestReconstructHistoryPullGitFailure(t *testing.T) {
 	site := newFakeHistorySite(t)
 	script := map[string]any{"doctype": "Server Script", "name": "Calc", "script": "x = 1"}
@@ -686,8 +720,15 @@ func TestReconstructHistoryPullGitFailure(t *testing.T) {
 		t.Fatalf("pull error = %v, want the git failure", err)
 	}
 	removeAll(t, filepath.Join(repo.dir, ".git", "index.lock"))
+	e, ok := errors.AsType[*errs.Error](err)
+	if !ok || e.Code != errs.CodeGit || !strings.Contains(e.Message, "git merge") {
+		t.Errorf("pull error = %v, want a git failure saying how to merge the site branch", err)
+	}
 	if head := gitRun(t, repo.dir, "rev-parse", "HEAD"); head != baseSHA {
 		t.Errorf("HEAD moved to %s despite the failure", head)
+	}
+	if n := gitRun(t, repo.dir, "rev-list", "--count", baseSHA+"..weg/site/test"); n != "2" {
+		t.Errorf("the site branch holds %s commits past the start, want the replayed one and the reconcile", n)
 	}
 	if after, _ := os.ReadFile(filepath.Join(repo.dir, ".weg", "site.toml")); string(after) != string(siteToml) {
 		t.Errorf("last_sync was written despite the failure")
@@ -753,10 +794,12 @@ func TestFormatGitDate(t *testing.T) {
 	}
 }
 
-// A failure partway through the replay rolls the commits it made back, so
-// a rerun starts from the same committed export and replays the window once,
-// instead of replaying it again on top of its own partial result.
-func TestReconstructHistoryPullRollsBackPartialReplay(t *testing.T) {
+// A pull that fails leaves the export as it was, so a rerun starts from
+// the same committed export and replays the window once, instead of
+// replaying it again on top of a partial result. Here an untracked file in
+// a directory where the site adds a document stops the pull (exit 3)
+// after the whole window was streamed; nothing of it is kept.
+func TestReconstructHistoryPullFailedPullLeavesExportUnchanged(t *testing.T) {
 	site := newFakeHistorySite(t)
 	calc := map[string]any{"doctype": "Server Script", "name": "Calc", "script": "x = 1"}
 	calcPath := "projects/server_script/calc.json"
@@ -784,13 +827,18 @@ func TestReconstructHistoryPullRollsBackPartialReplay(t *testing.T) {
 
 	// Something in the way of the second commit's file.
 	blocker := filepath.Join(repo.dir, newPath)
-	mkdirAll(t, filepath.Join(blocker, "x"))
+	mkdirAll(t, blocker)
+	writeFile(t, filepath.Join(blocker, "x"), []byte("mine\n"))
 	until := time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC)
-	if err := repo.pull(until, now); err == nil {
-		t.Fatal("pull succeeded despite the blocked path")
+	err := repo.pull(until, now)
+	if errs.ExitCode(err) != errs.ExitRefused {
+		t.Fatalf("pull error = %v, want a refusal for the blocked path", err)
 	}
 	if head := gitRun(t, repo.dir, "rev-parse", "HEAD"); head != baseSHA {
-		t.Fatalf("HEAD = %s, want the replay rolled back to %s", head, baseSHA)
+		t.Fatalf("HEAD = %s, want it left at %s", head, baseSHA)
+	}
+	if refs := gitRun(t, repo.dir, "for-each-ref", "refs/heads/weg", "refs/weg"); refs != "" {
+		t.Fatalf("the failed pull left refs behind:\n%s", refs)
 	}
 	// The export is back as committed: no replayed content left in the
 	// working tree or the index, last_sync unchanged.
@@ -839,6 +887,13 @@ func TestReconstructHistoryPullKeepsStagedWorkOutOfReplay(t *testing.T) {
 	log := repo.log(baseSHA)
 	if len(log) == 0 || log[0].author != "A" || strings.Join(log[0].files, ",") != path {
 		t.Fatalf("replayed commit = %+v, want only %s", log, path)
+	}
+	// Nor does the reconcile commit take it in: it stays staged.
+	if repo.inHead("HEAD", "notes.txt") {
+		t.Error("notes.txt was committed by the pull")
+	}
+	if st := gitRun(t, repo.dir, "status", "--porcelain", "--", "notes.txt"); st != "A  notes.txt" {
+		t.Errorf("status of notes.txt = %q, want it still staged", st)
 	}
 }
 

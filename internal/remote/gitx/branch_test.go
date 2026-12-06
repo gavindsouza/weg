@@ -356,3 +356,22 @@ func TestChunkArgsStaysWithinTheBudget(t *testing.T) {
 		t.Errorf("chunkArgs(nil) = %q", got)
 	}
 }
+
+func TestCheckBranchName(t *testing.T) {
+	fastImportEnv(t)
+	dir := gitRepo(t)
+	g := New(run.Exec{})
+	for _, name := range []string{"weg/site/catalog", "weg/site/my_site", "weg/site/a-b.c"} {
+		if err := g.CheckBranchName(t.Context(), dir, name); err != nil {
+			t.Errorf("CheckBranchName(%q) = %v, want it accepted", name, err)
+		}
+	}
+	for _, name := range []string{
+		"", "-x", "weg/site/a..b", "weg/site/x.lock", "weg/site/a b", "weg/site/@{-1}", "weg/site/",
+	} {
+		err := g.CheckBranchName(t.Context(), dir, name)
+		if e, ok := errors.AsType[*errs.Error](err); !ok || e.Code != errs.CodeUnsafeArgument {
+			t.Errorf("CheckBranchName(%q) = %v, want it refused", name, err)
+		}
+	}
+}

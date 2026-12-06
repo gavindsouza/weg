@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -118,8 +119,9 @@ func (f *FastImport) Commit(ctx context.Context, c ReplayCommit) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	writes := append(slices.Clip(c.Writes), c.State...)
 	undo := map[string]*entry{}
-	made, err := f.apply(c, files, undo)
+	made, err := f.apply(c.Removed, writes, files, undo)
 	if err == nil && made {
 		err = f.emit(ctx, c, removed, files)
 	}
@@ -127,7 +129,7 @@ func (f *FastImport) Commit(ctx context.Context, c ReplayCommit) (bool, error) {
 		f.rollback(undo)
 		return false, fmt.Errorf("replay %s: %w", c.Label, err)
 	}
-	f.record(c)
+	f.record(c.Removed, writes)
 	if made {
 		f.commits++
 	}
@@ -325,7 +327,8 @@ func (f *FastImport) hashBlobs(ctx context.Context, paths, oids []string) error 
 }
 
 // check refuses a commit git could not record, before
-// anything changes, and returns its quoted removals and files.
+// anything changes, and returns its quoted removals and files: its Writes,
+// then its State.
 func (f *FastImport) check(c ReplayCommit) ([]string, []importFile, error) {
 	removed := make([]string, len(c.Removed))
 	for i, p := range c.Removed {
@@ -335,17 +338,21 @@ func (f *FastImport) check(c ReplayCommit) ([]string, []importFile, error) {
 		}
 		removed[i] = q
 	}
-	files := make([]importFile, len(c.Writes))
-	for i, w := range c.Writes {
+	files := make([]importFile, 0, len(c.Writes)+len(c.State))
+	for i, w := range append(slices.Clip(c.Writes), c.State...) {
 		if w.Mode != ModeFile {
 			return nil, nil, errs.Failure(errs.CodeUnsafeArgument,
 				fmt.Sprintf("refusing to write %s with mode %o: a replay writes only plain files", w.Path, w.Mode), nil)
 		}
-		q, err := f.quote(w.Path)
+		quote := f.quote
+		if i >= len(c.Writes) {
+			quote = f.quoteState
+		}
+		q, err := quote(w.Path)
 		if err != nil {
 			return nil, nil, err
 		}
-		files[i] = importFile{path: q, mode: ModeFile, data: w.Data}
+		files = append(files, importFile{path: q, mode: ModeFile, data: w.Data})
 	}
 	return removed, files, nil
 }
@@ -362,24 +369,37 @@ func (f *FastImport) quote(rel string) (string, error) {
 	return quotePath(f.prefix + rel)
 }
 
-// apply applies c's removals, then its writes, to cur, saving each path's
-// earlier entry in undo, sets each file's mode, and reports whether any
-// path's presence, mode or bytes changed. It refuses a commit that turns a
-// file of the tip into a directory, which git commit --only cannot record.
-func (f *FastImport) apply(c ReplayCommit, files []importFile, undo map[string]*entry) (bool, error) {
-	for _, p := range c.Removed {
+// quoteState checks that rel names a file inside StateDir, and quotes it
+// with dir's prefix for the stream.
+func (f *FastImport) quoteState(rel string) (string, error) {
+	rest, ok := strings.CutPrefix(rel, StateDir+"/")
+	if !ok || rest == "" || !filepath.IsLocal(rel) || filepath.Clean(rel) != rel {
+		return "", errs.Failure(errs.CodeUnsafeArgument,
+			fmt.Sprintf("refusing state path %q: it is not a file inside %s", rel, StateDir), nil)
+	}
+	return quotePath(f.prefix + rel)
+}
+
+// apply applies a commit's removals, then its writes, to cur, saving each
+// path's earlier entry in undo, sets each file's mode, and reports whether
+// any path's presence, mode or bytes changed. It refuses a commit that turns
+// a file of the tip into a directory, which git commit --only cannot record.
+func (f *FastImport) apply(
+	removed []string, writes []FileWrite, files []importFile, undo map[string]*entry,
+) (bool, error) {
+	for _, p := range removed {
 		if err := f.remove(p, undo); err != nil {
 			return false, err
 		}
 	}
-	for i, w := range c.Writes {
+	for i, w := range writes {
 		if err := f.write(w, &files[i], undo); err != nil {
 			return false, err
 		}
 	}
 	// git commit --only lists a removed file of the tip among its paths and
 	// fails to add it once a write in the same commit made it a directory.
-	for _, p := range c.Removed {
+	for _, p := range removed {
 		if undo[p] != nil && f.dirs[p] > 0 {
 			return false, refusal(p, "a file cannot become a directory within one commit")
 		}
@@ -486,13 +506,13 @@ func (f *FastImport) countParents(p string, n int) {
 	}
 }
 
-// record notes the paths c wrote and removed, made or not.
-func (f *FastImport) record(c ReplayCommit) {
-	for _, p := range c.Removed {
+// record notes the paths a commit wrote and removed, made or not.
+func (f *FastImport) record(removed []string, writes []FileWrite) {
+	for _, p := range removed {
 		f.touched[p] = true
 		delete(f.final, p)
 	}
-	for _, w := range c.Writes {
+	for _, w := range writes {
 		f.touched[w.Path], f.written[w.Path] = true, true
 		f.final[w.Path] = w.Data
 	}

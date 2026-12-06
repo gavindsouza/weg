@@ -34,6 +34,12 @@ func Segment(name string) string {
 	return s
 }
 
+// SiteBranch is the branch an export keeps the site's state on, like a
+// remote-tracking branch, for the site called name.
+func SiteBranch(name string) string {
+	return "weg/site/" + Segment(name)
+}
+
 // FilePath constructs the file path for an entity: <module>/<type>/<name>.json,
 // or <module>/<type>/<name>/<name>.json for a type the registry files in a
 // folder per document.

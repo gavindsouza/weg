@@ -21,10 +21,14 @@ import (
 // the export dir in it and the start commit ("" for an unborn branch).
 type startSetup func(t *testing.T, root string) (dir, start string)
 
+// scenarioRef is the site branch the replay scenarios write to.
+const scenarioRef = "refs/heads/weg/site/scenario"
+
 // replayScenario builds the start under a temp root, records commits with
-// the fast-import writer and checks the tip against its pin. When a commit
-// is refused, the writer is aborted and the export must still be as it
-// started.
+// the fast-import writer onto a site branch that starts at the start commit,
+// and checks the branch's tip against its pin. Nothing but that branch
+// changes. When a commit is refused, the writer is discarded and the export
+// must still be as it started, with no branch made.
 func replayScenario(t *testing.T, setup startSetup, commits []gitx.ReplayCommit) {
 	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
@@ -35,12 +39,12 @@ func replayScenario(t *testing.T, setup startSetup, commits []gitx.ReplayCommit)
 	dir, start := setup(t, root)
 	before := exportState(t, root)
 	ctx := t.Context()
-	w := newTestEngine(t).git.FastImport(dir, start)
+	w := newTestEngine(t).git.FastImportRef(dir, scenarioRef, start, false)
 	for i, c := range commits {
 		if _, err := w.Commit(ctx, c); err != nil {
 			t.Logf("commit %d failed: %v", i, err)
-			if err := w.Abort(ctx); err != nil {
-				t.Fatalf("Abort: %v", err)
+			if err := w.Discard(ctx); err != nil {
+				t.Fatalf("Discard: %v", err)
 			}
 			requireSameState(t, before, exportState(t, root))
 			tip := gitRun(t, root, "rev-parse", "HEAD")
@@ -49,12 +53,17 @@ func replayScenario(t *testing.T, setup startSetup, commits []gitx.ReplayCommit)
 			return
 		}
 	}
-	if _, err := w.Finish(ctx); err != nil {
-		t.Fatalf("Finish: %v", err)
+	if _, err := w.End(ctx); err != nil {
+		t.Fatalf("End: %v", err)
 	}
-	tip := gitRun(t, root, "rev-parse", "HEAD")
+	if err := w.Publish(ctx); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	tip := gitRun(t, root, "rev-parse", scenarioRef)
 	t.Logf("tip %s", tip)
 	checkPinnedTip(t, tip)
+	gitRun(t, root, "update-ref", "-d", scenarioRef)
+	requireSameState(t, before, exportState(t, root))
 }
 
 // initRepo makes root a repository on main with the replay's identity and

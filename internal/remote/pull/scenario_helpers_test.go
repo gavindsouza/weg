@@ -132,8 +132,8 @@ func inCache(rel string) bool {
 		strings.HasSuffix(rel, "/"+tmp) || strings.Contains(rel, "/"+tmp+"/")
 }
 
-// A clone replays the whole history from nothing onto an unborn branch
-// and reaches the pinned tip.
+// A clone replays the whole history from nothing onto the site branch,
+// checks it out on an unborn branch and reaches the pinned tip.
 func TestCloneReplayScenario(t *testing.T) {
 	fx := newReconstructFixture(t)
 	dir := t.TempDir()
@@ -143,24 +143,20 @@ func TestCloneReplayScenario(t *testing.T) {
 	gitRun(t, dir, "config", "commit.gpgsign", "false")
 	cfg := remote.NewSiteConfig(fixedSiteURL, "test")
 	cfg.Site.ClonedAt = fixedClonedAt
-	cfg.Sync.LastSync = fx.until
-	if err := cfg.Save(dir); err != nil {
-		t.Fatal(err)
-	}
-	if err := export.WriteStateIgnore(dir); err != nil {
-		t.Fatal(err)
-	}
-	if err := export.CreateModules(filepath.Join(dir, export.ModulesFile)); err != nil {
+	eng := newTestEngine(t)
+	site, err := eng.newSiteRef(t.Context(), dir, cfg)
+	if err != nil {
 		t.Fatal(err)
 	}
 	client := remote.NewClient(fx.repo.site.server.URL, "key", "secret")
-	err := newTestEngine(t).reconstructHistory(t.Context(), historyRun{
-		dir:         dir,
-		siteURL:     fixedSiteURL,
-		modulesFile: filepath.Join(dir, export.ModulesFile),
-		fetcher:     history.NewFetcher(client, cfg),
-		result:      &remote.FetchResult{Entities: fx.current},
-		until:       fx.until,
+	err = eng.reconstructHistory(t.Context(), historyRun{
+		dir:     dir,
+		siteURL: fixedSiteURL,
+		config:  cfg,
+		site:    site,
+		fetcher: history.NewFetcher(client, cfg),
+		result:  &remote.FetchResult{Entities: fx.current},
+		until:   fx.until,
 	})
 	if err != nil {
 		t.Fatalf("clone: %v", err)

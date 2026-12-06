@@ -17,13 +17,20 @@ type FileWrite struct {
 	Data []byte
 }
 
+// StateDir is the export's directory for weg's own files. Only a
+// commit's State writes may name a path in it.
+const StateDir = ".weg"
+
 // ReplayCommit is one replayed commit: Removed is applied first, then
-// Writes.
+// Writes, then State.
 type ReplayCommit struct {
 	Author  string // "Name <email>" as git commit --author takes it; "" means the configured author
 	Date    string // RFC 3339 with the site's offset (author and committer date); "" means now
 	Message string // before git's message cleanup
 	Removed []string
 	Writes  []FileWrite
-	Label   string // the Version it came from, for errors
+	// State writes weg's own files under StateDir, such as site.toml. Site
+	// content never goes there, so Removed and Writes refuse such paths.
+	State []FileWrite
+	Label string // the Version it came from, for errors
 }

@@ -4,6 +4,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 package pull
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
@@ -242,11 +244,7 @@ func (sc *removalScenario) pull(t *testing.T, mode string) {
 		}
 		return
 	}
-	t.Chdir(repo.dir)
-	fetcher := history.NewFetcher(remote.NewClient(sc.site.server.URL, "key", "secret"), repo.config)
-	result := &remote.FetchResult{Entities: sc.current}
-	err := newTestEngine(t).pullSnapshot(t.Context(), ".", repo.config, fetcher, result, deletionsUntil, "")
-	if err != nil {
+	if err := repo.snapshotPull(deletionsUntil, &remote.FetchResult{Entities: sc.current}); err != nil {
 		t.Fatalf("snapshot pull: %v", err)
 	}
 }
@@ -944,10 +942,7 @@ func TestPullKeepsWhatTheSiteStillHas(t *testing.T) {
 		if mode == "history" {
 			err = repo.pull(deletionsUntil, nil)
 		} else {
-			t.Chdir(repo.dir)
-			fetcher := history.NewFetcher(remote.NewClient(site.server.URL, "key", "secret"), repo.config)
-			err = newTestEngine(t).pullSnapshot(t.Context(), ".", repo.config, fetcher, &remote.FetchResult{},
-				deletionsUntil.Add(time.Hour), "")
+			err = repo.snapshotPull(deletionsUntil.Add(time.Hour), &remote.FetchResult{})
 		}
 		if err != nil {
 			t.Fatalf("%s pull: %v", mode, err)
@@ -961,7 +956,9 @@ func TestPullKeepsWhatTheSiteStillHas(t *testing.T) {
 }
 
 // A deletion replayed from the trash says so when it takes a file with
-// local work not yet pushed.
+// local work not yet pushed. That work is committed here, so merging the
+// site branch stops at the modify/delete conflict, as git merge does: the
+// local commit stays, and the site branch holds the deletion.
 func TestPullWarnsWhenADeletionTakesLocalWork(t *testing.T) {
 	site := newFakeHistorySite(t)
 	gone := map[string]any{"doctype": "Server Script", "name": "Gone", "script": "g = 1"}
@@ -970,16 +967,26 @@ func TestPullWarnsWhenADeletionTakesLocalWork(t *testing.T) {
 		[]remote.Entity{entityAt(remote.EntityServerScript, "Gone", "Custom", gonePath, gone)})
 	writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")))
 	writeFile(t, filepath.Join(repo.dir, gonePath), []byte(`{"name": "Gone", "script": "g = 2"}`))
+	gitRun(t, repo.dir, "commit", "-q", "-am", "feat: local edit")
+	local := gitRun(t, repo.dir, "rev-parse", "HEAD")
 	site.deleted = []map[string]string{trashRow("d1", "Server Script", "Gone", "alice@example.com",
 		"2026-10-20 10:00:00.000000")}
 
-	if err := repo.pull(deletionsUntil, nil); err != nil {
-		t.Fatalf("pull: %v", err)
-	}
-	if repo.inHead("HEAD", gonePath) {
-		t.Errorf("%s is still committed", gonePath)
+	err := repo.pull(deletionsUntil, nil)
+	e, ok := errors.AsType[*errs.Error](err)
+	if !ok || e.Code != errs.CodeGit || !strings.Contains(e.Message, "conflict") {
+		t.Fatalf("pull error = %v, want the merge conflict", err)
 	}
 	if rec := recorded(t, repo.eng); !rec.has(EventWarn, gonePath+" was deleted on the site") {
 		t.Errorf("no warning about the local work in %s:\n%q", gonePath, rec.texts(EventWarn))
+	}
+	if head := gitRun(t, repo.dir, "rev-parse", "HEAD"); head != local {
+		t.Errorf("HEAD = %s, want the local commit %s while the merge is unresolved", head, local)
+	}
+	if repo.inHead("weg/site/test", gonePath) {
+		t.Errorf("the site branch still holds %s", gonePath)
+	}
+	if st := gitRun(t, repo.dir, "status", "--porcelain", "--", gonePath); st != "UD "+gonePath {
+		t.Errorf("status of %s = %q, want the modify/delete conflict", gonePath, st)
 	}
 }

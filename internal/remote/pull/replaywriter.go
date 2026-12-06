@@ -14,18 +14,20 @@ import (
 	"github.com/gavindsouza/weg/internal/remote/history"
 )
 
-// replayWriter records a history replay's commits in an export. Commits
-// arrive in order, on top of the start commit the writer was made with.
-// *gitx.FastImport satisfies it.
+// replayWriter records a replay's commits on the export's site branch.
+// Commits arrive in order, on top of the start commit the writer was made
+// with. *gitx.FastImport in ref mode satisfies it.
 //
-// Finish moves the branch to the last commit and brings the index and the
-// working tree to it, and returns the paths whose index entry or working
-// tree file it may have changed: none when it failed before changing
-// anything. Abort leaves them as they were before the first Commit.
+// Made counts the commits streamed so far. End ends the stream and returns
+// the replayed tip; Publish then moves the site branch there, and Discard
+// drops the replay instead. None of them touches HEAD, the index or the
+// working tree.
 type replayWriter interface {
 	Commit(ctx context.Context, c gitx.ReplayCommit) (made bool, err error)
-	Finish(ctx context.Context) (touched []string, err error)
-	Abort(ctx context.Context) error
+	Made() int
+	End(ctx context.Context) (tip string, err error)
+	Publish(ctx context.Context) error
+	Discard(ctx context.Context) error
 }
 
 // replayCommitOf turns a reconstructed commit into the commit a writer

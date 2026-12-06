@@ -1,0 +1,327 @@
+package pull
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gavindsouza/weg/internal/errs"
+	remote "github.com/gavindsouza/weg/internal/remote/site"
+)
+
+// The scenario export's site branch: the clone names the site after the
+// export's directory, "site".
+const (
+	siteBranch  = "weg/site/site"
+	siteRefName = "refs/heads/" + siteBranch
+	calcPath    = "projects/server_script/calc.json"
+	otherPath   = "projects/server_script/other.json"
+)
+
+// scriptDoc is a Server Script in the Projects module as the site holds it.
+func scriptDoc(name, script string) map[string]any {
+	return map[string]any{
+		"doctype": "Server Script", "name": name, "module": "Projects",
+		"script_type": "API", "api_method": strings.ToLower(name), "script": script,
+		"owner": "carol@example.com", "creation": "2025-03-01 08:00:00.000000",
+		"modified": "2025-03-01 08:00:00.000000",
+	}
+}
+
+// cloneScripts clones a site holding a Server Script per name, each with
+// the script "x = 1", and the extra documents keyed "<doctype>/<name>".
+func cloneScripts(t *testing.T, extra map[string]map[string]any, names ...string) *scenario {
+	t.Helper()
+	sc := newScenario(t)
+	sc.site.users = map[string]string{"bob@example.com": "Bob"}
+	for _, name := range names {
+		sc.site.docs["Server Script/"+name] = scriptDoc(name, "x = 1")
+	}
+	for key, doc := range extra {
+		sc.site.docs[key] = doc
+	}
+	if err := sc.clone(CloneOptions{}); err != nil {
+		t.Fatalf("clone: %v", err)
+	}
+	return sc
+}
+
+// editOnSite has Bob change the Calc Server Script's script on the site
+// now, to to, with the Version Frappe records for it.
+func (sc *scenario) editOnSite(to string) {
+	sc.t.Helper()
+	const name = "Calc"
+	from, _ := sc.site.docs["Server Script/"+name]["script"].(string)
+	berlin, err := time.LoadLocation(sc.site.timeZone)
+	if err != nil {
+		sc.t.Fatal(err)
+	}
+	sc.site.docs["Server Script/"+name] = scriptDoc(name, to)
+	sc.site.versions = append(sc.site.versions, remote.VersionRecord{
+		Name: "v-" + name + "-" + strings.ReplaceAll(to, " ", ""), RefDoctype: "Server Script", Docname: name,
+		Owner: "bob@example.com", Creation: time.Now().In(berlin).Format("2006-01-02 15:04:05.000000"),
+		Data: `{"changed":[["script",` + quoteJSON(from) + `,` + quoteJSON(to) + `]]}`,
+	})
+}
+
+func quoteJSON(s string) string { return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"` }
+
+// git runs git in the export and returns its trimmed output.
+func (sc *scenario) git(args ...string) string {
+	sc.t.Helper()
+	return gitRun(sc.t, sc.dir, args...)
+}
+
+// read returns the export file at the slash path rel.
+func (sc *scenario) read(rel string) string {
+	sc.t.Helper()
+	b, err := os.ReadFile(filepath.Join(sc.dir, filepath.FromSlash(rel)))
+	if err != nil {
+		sc.t.Fatal(err)
+	}
+	return string(b)
+}
+
+// write writes the export file at the slash path rel.
+func (sc *scenario) write(rel, data string) {
+	sc.t.Helper()
+	full := filepath.Join(sc.dir, filepath.FromSlash(rel))
+	mkdirAll(sc.t, filepath.Dir(full))
+	writeFile(sc.t, full, []byte(data))
+}
+
+// pushBaseline returns .weg/last_push_commit.
+func (sc *scenario) pushBaseline() string {
+	sc.t.Helper()
+	return strings.TrimSpace(sc.read(".weg/last_push_commit"))
+}
+
+// fullSnapshot is snapshot plus the commit HEAD names and every ref,
+// remote-tracking ones included. It logs the commit, a hash of the index
+// and the status, as the gate asks to see them.
+func (sc *scenario) fullSnapshot(label string) map[string]string {
+	sc.t.Helper()
+	s := sc.snapshot()
+	s["HEAD commit"] = sc.git("rev-parse", "HEAD")
+	s["all refs"] = sc.git("for-each-ref")
+	index := sc.git("ls-files", "-s")
+	status := sc.git("status", "--porcelain", "--untracked-files=all")
+	sc.t.Logf("%s: git rev-parse HEAD = %s", label, s["HEAD commit"])
+	sc.t.Logf("%s: git ls-files -s | sha256sum = %s", label, sha256Hex(index+"\n"))
+	sc.t.Logf("%s: git status --porcelain --untracked-files=all =\n%s", label, status)
+	return s
+}
+
+// sha256Hex is the hex SHA-256 of s, as sha256sum prints it.
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+// requireRefused fails the test unless err is a refusal (exit 3) with code.
+func requireRefused(t *testing.T, err error, code string) *errs.Error {
+	t.Helper()
+	ce, ok := errors.AsType[*errs.Error](err)
+	if !ok || ce.Code != code || errs.ExitCode(err) != errs.ExitRefused {
+		t.Fatalf("error = %v, want a refusal (exit %d) with code %s", err, errs.ExitRefused, code)
+	}
+	return ce
+}
+
+// A history clone leaves the site branch at HEAD: everything the clone
+// committed is the site's, and the push baseline names the same commit.
+func TestCloneCreatesSiteBranch(t *testing.T) {
+	sc := cloneScripts(t, nil, "Calc")
+	head := sc.git("rev-parse", "HEAD")
+	if tip := sc.git("rev-parse", siteBranch); tip != head {
+		t.Errorf("%s = %s, want HEAD %s", siteBranch, tip, head)
+	}
+	if base := sc.pushBaseline(); base != head {
+		t.Errorf(".weg/last_push_commit = %s, want HEAD %s", base, head)
+	}
+	if branch := sc.git("symbolic-ref", "--short", "HEAD"); strings.HasPrefix(branch, "weg/") {
+		t.Errorf("HEAD names %s; the clone checked out the site branch instead of a branch of its own", branch)
+	}
+}
+
+// A pull replays the site's edit onto the site branch and closes it with
+// the reconcile commit; with no local commits the working branch
+// fast-forwards to it.
+func TestPullFastForwardsToSiteBranch(t *testing.T) {
+	sc := cloneScripts(t, nil, "Calc")
+	siteStart := sc.git("rev-parse", siteBranch)
+	sc.editOnSite("x = 2")
+
+	if _, err := sc.pull(PullOptions{}); err != nil {
+		t.Fatalf("pull: %v", err)
+	}
+	tip := sc.git("rev-parse", siteBranch)
+	authors := sc.git("log", "--reverse", "--format=%an %s", siteStart+".."+tip)
+	if lines := strings.Split(authors, "\n"); len(lines) != 2 || !strings.HasPrefix(lines[0], "Bob ") ||
+		lines[1] != "Weg chore(sync): reconcile to current site state" {
+		t.Errorf("site branch gained:\n%s\nwant Bob's edit, then the reconcile commit", authors)
+	}
+	if head := sc.git("rev-parse", "HEAD"); head != tip {
+		t.Errorf("HEAD = %s, want the site tip %s (a fast-forward)", head, tip)
+	}
+	if base := sc.pushBaseline(); base != tip {
+		t.Errorf(".weg/last_push_commit = %s, want the site tip %s", base, tip)
+	}
+	if !strings.Contains(sc.read(calcPath), `"x = 2"`) {
+		t.Errorf("%s does not hold the site's edit:\n%s", calcPath, sc.read(calcPath))
+	}
+}
+
+// Committed local work survives a pull: the site branch is merged into
+// the working branch, so HEAD is a merge of the local commit and the site
+// tip holding both changes, and the push baseline leaves only the local
+// change to push.
+func TestPullMergesSiteBranchIntoLocalCommits(t *testing.T) {
+	sc := cloneScripts(t, nil, "Calc", "Other")
+	local := strings.Replace(sc.read(otherPath), `"x = 1"`, `"x = 9"`, 1)
+	sc.write(otherPath, local)
+	sc.git("commit", "-q", "-am", "feat: local edit")
+	localCommit := sc.git("rev-parse", "HEAD")
+	sc.editOnSite("x = 2")
+
+	if _, err := sc.pull(PullOptions{}); err != nil {
+		t.Fatalf("pull: %v", err)
+	}
+	tip := sc.git("rev-parse", siteBranch)
+	if parents := sc.git("rev-parse", "HEAD^1", "HEAD^2"); parents != localCommit+"\n"+tip {
+		t.Errorf("HEAD's parents are\n%s\nwant the local commit %s and the site tip %s", parents, localCommit, tip)
+	}
+	if !strings.Contains(sc.read(calcPath), `"x = 2"`) {
+		t.Errorf("the site's edit is missing from %s", calcPath)
+	}
+	if sc.read(otherPath) != local {
+		t.Errorf("the local edit of %s is gone:\n%s", otherPath, sc.read(otherPath))
+	}
+	base := sc.pushBaseline()
+	if base != tip {
+		t.Errorf(".weg/last_push_commit = %s, want the site tip %s", base, tip)
+	}
+	if diff := sc.git("diff", "--name-only", base, "HEAD"); diff != otherPath {
+		t.Errorf("git diff --name-only %s HEAD = %q, want only %s", base, diff, otherPath)
+	}
+}
+
+// An uncommitted edit to a file the site changed stops the pull before
+// anything changes: exit 3 with uncommitted_changes, naming the file, and
+// HEAD, every ref, the index, the status, every file, site.toml and the
+// push baseline exactly as they were.
+func TestPullRefusesDirtyAffectedPath(t *testing.T) {
+	sc := cloneScripts(t, nil, "Calc")
+	sc.editOnSite("x = 3")
+	sc.write(calcPath, strings.Replace(sc.read(calcPath), `"x = 1"`, `"x = mine"`, 1))
+	before := sc.fullSnapshot("before")
+
+	_, err := sc.pull(PullOptions{})
+	ce := requireRefused(t, err, "uncommitted_changes")
+	if !strings.Contains(ce.Message, calcPath) || ce.Hint == "" {
+		t.Errorf("refusal = %q (hint %q), want it to name %s and say what to do", ce.Message, ce.Hint, calcPath)
+	}
+	requireSameState(t, before, sc.fullSnapshot("after"))
+}
+
+// An untracked file where the site adds a document stops the pull the
+// same way.
+func TestPullRefusesUntrackedFileAtAddedPath(t *testing.T) {
+	sc := cloneScripts(t, nil, "Calc")
+	freshPath := "projects/server_script/fresh.json"
+	sc.site.docs["Server Script/Fresh"] = scriptDoc("Fresh", "y = 1")
+	sc.write(freshPath, "mine\n")
+	before := sc.fullSnapshot("before")
+
+	_, err := sc.pull(PullOptions{})
+	ce := requireRefused(t, err, "uncommitted_changes")
+	if !strings.Contains(ce.Message, freshPath) {
+		t.Errorf("refusal = %q, want it to name %s", ce.Message, freshPath)
+	}
+	requireSameState(t, before, sc.fullSnapshot("after"))
+}
+
+// An uncommitted edit to a file the pull does not change does not stop
+// it, and is still there, uncommitted, afterwards.
+func TestPullKeepsDirtyPathItDoesNotChange(t *testing.T) {
+	sc := cloneScripts(t, nil, "Calc", "Other")
+	local := strings.Replace(sc.read(otherPath), `"x = 1"`, `"x = 9"`, 1)
+	sc.write(otherPath, local)
+	sc.editOnSite("x = 2")
+
+	if _, err := sc.pull(PullOptions{}); err != nil {
+		t.Fatalf("pull: %v", err)
+	}
+	if !strings.Contains(sc.read(calcPath), `"x = 2"`) {
+		t.Errorf("the site's edit is missing from %s", calcPath)
+	}
+	if sc.read(otherPath) != local {
+		t.Errorf("the uncommitted edit of %s is gone", otherPath)
+	}
+	if st := sc.git("status", "--porcelain", "--", otherPath); st != "M "+otherPath {
+		t.Errorf("status of %s = %q, want it still modified and uncommitted", otherPath, st)
+	}
+}
+
+// An export made before the site branch existed has none. Its first pull
+// starts the site branch at the push baseline when that is an ancestor of
+// HEAD, so local commits since stay local work and a document gone from
+// the site is removed; without a push baseline it starts at HEAD and, with
+// local work unknown, keeps such a document.
+func TestPullMigratesExportWithoutSiteBranch(t *testing.T) {
+	for _, withBaseline := range []bool{true, false} {
+		t.Run(map[bool]string{true: "baseline", false: "no baseline"}[withBaseline], func(t *testing.T) {
+			// Gone is in Custom, a module whose files a 404 removes once
+			// local work is known.
+			gone := scriptDoc("Gone", "x = 1")
+			gone["module"] = "Custom"
+			sc := cloneScripts(t, map[string]map[string]any{"Server Script/Gone": gone}, "Calc", "Other")
+			cloneHead := sc.git("rev-parse", "HEAD")
+			sc.git("update-ref", "-d", siteRefName)
+			if !withBaseline {
+				removeAll(t, filepath.Join(sc.dir, ".weg", "last_push_commit"))
+			}
+			sc.write(otherPath, strings.Replace(sc.read(otherPath), `"x = 1"`, `"x = 9"`, 1))
+			sc.git("commit", "-q", "-am", "feat: local edit")
+			localCommit := sc.git("rev-parse", "HEAD")
+			sc.editOnSite("x = 2")
+			delete(sc.site.docs, "Server Script/Gone")
+
+			events := &recorder{}
+			if _, err := sc.pull(PullOptions{Events: events}); err != nil {
+				t.Fatalf("pull: %v", err)
+			}
+			t.Logf("pull warnings: %q", events.texts(EventWarn))
+			tip := sc.git("rev-parse", siteBranch)
+			start := sc.git("rev-parse", tip+"~2")
+			gonePath := "custom/server_script/gone.json"
+			goneKept := sc.git("ls-tree", "--name-only", "HEAD", "--", gonePath) != ""
+			if withBaseline {
+				if start != cloneHead {
+					t.Errorf("the site branch starts at %s, want the push baseline %s", start, cloneHead)
+				}
+				if parents := sc.git("rev-parse", "HEAD^1", "HEAD^2"); parents != localCommit+"\n"+tip {
+					t.Errorf("HEAD's parents are\n%s\nwant %s and %s", parents, localCommit, tip)
+				}
+				if goneKept {
+					t.Errorf("%s is still committed; with a baseline the site's 404 removes it", gonePath)
+				}
+				return
+			}
+			if start != localCommit {
+				t.Errorf("the site branch starts at %s, want HEAD %s", start, localCommit)
+			}
+			if head := sc.git("rev-parse", "HEAD"); head != tip {
+				t.Errorf("HEAD = %s, want the site tip %s", head, tip)
+			}
+			if !goneKept {
+				t.Errorf("%s was removed although, without a baseline, local work is unknown", gonePath)
+			}
+		})
+	}
+}

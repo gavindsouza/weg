@@ -15,8 +15,10 @@ exec git -C export rev-parse HEAD
 ! cmp stdout $WORK/before
 exec git -C export log -1 --format=%s -- custom/server_script/greet.json
 stdout .
+# The pull commits only the site's state: the workspace files the clone
+# wrote stay untracked, and nothing else is left over.
 exec git -C export status --porcelain
-! stdout .
+cmp stdout $WORK/workspace-untracked
 ! exists export/custom/server_script/modules.txt
 ! exists export/custom/server_script/.weg
 
@@ -33,7 +35,7 @@ grep 'again' bench/export/custom/server_script/greet.json
 exec git -C bench/export rev-parse HEAD
 ! cmp stdout $WORK/bench-before
 exec git -C bench/export status --porcelain
-! stdout .
+cmp stdout $WORK/workspace-untracked
 
 # A bench is not an export.
 exits 2 weg -C bench remote pull
@@ -61,3 +63,6 @@ version = "16"
 
 [apps.frappe]
 branch = "version-16"
+-- workspace-untracked --
+?? .gitignore
+?? .pre-commit-config.yaml

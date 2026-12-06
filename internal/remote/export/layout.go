@@ -22,8 +22,13 @@ import (
 const (
 	// WegDir holds weg's own state: site.toml, credentials and caches.
 	WegDir = ".weg"
-	// PushBaselineFile names the commit the last push sent.
+	// PushBaselineFile names the commit the last push sent. Until push
+	// works from the site branch, a pull points it at the site branch.
 	PushBaselineFile = ".weg/last_push_commit"
+	// SiteFile is the export's committed site.toml.
+	SiteFile = ".weg/site.toml"
+	// StateIgnoreFile keeps weg's local state out of git.
+	StateIgnoreFile = ".weg/.gitignore"
 	// CacheDir is the staging cache a clone or pull drops when it succeeds.
 	CacheDir = ".weg/tmp"
 	// VersionCacheDir holds the fetched version history a resumed clone reuses.
@@ -62,15 +67,21 @@ func CreateModules(path string) error {
 	return fsutil.AtomicWrite(path, nil, 0o644)
 }
 
-// WriteModules writes the module names in modules to path, sorted and one
-// per line, so the same module set always writes the same bytes.
+// WriteModules writes ModulesBytes(modules) to path.
 func WriteModules(path string, modules map[string]bool) error {
+	return fsutil.AtomicWrite(path, ModulesBytes(modules), 0o644)
+}
+
+// ModulesBytes is the content of modules.txt for the module names in
+// modules: sorted and one per line, so the same module set always gives
+// the same bytes.
+func ModulesBytes(modules map[string]bool) []byte {
 	names := make([]string, 0, len(modules))
 	for m := range modules {
 		names = append(names, m)
 	}
 	sort.Strings(names)
-	return fsutil.AtomicWrite(path, []byte(strings.Join(names, "\n")+"\n"), 0o644)
+	return []byte(strings.Join(names, "\n") + "\n")
 }
 
 // RemoveCache removes the staging cache of the export at dir.
@@ -141,9 +152,18 @@ func ReadCommittedFiles(ctx context.Context, git gitx.Git, dir string) (map[stri
 	if git.Head(ctx, dir) == "" {
 		return map[string][]byte{}, nil
 	}
-	out, err := git.ListTree(ctx, dir, "HEAD", false)
+	return ReadCommittedFilesAt(ctx, git, dir, "HEAD")
+}
+
+// ReadCommittedFilesAt is ReadCommittedFiles for the commit rev, such as
+// the site branch's tip; an empty rev yields an empty map.
+func ReadCommittedFilesAt(ctx context.Context, git gitx.Git, dir, rev string) (map[string][]byte, error) {
+	if rev == "" {
+		return map[string][]byte{}, nil
+	}
+	out, err := git.ListTree(ctx, dir, rev, false)
 	if err != nil {
-		return nil, errs.Failure(errs.CodeGit, "git ls-tree failed: could not list HEAD", err)
+		return nil, errs.Failure(errs.CodeGit, "git ls-tree failed: could not list "+rev, err)
 	}
 	paths, batch := committedJSON(out)
 	if len(paths) == 0 {
@@ -151,7 +171,7 @@ func ReadCommittedFiles(ctx context.Context, git gitx.Git, dir string) (map[stri
 	}
 	blobs, err := git.Input(ctx, dir, &batch, "cat-file", "--batch")
 	if err != nil {
-		return nil, errs.Failure(errs.CodeGit, "git cat-file failed: could not read HEAD blobs", err)
+		return nil, errs.Failure(errs.CodeGit, "git cat-file failed: could not read the blobs of "+rev, err)
 	}
 	return readBlobs(blobs, paths)
 }

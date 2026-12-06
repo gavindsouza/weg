@@ -63,7 +63,7 @@ type cloneJob struct {
 	client        *remote.Client
 	frappeVersion string
 	config        *remote.SiteConfig
-	modulesFile   string
+	site          siteRef
 
 	fetcher  *history.Fetcher
 	result   *remote.FetchResult
@@ -99,7 +99,7 @@ func Clone(ctx context.Context, args []string, opts CloneOptions) error {
 	if err := e.record(ctx, c); err != nil {
 		return err
 	}
-	e.finish(ctx, c)
+	e.finish(c)
 	return nil
 }
 
@@ -308,10 +308,12 @@ func excludeEntities(settings *remote.EntitySyncSettings, list string) {
 	}
 }
 
-// initExport creates the export directory and its git repository, and
-// writes site.toml, an empty modules.txt and, unless the store holds them,
-// the credentials in the gitignored .weg/credentials.toml: a pull in the
-// export finds stored credentials by the site's host.
+// initExport creates the export directory and its git repository, names
+// its site branch and, unless the store holds them, writes the credentials
+// in .weg/credentials.toml, which the site branch's .weg/.gitignore keeps
+// untracked: a pull in the export finds stored credentials by the site's
+// host. Nothing else is written before the site branch is merged in, since
+// the merge refuses any untracked file at one of its paths.
 func (e *engine) initExport(ctx context.Context, c *cloneJob) error {
 	if err := export.Create(c.dir); err != nil {
 		return fmt.Errorf("failed to create directory: %w", err)
@@ -320,20 +322,15 @@ func (e *engine) initExport(ctx context.Context, c *cloneJob) error {
 	if err := e.git.Run(ctx, c.dir, "init"); err != nil {
 		return fmt.Errorf("failed to initialize git: %w", err)
 	}
-	if err := c.config.Save(c.dir); err != nil {
-		return errs.Failure(errs.CodeConfig, "failed to write site.toml", err)
+	site, err := e.newSiteRef(ctx, c.dir, c.config)
+	if err != nil {
+		return err
 	}
+	c.site = site
 	if !c.fromStore && !c.saved {
 		if err := c.creds.SaveExport(c.dir, c.apiKey, creds.Secret(c.apiSecret)); err != nil {
 			return errs.Failure(errs.CodeConfig, "failed to write credentials", err)
 		}
-	}
-	if err := export.WriteStateIgnore(c.dir); err != nil {
-		return fmt.Errorf("failed to create gitignore: %w", err)
-	}
-	c.modulesFile = filepath.Join(c.dir, export.ModulesFile)
-	if err := export.CreateModules(c.modulesFile); err != nil {
-		return fmt.Errorf("failed to create modules.txt: %w", err)
 	}
 	return nil
 }
@@ -362,19 +359,11 @@ func (e *engine) fetch(ctx context.Context, c *cloneJob) error {
 	return nil
 }
 
-// record records the fetch in git. Without history the entities are written
-// and committed at once; with it they are written commit by commit as the
-// version history is replayed. Either way the sync time is saved first.
+// record records the fetch on the site branch and checks it out. Without
+// history it is one commit; with it the version history is replayed commit
+// by commit and closed by the reconcile commit. Either way the last commit
+// records the sync time in site.toml.
 func (e *engine) record(ctx context.Context, c *cloneJob) error {
-	if c.opts.NoHistory {
-		if err := e.writeAllEntities(c.dir, c.result.Entities, c.modulesFile); err != nil {
-			return err
-		}
-	}
-	c.config.Sync.LastSync = c.syncedAt
-	if err := c.config.Save(c.dir); err != nil {
-		return errs.Failure(errs.CodeConfig, "failed to write site.toml", err)
-	}
 	if c.opts.NoHistory {
 		return e.commitInitial(ctx, c)
 	}
@@ -384,43 +373,51 @@ func (e *engine) record(ctx context.Context, c *cloneJob) error {
 		dir:           c.dir,
 		siteURL:       c.siteURL,
 		frappeVersion: c.frappeVersion,
-		modulesFile:   c.modulesFile,
+		config:        c.config,
+		site:          c.site,
 		fetcher:       c.fetcher,
 		result:        c.result,
 		until:         c.syncedAt,
 	})
 }
 
-// commitInitial stages everything and records it as the clone's one
-// commit.
+// commitInitial records the fetch as the clone's one commit.
 func (e *engine) commitInitial(ctx context.Context, c *cloneJob) error {
 	e.step("Creating initial commit...")
-	if err := e.git.Run(ctx, c.dir, "add", "-A"); err != nil {
-		return fmt.Errorf("failed to stage files: %w", err)
-	}
 	msg := fmt.Sprintf("Initial clone from %s\n\nFrappe version: %s\nEntities: %d",
 		c.siteURL, c.frappeVersion, len(c.result.Entities))
-	// An empty site leaves nothing to commit, which is fine.
-	_ = e.git.Commit(ctx, c.dir, msg)
-	return nil
+	state := siteState{entities: c.result.Entities, config: c.config, until: c.syncedAt, clone: true}
+	_, err := e.commitSnapshot(ctx, c.dir, c.site, state, msg, true)
+	return err
 }
 
-// finish sets up the workspace, records the push baseline and reports what
-// was cloned.
-func (e *engine) finish(ctx context.Context, c *cloneJob) {
-	// The workspace is set up after the last commit, so .gitignore and
-	// .pre-commit-config.yaml stay untracked until the first pull.
+// commitSnapshot records state as one commit with msg on the site branch
+// and lands it, and reports whether it made one: none when state is what
+// the site branch holds already.
+func (e *engine) commitSnapshot(
+	ctx context.Context, dir string, s siteRef, state siteState, msg string, clone bool,
+) (bool, error) {
+	rc, err := state.commit("", msg)
+	if err != nil {
+		return false, err
+	}
+	w := e.writer(dir, s)
+	made, err := w.Commit(ctx, rc)
+	if err != nil {
+		return false, errors.Join(err, w.Discard(ctx))
+	}
+	return made, e.land(ctx, dir, s, w, clone)
+}
+
+// finish sets up the workspace and reports what was cloned.
+func (e *engine) finish(c *cloneJob) {
+	// The workspace is set up after the site branch is checked out, so
+	// .gitignore and .pre-commit-config.yaml stay untracked.
 	e.step("Initializing workspace...")
 	if err := workspace.Init(c.dir); err != nil {
 		e.warn("Workspace setup incomplete: %v", err)
 	}
 	e.step("Workspace initialized")
-
-	// Everything in HEAD came from the site, so record it as the push baseline.
-	// Without this, the first `weg remote push` diffs against the root commit
-	// and replays the entire reconstructed history back at the site. The
-	// clone is complete by now, so an interrupt does not skip it.
-	e.savePushBaseline(context.WithoutCancel(ctx), c.dir)
 
 	for _, line := range []string{
 		"",
@@ -451,7 +448,8 @@ type historyRun struct {
 	dir           string
 	siteURL       string
 	frappeVersion string
-	modulesFile   string
+	config        *remote.SiteConfig // what the reconcile commit records in site.toml
+	site          siteRef            // where the replay goes
 	fetcher       *history.Fetcher
 	result        *remote.FetchResult
 
@@ -459,13 +457,13 @@ type historyRun struct {
 	// whole history (clone), a non-zero since only what is newer (pull).
 	since, until time.Time
 
-	// fromCommitted starts each document's replay from its committed file
-	// (pull); otherwise documents are replayed from nothing (clone).
+	// fromCommitted starts each document's replay from its file on the site
+	// branch (pull); otherwise documents are replayed from nothing (clone).
 	fromCommitted bool
 
-	// recordSync runs right before the final commit is staged (pull: writes
-	// the new last_sync so it lands in that commit). The returned restore
-	// puts the previous value back if that commit fails. May be nil.
+	// recordSync runs right before commitFinal stages the final commit. The
+	// returned restore puts the previous value back if that commit fails.
+	// May be nil.
 	recordSync func() (restore func(), err error)
 }
 
@@ -503,53 +501,61 @@ func commitFinal(ctx context.Context, git gitx.Git, run historyRun, author, msg 
 // resumable fetch to an on-disk cache, forward reconstruction into per-version
 // commits (bounded memory), then a reconcile to the current site state.
 //
-// The trailing reconcile commit captures any current-state changes not
-// attributable to a Version record, so nothing is dropped.
+// Every commit goes to the site branch through one fast-import stream; the
+// reconcile commit, last in it, captures the current-state changes not
+// attributable to a Version record, so nothing is dropped. Only once the
+// whole stream is in does the site branch move and get merged in, so a run
+// that fails or is interrupted before then leaves the export as it was and
+// a rerun replays the same window.
 //
 // If the version history cannot be fetched, the current state is committed
 // as a single snapshot (so the working tree is usable) and an error is still
 // returned: the run exits non-zero so automation notices that no per-change
-// history was recorded for the window. A git failure while replaying stops
-// the run before the reconcile commit and, on a pull, leaves the export at
-// the commit it started from, so a rerun neither builds on a truncated
-// replay nor commits its changes twice. The replay changes the branch, the
-// index and the working tree only once the whole history is in, so a replay
-// stopped before then leaves nothing to roll back. What is restored here is
-// a failure after that point: a move of the branch that failed part way
-// (the paths it changed) or a failed reconcile.
+// history was recorded for the window.
 func (e *engine) reconstructHistory(ctx context.Context, run historyRun) error {
 	// Ctrl-C or SIGTERM stops the run at the next commit boundary, so the
-	// rollback below runs instead of the process dying mid-replay.
+	// stream is discarded instead of the process dying mid-replay.
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	// Git runs to completion even after an interrupt: killing a commit
-	// midway leaves .git/index.lock behind and breaks the rollback.
+	// Git runs to completion even after an interrupt, so it leaves no lock
+	// or half-written ref behind.
 	gitCtx := context.WithoutCancel(ctx)
 
-	startHead := ""
-	if run.fromCommitted {
-		startHead = e.git.Head(gitCtx, run.dir)
+	r := &replay{
+		historyRun: run, tmpDir: filepath.Join(run.dir, export.VersionCacheDir),
+		writer: e.writer(run.dir, run.site), replayed: map[string]bool{},
 	}
-	touched := make(map[string]bool)
-	err := e.replayHistory(ctx, run, startHead, touched)
+	err := e.replayHistory(ctx, r)
 	var fallback *historyFallbackError
-	if err == nil || startHead == "" || errors.As(err, &fallback) {
+	if err != nil && !errors.As(err, &fallback) {
+		if discardErr := r.writer.Discard(gitCtx); discardErr != nil {
+			err = errors.Join(err, discardErr)
+		}
 		return err
 	}
-	if len(touched) == 0 && e.git.Head(gitCtx, run.dir) == startHead {
-		return err // stopped before writing anything
+	if landErr := e.land(gitCtx, run.dir, run.site, r.writer, !run.fromCommitted); landErr != nil {
+		return landErr
 	}
-	if rbErr := e.restoreExport(gitCtx, run.dir, startHead, touched); rbErr != nil {
-		return fmt.Errorf("%w; restoring the export to %s also failed: %w", err, startHead, rbErr)
+	e.reportRemovals(r.removals)
+	if run.fromCommitted {
+		// Keep the workspace in step with the merged JSONs.
+		e.refreshWorkspace(run.dir)
 	}
-	e.warn("Restored the export to %s (no commits kept, last_sync unchanged); rerun to replay the window", startHead)
-	return err
+	if fallback != nil {
+		e.warn("history-fallback: committed the current state as a single snapshot; %s", fallback.retry)
+		return err
+	}
+	e.step("Reconstructed %d commits from version history", r.commits)
+	return nil
 }
 
 // historyFallbackError reports that the version history was unavailable and
 // the current state was committed as a snapshot instead. The snapshot is
 // kept: only the history is missing.
-type historyFallbackError struct{ err error }
+type historyFallbackError struct {
+	err   error
+	retry string // what the user can do about the missing history
+}
 
 func (e *historyFallbackError) Error() string {
 	return "version history unavailable; committed a snapshot without per-change history: " + e.err.Error()
@@ -560,43 +566,29 @@ func (e *historyFallbackError) Unwrap() error { return e.err }
 // steps after them.
 type replay struct {
 	historyRun
-	touched map[string]bool // paths written or removed, relative to dir
-	writer  replayWriter    // records the replayed commits
-	tmpDir  string          // the staged version cache
-	window  history.HistoryWindow
+	writer replayWriter // records the commits on the site branch
+	tmpDir string       // the staged version cache
+	window history.HistoryWindow
 
 	local     localState        // a pull's local work not yet pushed
-	committed map[string][]byte // a pull's committed export
+	committed map[string][]byte // a pull's export at the site branch's start
 	deletions []remote.VersionRecord
 	plan      *history.StalePlan // what a pull removes
 	commits   int                // replayed commits made
+
+	// replayed says, for each path a replayed commit wrote or removed,
+	// whether the replay left a file there.
+	replayed map[string]bool
+	// removals are the files the closing commit removes, reported once the
+	// pull has landed.
+	removals []history.Removal
 }
 
-// touchExport records every path the reconcile writes: the entity files,
-// modules.txt and site.toml.
-func (r *replay) touchExport() {
-	for _, ent := range r.result.Entities {
-		// A refused path is never written, so there is nothing to restore.
-		if export.CheckExportPath(ent.FilePath) == nil {
-			r.touched[ent.FilePath] = true
-		}
-	}
-	if rel, err := filepath.Rel(r.dir, r.modulesFile); err == nil {
-		r.touched[filepath.ToSlash(rel)] = true
-	}
-	r.touched[".weg/site.toml"] = true
-}
-
-// replayHistory does the work of reconstructHistory on top of the commit
-// start ("" for a clone), recording in touched every path (relative to
-// run.dir) it writes or removes. Its git commands are not cancelled with
-// ctx; see reconstructHistory.
-func (e *engine) replayHistory(ctx context.Context, run historyRun, start string, touched map[string]bool) error {
+// replayHistory does the work of reconstructHistory: everything up to and
+// including the stream's last commit. Its git commands are not cancelled
+// with ctx; see reconstructHistory.
+func (e *engine) replayHistory(ctx context.Context, r *replay) error {
 	gitCtx := context.WithoutCancel(ctx)
-	r := &replay{
-		historyRun: run, touched: touched, tmpDir: filepath.Join(run.dir, export.VersionCacheDir),
-		writer: e.git.FastImport(run.dir, start),
-	}
 	if err := e.replayWindow(ctx, r); err != nil {
 		return err
 	}
@@ -650,15 +642,14 @@ func (e *engine) replayWindow(ctx context.Context, r *replay) error {
 }
 
 // readStart reads, for a pull, what local work is not yet pushed and the
-// committed export. Both are read before the replay commits anything: the
-// pull's own commits never count as local work, and what the pull removes
-// is planned against the export as it was.
+// export at the site branch's start, which the replay builds on and what
+// the pull removes is planned against.
 func (e *engine) readStart(gitCtx context.Context, r *replay) error {
 	if !r.fromCommitted {
 		return nil
 	}
-	r.local = readLocalState(gitCtx, e.git, r.dir)
-	committed, err := export.ReadCommittedFiles(gitCtx, e.git, r.dir)
+	r.local = readLocalState(gitCtx, e.git, r.dir, r.site)
+	committed, err := export.ReadCommittedFilesAt(gitCtx, e.git, r.dir, r.site.start)
 	if err != nil {
 		return fmt.Errorf("failed to read the committed export: %w", err)
 	}
@@ -687,8 +678,7 @@ func (e *engine) fetchVersions(ctx context.Context, r *replay) error {
 		return fmt.Errorf("interrupted while fetching version history (rerun to resume): %w", ctx.Err())
 	}
 	if err != nil {
-		r.touchExport()
-		return e.snapshotAfterHistoryFailure(ctx, r.historyRun, r.local, r.committed, err)
+		return e.snapshotAfterHistoryFailure(ctx, r, err)
 	}
 	return nil
 }
@@ -731,26 +721,11 @@ func (e *engine) replayCommits(
 	if err == nil && ctx.Err() != nil {
 		// A window that replayed nothing never reached replayCommit's check,
 		// so without this the reconcile commit would still be made.
-		err = fmt.Errorf("interrupted before the reconcile commit (rerun to replay the window): %w", ctx.Err())
-		if abortErr := r.writer.Abort(gitCtx); abortErr != nil {
-			err = errors.Join(err, abortErr)
-		}
-		return nil, err
+		return nil, fmt.Errorf("interrupted before the reconcile commit (rerun to replay the window): %w", ctx.Err())
 	}
 	if err != nil {
-		if abortErr := r.writer.Abort(gitCtx); abortErr != nil {
-			err = errors.Join(err, abortErr)
-		}
-	} else {
-		var paths []string
-		paths, err = r.writer.Finish(gitCtx)
-		for _, p := range paths {
-			r.touched[p] = true
-		}
-	}
-	if err != nil {
-		return nil, fmt.Errorf("history replay stopped after %d commits, before the reconcile commit: %w",
-			r.commits, err)
+		// fast-import keeps nothing of a stream that does not end cleanly.
+		return nil, fmt.Errorf("history replay failed after streaming %d commits; none were kept: %w", r.writer.Made(), err)
 	}
 	return hist, nil
 }
@@ -763,9 +738,9 @@ func (e *engine) replayCommit(ctx, gitCtx context.Context, r *replay, c history.
 	}
 	for _, p := range c.Removed {
 		if r.local.changed[p] {
-			e.warn("%s was deleted on the site (%s), so the pull removes it, but it had local changes "+
-				"not yet pushed: uncommitted edits are gone from the working tree, "+
-				"committed ones stay in git history", p, c.Author)
+			e.warn("%s was deleted on the site (%s), so the pull removes it, but it has local changes "+
+				"not yet pushed: uncommitted ones stop the pull, and committed ones conflict with the removal "+
+				"when the site branch is merged", p, c.Author)
 		}
 	}
 	rc, err := replayCommitOf(c)
@@ -773,10 +748,19 @@ func (e *engine) replayCommit(ctx, gitCtx context.Context, r *replay, c history.
 		return err
 	}
 	made, err := r.writer.Commit(gitCtx, rc)
+	if err != nil {
+		return err
+	}
 	if made {
 		r.commits++
 	}
-	return err
+	for _, p := range rc.Removed {
+		r.replayed[p] = false
+	}
+	for _, w := range rc.Writes {
+		r.replayed[w.Path] = true
+	}
+	return nil
 }
 
 // reportReplay reports the Version records the replay skipped or dropped.
@@ -807,52 +791,56 @@ func (e *engine) reportReplay(hist *history.HistoryResult) {
 	}
 }
 
-// reconcile brings the export to the authoritative current state in one
-// final commit, then drops the staged cache.
+// reconcileMessage is the reconcile commit's message for the site at url.
+func reconcileMessage(url string) string {
+	return fmt.Sprintf("chore(sync): reconcile to current site state\n\nSource: %s", url)
+}
+
+// reconcile closes the stream with the reconcile commit: the site's current
+// state, by Weg, with what the site no longer has removed.
 func (e *engine) reconcile(gitCtx context.Context, r *replay, hist *history.HistoryResult) error {
-	r.touchExport()
-	if err := e.writeAllEntities(r.dir, r.result.Entities, r.modulesFile); err != nil {
-		return err
+	state := siteState{entities: r.result.Entities, config: r.config, until: r.until, clone: !r.fromCommitted}
+	if r.fromCommitted {
+		r.removals = r.present(r.plan.Removals)
+	} else if len(r.result.ModuleLookupFailed) == 0 {
+		state.removed = dropFromHead(r, hist)
 	}
-	if err := e.removeGone(gitCtx, r, hist); err != nil {
-		return err
+	for _, rm := range r.removals {
+		state.removed = append(state.removed, rm.Path)
 	}
-	// Keep the workspace in step with the reconciled JSONs so the refreshed
-	// files land in the same reconcile commit.
-	e.refreshWorkspace(r.dir)
-	if err := commitFinal(gitCtx, e.git, r.historyRun, "Weg <noreply@weg.io>",
-		fmt.Sprintf("chore(sync): reconcile to current site state\n\nSource: %s", r.siteURL)); err != nil {
+	rc, err := state.commit("Weg <noreply@weg.io>", reconcileMessage(r.siteURL))
+	if err != nil {
 		return fmt.Errorf("reconcile commit: %w", err)
 	}
-
-	e.step("Reconstructed %d commits from version history", r.commits)
-
-	// Success: drop the staging cache. One left behind only takes disk
-	// space, and the next run replaces it, so a failure is ignored.
-	_ = export.RemoveCache(r.dir)
+	if _, err := r.writer.Commit(gitCtx, rc); err != nil {
+		return fmt.Errorf("history replay failed after streaming %d commits; none were kept: reconcile commit: %w",
+			r.writer.Made(), err)
+	}
 	return nil
 }
 
-// removeGone removes what the site no longer has. A pull removes the
-// planned files the replay has not removed already: a confirmed deletion
-// with no Deleted Document row in the window, a module move's old path, a
-// DocType that is no longer custom. A clone drops from HEAD what its
-// replay wrote but the fetch no longer has, unless a module lookup failed.
-func (e *engine) removeGone(gitCtx context.Context, r *replay, hist *history.HistoryResult) error {
-	if r.fromCommitted {
-		return e.removeExportFiles(gitCtx, r.dir, r.plan.Removals, r.touched)
+// present returns the planned removals of files the replay left in place:
+// a replayed deletion may have removed one already.
+func (r *replay) present(planned []history.Removal) []history.Removal {
+	var out []history.Removal
+	for _, rm := range planned {
+		there, replayed := r.replayed[rm.Path]
+		if !replayed {
+			_, there = r.committed[rm.Path]
+		}
+		if there {
+			out = append(out, rm)
+		}
 	}
-	if len(r.result.ModuleLookupFailed) > 0 {
-		return nil
-	}
-	return e.dropFromHead(gitCtx, r, hist)
+	return out
 }
 
-// dropFromHead removes from a clone's HEAD each document with history that
-// the fetch no longer has: it was deleted or renamed away. Its history is
-// kept. A document whose type's fetch was incomplete stays.
-func (e *engine) dropFromHead(gitCtx context.Context, r *replay, hist *history.HistoryResult) error {
+// dropFromHead returns the documents with history a clone's replay wrote
+// that the fetch no longer has: they were deleted or renamed away. Their
+// history is kept. A document whose type's fetch was incomplete stays.
+func dropFromHead(r *replay, hist *history.HistoryResult) []string {
 	currentPaths := entityPathSet(r.result.Entities)
+	var gone []string
 	for p := range hist.SeenPaths {
 		if currentPaths[p] {
 			continue
@@ -860,52 +848,22 @@ func (e *engine) dropFromHead(gitCtx context.Context, r *replay, hist *history.H
 		if et, ok := history.EntityTypeOfPath(p); ok && len(r.result.Incomplete[et]) > 0 {
 			continue
 		}
-		if err := export.CheckExportPath(p); err != nil {
-			return err
-		}
-		r.touched[p] = true
-		if err := e.git.Run(gitCtx, r.dir, "rm", "-q", "-f", "--ignore-unmatch", "--", p); err != nil {
-			return err
-		}
+		gone = append(gone, p)
 	}
-	return nil
+	sort.Strings(gone)
+	return gone
 }
 
-// removeExportFiles removes the given files from the index and the working
-// tree, recording them in touched (when given), and prints them. A file
-// already gone (a replayed deletion removed it) is skipped.
-func (e *engine) removeExportFiles(
-	ctx context.Context, dir string, planned []history.Removal, touched map[string]bool,
-) error {
-	var removals []history.Removal
-	for _, r := range planned {
-		if err := export.CheckExportPath(r.Path); err != nil {
-			return err
-		}
-		if _, err := os.Lstat(filepath.Join(dir, r.Path)); err == nil {
-			removals = append(removals, r)
-		}
-	}
+// reportRemovals prints the files a pull removed because the site no
+// longer has them.
+func (e *engine) reportRemovals(removals []history.Removal) {
 	if len(removals) == 0 {
-		return nil
-	}
-	paths := make([]string, 0, len(removals))
-	for _, r := range removals {
-		paths = append(paths, r.Path)
-	}
-	for _, p := range paths {
-		if touched != nil {
-			touched[p] = true
-		}
-	}
-	if err := e.git.RunPaths(ctx, dir, paths, "rm", "-q", "-f", "--ignore-unmatch"); err != nil {
-		return err
+		return
 	}
 	e.step("Removed %d files the site no longer has:", len(removals))
 	for _, r := range removals {
 		e.step("  - %s (%s)", r.Path, r.Reason)
 	}
-	return nil
 }
 
 // planStaleExport plans, with history.Fetcher.PlanStale, what a pull removes
@@ -949,29 +907,21 @@ func (e *engine) planStaleExport(
 // localState is the export's local work a push has yet to send.
 type localState struct {
 	changed     map[string]bool // paths under the export dir, relative to it
-	hasBaseline bool            // .weg/last_push_commit names a commit here
+	hasBaseline bool            // the site branch's start is a known site state
 	err         error           // the local work cannot be told
 }
 
 // readLocalState returns the paths under dir (relative to it) with local
-// work a push has yet to send: changes not committed, and changes committed
-// since the push baseline (.weg/last_push_commit), when there is one. It
-// fails when the baseline is not a commit of this repository, since the
-// local work then cannot be told apart. The baseline is read from a file,
-// so one git would read as an option is not a commit here either.
-func readLocalState(ctx context.Context, git gitx.Git, dir string) localState {
-	st := localState{changed: make(map[string]bool)}
-	if git.Head(ctx, dir) == "" {
+// work a push has yet to send: what HEAD changed since the site branch's
+// start, and what is not committed.
+func readLocalState(ctx context.Context, git gitx.Git, dir string, s siteRef) localState {
+	st := localState{changed: make(map[string]bool), hasBaseline: s.baseline, err: s.err}
+	if st.err != nil || git.Head(ctx, dir) == "" {
 		return st
 	}
 	revs := [][]string{{"HEAD"}}
-	if base, ok := export.ReadPushBaseline(dir); ok && base != "" {
-		if !git.IsCommit(ctx, dir, base) {
-			st.err = fmt.Errorf("the push baseline %s in .weg/last_push_commit is not a commit here", base)
-			return st
-		}
-		st.hasBaseline = true
-		revs = append(revs, []string{base, "HEAD"})
+	if s.start != "" {
+		revs = append(revs, []string{s.start, "HEAD"})
 	}
 	for _, r := range revs {
 		out, err := git.DiffNameOnly(ctx, dir, "", r...)
@@ -979,10 +929,8 @@ func readLocalState(ctx context.Context, git gitx.Git, dir string) localState {
 			st.err = errs.Failure(errs.CodeGit, "git diff failed: could not list local changes", err)
 			return st
 		}
-		for _, p := range strings.Split(string(out), "\x00") {
-			if p != "" {
-				st.changed[p] = true
-			}
+		for _, p := range nulSplit(out) {
+			st.changed[p] = true
 		}
 	}
 	return st
@@ -991,42 +939,35 @@ func readLocalState(ctx context.Context, git gitx.Git, dir string) localState {
 // snapshotAfterHistoryFailure commits the current state as one snapshot when
 // the version history could not be fetched, then returns an error so the run
 // still exits non-zero. The staged cache is kept for a resume.
-func (e *engine) snapshotAfterHistoryFailure(
-	ctx context.Context, run historyRun, local localState, committed map[string][]byte, fetchErr error,
-) error {
-	dirName := run.dir
+func (e *engine) snapshotAfterHistoryFailure(ctx context.Context, r *replay, fetchErr error) error {
 	e.warn("history-fallback: version history could not be fetched: %v", fetchErr)
-	var plan *history.StalePlan
-	if run.fromCommitted {
-		plan = e.planStaleExport(ctx, committed, run.result, run.fetcher, local, nil)
-	}
-	if err := e.writeAllEntities(dirName, run.result.Entities, run.modulesFile); err != nil {
-		return err
-	}
-	// Git is not cancelled with ctx; see reconstructHistory.
-	gitCtx := context.WithoutCancel(ctx)
-	if plan != nil {
-		if err := e.removeExportFiles(gitCtx, dirName, plan.Removals, nil); err != nil {
-			return err
+	state := siteState{entities: r.result.Entities, config: r.config, until: r.until, clone: !r.fromCommitted}
+	if r.fromCommitted {
+		plan := e.planStaleExport(ctx, r.committed, r.result, r.fetcher, r.local, nil)
+		r.removals = r.present(plan.Removals)
+		for _, rm := range r.removals {
+			state.removed = append(state.removed, rm.Path)
 		}
 	}
-	e.refreshWorkspace(dirName)
-
 	var msg, retry string
-	if !run.fromCommitted {
+	if !r.fromCommitted {
 		msg = fmt.Sprintf("Initial clone from %s\n\nFrappe version: %s\nEntities: %d (history pending)",
-			run.siteURL, run.frappeVersion, len(run.result.Entities))
+			r.siteURL, r.frappeVersion, len(r.result.Entities))
 		retry = "rerun clone to resume the history"
 	} else {
 		msg = fmt.Sprintf("chore(sync): snapshot pull from %s\n\nEntities: %d (history pending)",
-			run.siteURL, len(run.result.Entities))
+			r.siteURL, len(r.result.Entities))
 		retry = "the site changes in this window are committed without per-change history"
 	}
-	if err := commitFinal(gitCtx, e.git, run, "", msg); err != nil {
+	rc, err := state.commit("", msg)
+	if err == nil {
+		// Git is not cancelled with ctx; see reconstructHistory.
+		_, err = r.writer.Commit(context.WithoutCancel(ctx), rc)
+	}
+	if err != nil {
 		return fmt.Errorf("snapshot commit after history failure: %w", err)
 	}
-	e.warn("history-fallback: committed the current state as a single snapshot; %s", retry)
-	return &historyFallbackError{err: fetchErr}
+	return &historyFallbackError{err: fetchErr, retry: retry}
 }
 
 // restoreExport undoes a failed pull: HEAD goes back to startHead and every
@@ -1123,34 +1064,6 @@ func (e *engine) savePushBaseline(ctx context.Context, dir string) {
 	if err := export.WritePushBaseline(dir, head); err != nil {
 		e.warn("Could not record the push baseline: %v", err)
 	}
-}
-
-// writeAllEntities writes the current state of every entity to disk and updates
-// modules.txt. Used for --no-history clones and as a fallback whenever version
-// history is unavailable, so the working tree is never left empty.
-func (e *engine) writeAllEntities(dirName string, entities []remote.Entity, modulesFile string) error {
-	if len(entities) == 0 {
-		return nil
-	}
-
-	var failed []string
-	mods := make(map[string]bool)
-	for _, entity := range entities {
-		if err := export.WriteEntity(dirName, entity); err != nil {
-			e.fail("Failed to write %s: %v", entity.Name, err)
-			failed = append(failed, entity.Name)
-			continue
-		}
-		mods[entity.Module] = true
-	}
-
-	if err := export.WriteModules(modulesFile, mods); err != nil {
-		return fmt.Errorf("failed to write %s: %w", modulesFile, err)
-	}
-	if len(failed) > 0 {
-		return fmt.Errorf("failed to write %d entities: %s", len(failed), strings.Join(failed, ", "))
-	}
-	return nil
 }
 
 // formatGitDate formats a replayed commit's time for git --date, keeping

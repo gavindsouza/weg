@@ -7,9 +7,9 @@ import (
 	"github.com/gavindsouza/weg/internal/fsutil"
 )
 
-// stateIgnore keeps credentials and machine-local state out of the
-// export's git history.
-const stateIgnore = `# Credentials - NEVER commit
+// StateIgnore is the content of .weg/.gitignore, which keeps credentials
+// and machine-local state out of the export's git history.
+const StateIgnore = `# Credentials - NEVER commit
 credentials.toml
 
 # Local state - machine-specific
@@ -24,7 +24,7 @@ tmp/
 // keeps credentials, local state and the staging cache untracked.
 func WriteStateIgnore(dir string) error {
 	path := filepath.Join(dir, ".weg", ".gitignore")
-	if err := fsutil.AtomicWrite(path, []byte(stateIgnore), 0o644); err != nil {
+	if err := fsutil.AtomicWrite(path, []byte(StateIgnore), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil

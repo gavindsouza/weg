@@ -259,3 +259,46 @@ func TestFastImportRefInSubdirectoryCarriesTheRestOfTheTree(t *testing.T) {
 	assertState(t, top, before)
 	assertNoReplayLeft(t, top)
 }
+
+// A commit's State writes land under .weg in the replayed tree, below the
+// export's own directory in a subdirectory export; a State path outside
+// .weg, and a Writes path inside it, are refused before fast-import starts.
+func TestFastImportStateWritesOnlyUnderWeg(t *testing.T) {
+	fastImportEnv(t)
+	top := gitRepo(t)
+	dir := filepath.Join(top, "catalog")
+	writeFile(t, filepath.Join(dir, "a.json"), "{}\n")
+	gitOut(t, top, "add", ".")
+	gitOut(t, top, "commit", "-q", "-m", "base")
+	base := revOf(t, top, "HEAD")
+	_, tip := refReplay(t, dir, base, false, ReplayCommit{
+		Message: "state",
+		Writes:  []FileWrite{write("a.json", "{\"a\": 1}\n")},
+		State:   []FileWrite{write(".weg/site.toml", "url = 'x'\n"), write(".weg/.gitignore", "tmp/\n")},
+	})
+	for p, want := range map[string]string{
+		"catalog/a.json": "{\"a\": 1}\n", "catalog/.weg/site.toml": "url = 'x'\n", "catalog/.weg/.gitignore": "tmp/\n",
+	} {
+		if got := gitOut(t, top, "show", tip+":"+p); got != want {
+			t.Errorf("%s at the tip is %q, want %q", p, got, want)
+		}
+	}
+
+	f := startFake()
+	fi := New(f).FastImportRef("/export", siteRef, testStart, true)
+	for _, c := range []ReplayCommit{
+		{Message: "state outside .weg", State: []FileWrite{write("x.json", "x")}},
+		{Message: "state is .weg itself", State: []FileWrite{write(".weg", "x")}},
+		{Message: "state climbs out", State: []FileWrite{write(".weg/../x.json", "x")}},
+		{Message: "state in .git", State: []FileWrite{write(".git/config", "x")}},
+		{Message: "state mode", State: []FileWrite{{Path: ".weg/x", Mode: 0o100755, Data: []byte("x")}}},
+		{Message: "write into .weg", Writes: []FileWrite{write(".weg/site.toml", "x")}},
+	} {
+		if made, err := fi.Commit(t.Context(), c); made || err == nil {
+			t.Errorf("Commit(%s) = %v, %v; want it refused", c.Message, made, err)
+		}
+	}
+	if n := fastImportCalls(f); n != 0 {
+		t.Errorf("fast-import started for refused commits")
+	}
+}

@@ -124,14 +124,23 @@ func Load(dir string) (*Config, error) {
 	return &c, nil
 }
 
+// Encode returns the bytes Save writes for c.
+func (c *Config) Encode() ([]byte, error) {
+	var buf bytes.Buffer
+	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
+		return nil, errs.Failure(errs.CodeConfig, "encode "+name, err)
+	}
+	return buf.Bytes(), nil
+}
+
 // Save writes c atomically to the .weg/site.toml of the export at dir,
 // creating .weg when it is missing.
 func (c *Config) Save(dir string) error {
-	var buf bytes.Buffer
-	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
-		return errs.Failure(errs.CodeConfig, "encode "+name, err)
+	data, err := c.Encode()
+	if err != nil {
+		return err
 	}
-	if err := fsutil.AtomicWrite(path(dir), buf.Bytes(), 0o644); err != nil {
+	if err := fsutil.AtomicWrite(path(dir), data, 0o644); err != nil {
 		return errs.Failure(errs.CodeConfig, "write "+name, err)
 	}
 	return nil
