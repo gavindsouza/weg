@@ -87,7 +87,8 @@ func addRows(state map[string]any, entries any) {
 }
 
 // dropRows removes each row of an added/removed list ([[table, {row}], ...])
-// by name from its child table in state, when state holds that table.
+// from its child table in state, when state holds that table: by name, or
+// by its fields from a table without row names (removeRowFromTable).
 func dropRows(state map[string]any, entries any) {
 	list, _ := entries.([]any)
 	for _, item := range list {
@@ -207,7 +208,9 @@ func rowChange(item any) (table, rowName string, fields any, ok bool) {
 
 // appendRow adds row to a child table value at its idx position (1-based,
 // as Frappe numbers rows), or at the end when it has none. Any row of the
-// same name is replaced, so a replayed add is idempotent.
+// same name is replaced, so a replayed add is idempotent; so is a row
+// without a name that holds the same fields (sameRow), as a committed file
+// without row names holds an added row.
 func appendRow(table any, row map[string]any) any {
 	existing, _ := table.([]any)
 	if name := getString(row, "name"); name != "" {

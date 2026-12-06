@@ -191,6 +191,7 @@ func (e *engine) writer(dir string, s siteRef) *gitx.FastImport {
 // nothing else in the working tree enters it.
 type siteState struct {
 	entities []remote.Entity
+	secrets  map[remote.EntityType]remote.Secrets // the Password fields each type's export leaves out
 	config   *remote.SiteConfig
 	until    time.Time
 	removed  []string
@@ -212,7 +213,7 @@ func (s siteState) commit(author, msg string) (gitx.ReplayCommit, error) {
 		if err := export.CheckExportPath(ent.FilePath); err != nil {
 			return rc, fmt.Errorf("failed to write %s: %w", ent.Name, err)
 		}
-		writes, empty, err := export.EntityFiles(ent.Type, ent.FilePath, ent.Data)
+		writes, empty, err := export.EntityFiles(ent.Type, ent.FilePath, ent.Data, s.secrets[ent.Type])
 		if err != nil {
 			return rc, fmt.Errorf("failed to write %s: %w", ent.Name, err)
 		}

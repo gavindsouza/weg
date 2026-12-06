@@ -17,12 +17,14 @@ import (
 
 // WriteEntity writes an entity to disk as EntityFiles splits it: its JSON
 // and sibling files, removing the siblings of code fields that are empty.
-// It refuses a FilePath that CheckExportPath rejects.
+// It knows no Password fields of the entity's live meta, so it leaves out
+// only what the registry declares. It refuses a FilePath that
+// CheckExportPath rejects.
 func WriteEntity(baseDir string, entity site.Entity) error {
 	if err := CheckExportPath(entity.FilePath); err != nil {
 		return err
 	}
-	files, removed, err := EntityFiles(entity.Type, entity.FilePath, entity.Data)
+	files, removed, err := EntityFiles(entity.Type, entity.FilePath, entity.Data, nil)
 	if err != nil {
 		return err
 	}

@@ -42,8 +42,9 @@ var profiles = mustDecode(versionsData)
 // decode parses the versions table into profiles keyed by major.
 func decode(data string) (map[int]Profile, error) {
 	var raw struct {
-		Frappe map[string]Profile `toml:"frappe"`
-		Devbox map[string]string  `toml:"devbox"`
+		Frappe   map[string]Profile `toml:"frappe"`
+		Devbox   map[string]string  `toml:"devbox"`
+		Features map[string]string  `toml:"features"`
 	}
 	md, err := toml.Decode(data, &raw)
 	if err != nil {
@@ -89,6 +90,36 @@ func mustDecode(data string) map[int]Profile {
 		panic("compat: embedded versions.toml is invalid: " + err.Error())
 	}
 	return p
+}
+
+var features = mustDecodeFeatures(versionsData)
+
+// decodeFeatures returns the [features] table.
+func decodeFeatures(data string) (map[string]string, error) {
+	var raw struct {
+		Features map[string]string `toml:"features"`
+	}
+	if _, err := toml.Decode(data, &raw); err != nil {
+		return nil, fmt.Errorf("decode: %w", err)
+	}
+	return raw.Features, nil
+}
+
+func mustDecodeFeatures(data string) map[string]string {
+	f, err := decodeFeatures(data)
+	if err != nil {
+		panic("compat: embedded versions.toml is invalid: " + err.Error())
+	}
+	return f
+}
+
+// FeatureMinimum returns the first Frappe version with the optional feature
+// name, such as "flow", as versions.toml records it.
+func FeatureMinimum(name string) (string, error) {
+	if v, ok := features[name]; ok {
+		return v, nil
+	}
+	return "", errs.Failure(errs.CodeFailure, fmt.Sprintf("versions.toml records no Frappe feature %q", name), nil)
 }
 
 // Lookup returns the profile for a Frappe major.

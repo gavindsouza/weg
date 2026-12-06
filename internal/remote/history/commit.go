@@ -9,6 +9,7 @@ package history
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/gavindsouza/weg/internal/remote/site"
@@ -21,24 +22,50 @@ type versionChange struct {
 	newValue any
 }
 
-// removeRowFromTable removes a row from a child table by matching the "name" field
+// removeRowFromTable removes the row of a child table that is
+// rowToRemove: the row of the same name, or, in a table read from a file
+// that holds no row names, the first row with the same fields (sameRow). A
+// row to remove without a name removes nothing.
 func removeRowFromTable(table []any, rowToRemove map[string]any) []any {
-	rowName, _ := rowToRemove["name"].(string)
-	if rowName == "" {
+	if getString(rowToRemove, "name") == "" {
 		return table
 	}
-
 	newTable := make([]any, 0, len(table))
+	matched := false
 	for _, row := range table {
-		if rowMap, ok := row.(map[string]any); ok {
-			if name, _ := rowMap["name"].(string); name != rowName {
-				newTable = append(newTable, row)
-			}
-		} else {
-			newTable = append(newTable, row)
+		if rowMap, ok := row.(map[string]any); ok && sameRow(rowMap, rowToRemove) && !matched {
+			// A row of the same name is unique; a nameless one stands for
+			// one row only.
+			matched = getString(rowMap, "name") == ""
+			continue
 		}
+		newTable = append(newTable, row)
 	}
 	return newTable
+}
+
+// rowMatchSkip are the fields sameRow leaves out when it matches a row by
+// its fields: what Frappe sets on every row, and the idx a save renumbers.
+var rowMatchSkip = map[string]bool{
+	"name": true, "parent": true, "parenttype": true, "parentfield": true, "owner": true, "creation": true,
+	"modified": true, "modified_by": true, "docstatus": true, "doctype": true, "idx": true,
+}
+
+// sameRow reports whether row, a row of a table, is the row want a Version
+// records: by name, or, when row has none (an export with DropRowMeta keeps
+// no row names), by every other field but rowMatchSkip.
+func sameRow(row, want map[string]any) bool {
+	if name := getString(row, "name"); name != "" {
+		return name == getString(want, "name")
+	}
+	for _, r := range []map[string]any{row, want} {
+		for field := range r {
+			if !rowMatchSkip[field] && !reflect.DeepEqual(row[field], want[field]) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // deepCopyMap creates a deep copy of a map

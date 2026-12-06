@@ -67,6 +67,9 @@ type fakeHistorySite struct {
 	// (frappe.desk.form.load.getdoctype) answers with instead of siteMeta.
 	metaStatus map[string]int
 	metaCalls  atomic.Int32
+	// meta, when set, is field meta the site serves besides siteMeta's, in
+	// its form.
+	meta map[string][]string
 	// beforeVersions, when set, is called with each Version list request's
 	// query before it is answered, so a test can change the rows between
 	// pages.
@@ -114,6 +117,13 @@ func (s *fakeHistorySite) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.reply(w, map[string]any{"data": s.deletedRows(q)})
+
+	case "/api/resource/DocType":
+		if !s.listed["DocType"] && r.Method == http.MethodGet && !isListProbe(q) {
+			s.reply(w, map[string]any{"data": s.listedDocTypes(q)})
+			return
+		}
+		s.serveDocument(w, r)
 
 	default:
 		s.serveDocument(w, r)
@@ -223,6 +233,26 @@ func (s *fakeHistorySite) serveDocument(w http.ResponseWriter, r *http.Request) 
 	}
 	s.t.Errorf("unexpected request %s %s", r.Method, r.URL)
 	w.WriteHeader(http.StatusNotFound)
+}
+
+// listedDocTypes answers the DocType list a fetch asks which of some
+// doctypes the site has ([["name", "in", [...]]]) with the DocType
+// documents the site holds of them.
+func (s *fakeHistorySite) listedDocTypes(q url.Values) []map[string]any {
+	var filters [][]any
+	if err := json.Unmarshal([]byte(q.Get("filters")), &filters); err != nil || len(filters) != 1 ||
+		len(filters[0]) != 3 || filters[0][0] != "name" || filters[0][1] != "in" {
+		s.t.Errorf("unexpected DocType list filters %s", q.Get("filters"))
+		return nil
+	}
+	names, _ := filters[0][2].([]any)
+	rows := []map[string]any{}
+	for _, n := range names {
+		if name, _ := n.(string); s.docs["DocType/"+name] != nil {
+			rows = append(rows, map[string]any{"name": name})
+		}
+	}
+	return rows
 }
 
 // isListProbe reports whether a list request is the probe a pull makes

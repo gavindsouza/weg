@@ -76,6 +76,11 @@ func NewSiteConfig(url, name string) *SiteConfig {
 				NumberCard:     false,
 				Dashboard:      false,
 				DashboardChart: false,
+				// A site without Flow skips these types without a message.
+				FlowAgent:   true,
+				FlowTool:    true,
+				FlowTrigger: true,
+				FlowSkill:   true,
 			},
 			Exclude: ExcludeSettings{
 				Patterns: []string{},

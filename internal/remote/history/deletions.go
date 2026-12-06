@@ -58,6 +58,7 @@ func buildDeletionFilters(doctypes []string, window HistoryWindow) []any {
 func (f *Fetcher) FetchDeletions(
 	ctx context.Context, window HistoryWindow, withData bool,
 ) ([]site.VersionRecord, error) {
+	f.checkPresence(ctx)
 	doctypes := f.enabledVersionedDoctypes()
 	if len(doctypes) == 0 {
 		return nil, nil

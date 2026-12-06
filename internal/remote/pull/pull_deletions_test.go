@@ -454,7 +454,7 @@ func TestApplyReplayedCommitRefusesUnsafeRemoval(t *testing.T) {
 			Removed: []string{"projects/server_script/a.json", p}, Author: "A <a@example.com>",
 			Message: "chore: remove",
 		}
-		if got, err := replayCommitOf(c); err == nil || !strings.Contains(err.Error(), "refusing") {
+		if got, err := replayCommitOf(c, nil); err == nil || !strings.Contains(err.Error(), "refusing") {
 			t.Errorf("removing %q: %+v, err=%v, want a refusal", p, got, err)
 		}
 	}

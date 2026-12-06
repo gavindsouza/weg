@@ -43,6 +43,10 @@
     number_card = false
     dashboard = true
     dashboard_chart = false
+    flow_agent = true
+    flow_tool = true
+    flow_trigger = true
+    flow_skill = true
   [sync.exclude]
     patterns = ["*.pyc", "custom/selling/doctype/tmp_*"]
 

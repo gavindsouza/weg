@@ -634,7 +634,8 @@ func fetchOf(t *testing.T, f *Fetcher, et site.EntityType) ([]site.Entity, error
 }
 
 // TestFetchListRequests pins the list request of every shipped type: its
-// doctype, filter list and fields, in registry order. Each type lists name
+// doctype, filter list and fields, in registry order, after the one call
+// that asks which Flow doctypes the site has. Each type lists name
 // and the fields its placement reads; Custom Fields and Property Setters
 // list every field because their rows are exported as listed.
 func TestFetchListRequests(t *testing.T) {
@@ -647,6 +648,9 @@ func TestFetchListRequests(t *testing.T) {
 				got = append(got, dt+" "+q.Get("filters")+" "+q.Get("fields"))
 			}
 		}
+		if servePresence(t, w, r, "Flow Agent", "Flow Tool", "Flow Trigger", "Flow Skill") {
+			return
+		}
 		writeJSON(t, w, map[string]any{"data": []map[string]any{}})
 	}))
 	defer server.Close()
@@ -657,6 +661,7 @@ func TestFetchListRequests(t *testing.T) {
 		t.Fatalf("FetchAll: %v", err)
 	}
 	want := []string{
+		`DocType [["name","in",["Flow Agent","Flow Tool","Flow Trigger","Flow Skill"]]] ["name"]`,
 		`DocType [["DocType","custom","=",1]] ["name","module"]`,
 		`Custom Field [["Custom Field","is_system_generated","=",0]] ["*"]`,
 		`Property Setter [] ["*"]`,
@@ -667,6 +672,10 @@ func TestFetchListRequests(t *testing.T) {
 		`Workflow [] ["name","document_type"]`,
 		`Notification [] ["name","module","document_type"]`,
 		`Letter Head [] ["name"]`,
+		`Flow Agent [["Flow Agent","is_system_generated","=",0]] ["name"]`,
+		`Flow Tool [["Flow Tool","is_system_generated","=",0]] ["name"]`,
+		`Flow Trigger [["Flow Trigger","is_system_generated","=",0]] ["name"]`,
+		`Flow Skill [["Flow Skill","is_system_generated","=",0]] ["name"]`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("list requests:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

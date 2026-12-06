@@ -7,7 +7,10 @@ where its files go and how its history is described.
 
 package site
 
-import "github.com/gavindsouza/weg/internal/files/sitetoml"
+import (
+	"github.com/gavindsouza/weg/internal/files/sitetoml"
+	"github.com/gavindsouza/weg/internal/frappe/compat"
+)
 
 // EntityType names an entity type by its key in the [sync.entities] table
 // of site.toml, which is also its folder in an export.
@@ -29,6 +32,10 @@ const (
 	EntityNumberCard     EntityType = "number_card"
 	EntityDashboard      EntityType = "dashboard"
 	EntityDashboardChart EntityType = "dashboard_chart"
+	EntityFlowAgent      EntityType = "flow_agent"
+	EntityFlowTool       EntityType = "flow_tool"
+	EntityFlowTrigger    EntityType = "flow_trigger"
+	EntityFlowSkill      EntityType = "flow_skill"
 )
 
 // CommitStyle picks how a replayed commit of an entity type is described.
@@ -84,8 +91,10 @@ type EntityDef struct {
 	// DocType: the rows under RowsKey, grouped by the DocType in RowTarget.
 	RowsKey, RowTarget string
 
-	CodeFields  []CodeField
-	DropFields  []string
+	CodeFields []CodeField
+	// DropFields are the document's own fields its export never holds.
+	DropFields []string
+	// DropRowMeta leaves RowMeta out of every child table row.
 	DropRowMeta bool
 
 	RowNoun   string // one child table row in commit messages; "" means "row"
@@ -95,6 +104,37 @@ type EntityDef struct {
 
 	// Setting is the type's switch in [sync.entities].
 	Setting func(*sitetoml.Entities) *bool
+}
+
+// RowMeta are the fields Frappe sets on every child table row; a type with
+// DropRowMeta does not export them. A row keeps its link field and order.
+var RowMeta = []string{"name", "parent", "parenttype", "parentfield", "owner", "creation", "modified"}
+
+// flowMinimum is the first Frappe version with the Flow doctypes.
+var flowMinimum = mustFeatureMinimum("flow")
+
+func mustFeatureMinimum(name string) string {
+	v, err := compat.FeatureMinimum(name)
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+// flowRow declares a Flow doctype (ADR 0013). Flow records have no module,
+// so they are filed under the fixed module Flow, and only the site's own
+// records are exported: the rows an app ships are system generated. A site
+// lists the type in its DocTypes only from Flow's first release.
+func flowRow(
+	et EntityType, doctype, label string, code []CodeField, drop []string,
+	setting func(*sitetoml.Entities) *bool,
+) EntityDef {
+	return EntityDef{
+		Type: et, Doctype: doctype, Label: label, Shipped: true,
+		ListFilters: map[string]any{"is_system_generated": 0}, Place: fixedModule("Flow"),
+		CodeFields: code, DropFields: drop, DropRowMeta: true,
+		MinFrappe: flowMinimum, Presence: PresenceDocTypeListed, Setting: setting,
+	}
 }
 
 // ownModule files a document under its own module.
@@ -205,6 +245,19 @@ var registry = []EntityDef{
 		Place:   fixedModule("Custom"),
 		Setting: func(e *sitetoml.Entities) *bool { return &e.LetterHead },
 	},
+	flowRow(EntityFlowAgent, "Flow Agent", "Flow Agents",
+		[]CodeField{{"instructions", ".instructions.jinja"}}, []string{"is_system_generated", "app"},
+		func(e *sitetoml.Entities) *bool { return &e.FlowAgent }),
+	flowRow(EntityFlowTool, "Flow Tool", "Flow Tools",
+		[]CodeField{{"code", ".py"}}, []string{"is_system_generated"},
+		func(e *sitetoml.Entities) *bool { return &e.FlowTool }),
+	flowRow(EntityFlowTrigger, "Flow Trigger", "Flow Triggers",
+		[]CodeField{{"condition", ".condition.py"}, {"prompt_template", ".prompt.jinja"}},
+		[]string{"last_fired_at", "is_system_generated", "app"},
+		func(e *sitetoml.Entities) *bool { return &e.FlowTrigger }),
+	flowRow(EntityFlowSkill, "Flow Skill", "Flow Skills",
+		[]CodeField{{"instructions", ".instructions.jinja"}}, []string{"is_system_generated", "app"},
+		func(e *sitetoml.Entities) *bool { return &e.FlowSkill }),
 	{
 		Type: EntityWorkspace, Doctype: "Workspace", Label: "Workspaces",
 		Setting: func(e *sitetoml.Entities) *bool { return &e.Workspace },

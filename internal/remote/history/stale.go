@@ -317,7 +317,9 @@ type StalePlan struct {
 // none. Files with local work stay, nothing goes when a DocType's module
 // could not be read, and files of an entity type whose fetch was incomplete
 // stay. Files outside [scope] modules are listed in OutOfScope and never
-// asked about, changed or removed.
+// asked about, changed or removed. The files of a type whose doctype the
+// site does not have stay without asking: a site without Flow says nothing
+// about the Flow records an export holds.
 //
 // The window's deletions are checked the same way: one of a record the
 // fetch does not export now is replayed only when GetDoc confirms the
@@ -332,6 +334,7 @@ func (f *Fetcher) PlanStale(ctx context.Context, result *site.FetchResult, ev St
 		ev:       ev,
 		fetched:  indexFetch(result),
 		scope:    f.scope(),
+		present:  f.present,
 		inWindow: make(map[string]site.VersionRecord),
 	}
 	p.collectCommitted()
@@ -418,6 +421,9 @@ type stalePlanner struct {
 	ev      StaleEvidence
 	fetched fetchIndex
 	scope   moduleScope
+	// present reports whether the site has a type's doctype: a type it does
+	// not have keeps its files.
+	present func(site.EntityDef) bool
 	// inWindow is the newest deletion in the window per record unit.
 	inWindow map[string]site.VersionRecord
 
@@ -455,6 +461,10 @@ func (p *stalePlanner) collectFile(path string) {
 		return
 	}
 	def, _ := shippedType(et)
+	if !p.present(def) {
+		p.plan.keep(path, "the site has no DocType "+def.Doctype)
+		return
+	}
 	doc, err := export.Assemble(et, path, export.FilesReader(p.ev.Committed))
 	if err != nil {
 		if !p.fetched.byPath[path] {

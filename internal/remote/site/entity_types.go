@@ -37,4 +37,8 @@ type FetchResult struct {
 	// were deleted while the fetch ran, so they are not in Entities and do
 	// not make the fetch incomplete.
 	DeletedDuringFetch []string
+
+	// Secrets are, per entity type fetched, its Password fields: what the
+	// export of its documents leaves out.
+	Secrets map[EntityType]Secrets
 }

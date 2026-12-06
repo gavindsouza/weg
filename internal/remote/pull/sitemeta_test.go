@@ -70,6 +70,15 @@ var siteMeta = map[string][]string{
 	"Email Template": nil,
 }
 
+// fieldsOf returns the fields the site's meta of doctype declares.
+func (s *fakeHistorySite) fieldsOf(doctype string) ([]string, bool) {
+	if fields, ok := s.meta[doctype]; ok {
+		return fields, true
+	}
+	fields, ok := siteMeta[doctype]
+	return fields, ok
+}
+
 // metaDoc is one doctype's meta as getdoctype's docs list carries it.
 func metaDoc(doctype string, fields []string) map[string]any {
 	list := make([]any, 0, len(fields))
@@ -87,12 +96,13 @@ func metaDoc(doctype string, fields []string) map[string]any {
 // serveMeta answers frappe.desk.form.load.getdoctype as Frappe does: the
 // doctype's meta and its child tables' in docs, or a 404 for a doctype the
 // site does not have. metaStatus, when set for the doctype, answers instead.
+// The site's own meta, when set, is read before siteMeta.
 func (s *fakeHistorySite) serveMeta(w http.ResponseWriter, doctype string) {
 	s.metaCalls.Add(1)
 	if s.failWith(w, s.metaStatus[doctype]) {
 		return
 	}
-	fields, ok := siteMeta[doctype]
+	fields, ok := s.fieldsOf(doctype)
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		s.reply(w, map[string]any{"exc_type": "DoesNotExistError"})
@@ -100,8 +110,9 @@ func (s *fakeHistorySite) serveMeta(w http.ResponseWriter, doctype string) {
 	}
 	docs := []any{metaDoc(doctype, fields)}
 	for _, f := range fields {
-		if parts := strings.SplitN(f, ":", 3); len(parts) == 3 && parts[1] == "Table" {
-			docs = append(docs, metaDoc(parts[2], siteMeta[parts[2]]))
+		if parts := strings.SplitN(f, ":", 3); len(parts) == 3 && (parts[1] == "Table" || parts[1] == "Table MultiSelect") {
+			child, _ := s.fieldsOf(parts[2])
+			docs = append(docs, metaDoc(parts[2], child))
 		}
 	}
 	s.reply(w, map[string]any{"docs": docs, "user_settings": "{}"})

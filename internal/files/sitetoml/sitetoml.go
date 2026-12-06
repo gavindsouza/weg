@@ -87,6 +87,10 @@ type Entities struct {
 	NumberCard     bool `toml:"number_card"`
 	Dashboard      bool `toml:"dashboard"`
 	DashboardChart bool `toml:"dashboard_chart"`
+	FlowAgent      bool `toml:"flow_agent"`
+	FlowTool       bool `toml:"flow_tool"`
+	FlowTrigger    bool `toml:"flow_trigger"`
+	FlowSkill      bool `toml:"flow_skill"`
 }
 
 // Exclude holds the patterns of paths left out of the sync.

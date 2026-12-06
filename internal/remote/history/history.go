@@ -52,11 +52,12 @@ func VersionedDoctypes() []string {
 
 // enabledVersionedDoctypes filters VersionedDoctypes down to the entity types
 // enabled in the site config, so disabled entities (e.g. notifications, off by
-// default) are neither fetched nor replayed into history.
+// default) are neither fetched nor replayed into history, and to those the
+// site has (checkPresence).
 func (f *Fetcher) enabledVersionedDoctypes() []string {
 	var result []string
 	for _, def := range site.Entities() {
-		if def.Shipped && site.Enabled(f.Config, def.Type) {
+		if def.Shipped && site.Enabled(f.Config, def.Type) && f.present(def) {
 			result = append(result, def.Doctype)
 		}
 	}

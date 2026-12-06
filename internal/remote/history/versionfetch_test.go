@@ -492,6 +492,8 @@ func TestWindowEnd(t *testing.T) {
 					"/api/resource/Version": tt.version, "/api/resource/Deleted Document": tt.deletion,
 				}[r.URL.Path]
 				switch {
+				case servePresence(t, w, r):
+					return
 				case r.URL.Path == "/api/method/frappe.ping":
 					writeJSON(t, w, map[string]any{"message": "pong"})
 					return

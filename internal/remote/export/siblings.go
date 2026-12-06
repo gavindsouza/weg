@@ -23,18 +23,19 @@ import (
 // jsonPath, is written as: the JSON without its code fields, then a sibling
 // file for each code field holding a non-empty string. The paths it also
 // returns are the siblings to remove: those of the code fields that are
-// empty or absent, so a field emptied on the site loses its file.
-func EntityFiles(et site.EntityType, jsonPath string, data map[string]any) ([]gitx.FileWrite, []string, error) {
+// empty or absent, so a field emptied on the site loses its file. Neither
+// holds what the type never exports: its DropFields, the row metadata of a
+// type with DropRowMeta, and the Password fields in secrets.
+func EntityFiles(
+	et site.EntityType, jsonPath string, data map[string]any, secrets site.Secrets,
+) ([]gitx.FileWrite, []string, error) {
 	def, _ := site.Lookup(et)
-	doc := data
+	doc := exported(def, data, secrets)
 	var siblings []gitx.FileWrite
 	var removed []string
-	if len(def.CodeFields) > 0 && data != nil {
-		doc = maps.Clone(data)
-	}
 	for _, cf := range def.CodeFields {
 		p := siblingPath(jsonPath, cf.Suffix)
-		v, present := data[cf.Field]
+		v, present := doc[cf.Field]
 		s, isString := v.(string)
 		switch {
 		case isString && s != "":
@@ -54,6 +55,56 @@ func EntityFiles(et site.EntityType, jsonPath string, data map[string]any) ([]gi
 		return nil, nil, err
 	}
 	return append([]gitx.FileWrite{{Path: jsonPath, Mode: gitx.ModeFile, Data: js}}, siblings...), removed, nil
+}
+
+// exported returns a copy of data without what def never exports: its
+// DropFields, its secrets, and the row metadata of every child table row
+// when def drops it. data itself is not changed, so a replay's state keeps
+// its row names.
+func exported(def site.EntityDef, data map[string]any, secrets site.Secrets) map[string]any {
+	if data == nil {
+		return nil
+	}
+	doc := maps.Clone(data)
+	for _, f := range def.DropFields {
+		delete(doc, f)
+	}
+	for field, v := range doc {
+		if secrets[field] {
+			delete(doc, field)
+			continue
+		}
+		if rows, ok := v.([]any); ok {
+			doc[field] = exportedRows(def, field, rows, secrets)
+		}
+	}
+	return doc
+}
+
+// exportedRows returns copies of the rows of the child table field without
+// their row metadata, when def drops it, and their secrets.
+func exportedRows(def site.EntityDef, field string, rows []any, secrets site.Secrets) []any {
+	out := make([]any, len(rows))
+	for i, r := range rows {
+		row, ok := r.(map[string]any)
+		if !ok {
+			out[i] = r
+			continue
+		}
+		row = maps.Clone(row)
+		if def.DropRowMeta {
+			for _, f := range site.RowMeta {
+				delete(row, f)
+			}
+		}
+		for f := range row {
+			if secrets[field+"."+f] {
+				delete(row, f)
+			}
+		}
+		out[i] = row
+	}
+	return out
 }
 
 // SiblingPaths returns the sibling file paths of a document of type et

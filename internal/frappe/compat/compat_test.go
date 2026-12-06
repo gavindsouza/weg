@@ -179,3 +179,14 @@ func TestDevboxPackagesGolden(t *testing.T) {
 		t.Errorf("devbox packages differ from %s (run with -update):\n%s", path, b.String())
 	}
 }
+
+// Flow's minimum is the first v16 tag with the Flow doctypes (ADR 0013); an
+// unknown feature is an error, never an empty minimum.
+func TestFeatureMinimum(t *testing.T) {
+	if got, err := FeatureMinimum("flow"); err != nil || got != "16.60.0" {
+		t.Errorf(`FeatureMinimum("flow") = %q, %v; want "16.60.0"`, got, err)
+	}
+	if got, err := FeatureMinimum("nope"); err == nil || got != "" {
+		t.Errorf(`FeatureMinimum("nope") = %q, %v; want an error`, got, err)
+	}
+}

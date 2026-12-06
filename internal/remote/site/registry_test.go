@@ -52,6 +52,7 @@ func TestRegistryShippedOrder(t *testing.T) {
 	want := []EntityType{
 		EntityDocType, EntityCustomField, EntityPropertySetter, EntityClientScript, EntityServerScript,
 		EntityReport, EntityPrintFormat, EntityWorkflow, EntityNotification, EntityLetterHead,
+		EntityFlowAgent, EntityFlowTool, EntityFlowTrigger, EntityFlowSkill,
 	}
 	var got []EntityType
 	for _, def := range Entities() {
@@ -59,8 +60,8 @@ func TestRegistryShippedOrder(t *testing.T) {
 			got = append(got, def.Type)
 		}
 	}
-	if len(got) != len(want) {
-		t.Fatalf("shipped = %v, want %v", got, want)
+	if len(got) != len(want) || len(Entities()) != 19 {
+		t.Fatalf("shipped = %v of %d declared, want %v of 19", got, len(Entities()), want)
 	}
 	for i := range want {
 		if got[i] != want[i] {
@@ -109,6 +110,10 @@ func TestRegistryPlace(t *testing.T) {
 		{EntityNotification, doc, "Own", ""},
 		{EntityNotification, noModule, "", "Document Type"},
 		{EntityLetterHead, doc, "Custom", ""},
+		{EntityFlowAgent, doc, "Flow", ""},
+		{EntityFlowTool, doc, "Flow", ""},
+		{EntityFlowTrigger, doc, "Flow", ""},
+		{EntityFlowSkill, doc, "Flow", ""},
 	}
 	for _, c := range cases {
 		def, _ := Lookup(c.et)

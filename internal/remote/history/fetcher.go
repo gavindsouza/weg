@@ -37,6 +37,13 @@ type Fetcher struct {
 	meta       map[string]site.Meta
 	metaFailed map[string]bool
 	metaUnread []string
+
+	// presenceChecked says checkPresence has run; absent names the
+	// doctypes of enabled types the site does not have, and presenceErr
+	// why the site could not be asked.
+	presenceChecked bool
+	absent          map[string]bool
+	presenceErr     error
 }
 
 // skip records a document the fetch listed but could not read: the fetch of
@@ -118,17 +125,30 @@ func (f *Fetcher) FetchAll(ctx context.Context) (*site.FetchResult, error) {
 	}
 
 	f.incomplete, f.moduleLookupFailed, f.deletedDuringFetch = nil, nil, nil
+	f.checkPresence(ctx)
+	if f.presenceErr != nil {
+		for _, def := range site.Entities() {
+			if def.Presence == site.PresenceDocTypeListed && site.Enabled(f.Config, def.Type) {
+				f.skip(def.Type, "every "+def.Doctype, f.presenceErr)
+			}
+		}
+	}
 
 	result.FrappeVer = f.frappeVersion(ctx)
 	f.discoverModules(ctx, result)
 	f.discoverApps(ctx, result)
 
+	result.Secrets = make(map[site.EntityType]site.Secrets)
 	for _, def := range f.entityFetches() {
 		entities, err := f.fetchType(ctx, def)
 		if err != nil {
 			return nil, fmt.Errorf("failed to fetch %s: %w", strings.ToLower(def.Label), err)
 		}
+		if !f.present(def) {
+			continue
+		}
 		result.Entities = append(result.Entities, entities...)
+		result.Secrets[def.Type] = f.secrets(ctx, def)
 	}
 
 	// Paths come from site-controlled names: refuse the whole fetch rather
@@ -184,11 +204,11 @@ func (f *Fetcher) discoverApps(ctx context.Context, result *site.FetchResult) {
 }
 
 // entityFetches returns the entity types the fetch runs, in registry
-// order: every shipped type the site config turns on.
+// order: every shipped type the site config turns on and the site has.
 func (f *Fetcher) entityFetches() []site.EntityDef {
 	var defs []site.EntityDef
 	for _, def := range site.Entities() {
-		if def.Shipped && site.Enabled(f.Config, def.Type) {
+		if def.Shipped && site.Enabled(f.Config, def.Type) && f.present(def) {
 			defs = append(defs, def)
 		}
 	}
@@ -204,6 +224,10 @@ func (f *Fetcher) fetchType(ctx context.Context, def site.EntityDef) ([]site.Ent
 		return f.fetchRows(ctx, def)
 	}
 	docs, err := f.Client.GetAll(ctx, def.Doctype, def.ListFilters, append([]string{"name"}, def.PlaceFields...))
+	if site.IsNotFound(err) && def.Presence == site.PresenceDocTypeListed {
+		f.markAbsent(def)
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

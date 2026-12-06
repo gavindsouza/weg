@@ -83,3 +83,9 @@ func (d metaDoc) meta() Meta {
 	m.TitleInLink = show && title != "" && title != "name"
 	return m
 }
+
+// Secrets are the fields of an entity type's documents whose live meta
+// types them Password, which an export never holds: "<field>" for a
+// document's own field, "<table>.<field>" for a field of the rows in its
+// child table <table>.
+type Secrets map[string]bool

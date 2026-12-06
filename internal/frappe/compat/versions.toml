@@ -26,6 +26,14 @@ mariadb = "10.11"
 redis = "7"
 wkhtmltopdf = "0.12.6"
 
+# The first Frappe version with each optional feature. Flow (the Flow Agent,
+# Tool, Trigger and Skill doctypes) first shipped in v16.60.0; v16.56.0 has
+# none and no v16.57 to v16.59 tags exist (ADR 0013). A site's own answer
+# decides whether it has a feature; this records the minimum for docs and
+# test selection.
+[features]
+flow = "16.60.0"
+
 # Devbox package name for each tool.
 [devbox]
 python = "python"

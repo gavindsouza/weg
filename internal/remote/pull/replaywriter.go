@@ -12,6 +12,7 @@ import (
 	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/remote/history"
+	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // replayWriter records a replay's commits on the export's site branch.
@@ -32,9 +33,12 @@ type replayWriter interface {
 
 // replayCommitOf turns a reconstructed commit into the commit a writer
 // records: the document's JSON and sibling files, and the removal of the
-// siblings of its empty code fields and of every file it removes. Every
-// path is checked to stay inside the export before anything else is done.
-func replayCommitOf(c history.ReconstructedCommit) (gitx.ReplayCommit, error) {
+// siblings of its empty code fields and of every file it removes, leaving
+// out the Password fields secrets names for its type. Every path is checked
+// to stay inside the export before anything else is done.
+func replayCommitOf(
+	c history.ReconstructedCommit, secrets map[remote.EntityType]remote.Secrets,
+) (gitx.ReplayCommit, error) {
 	for _, p := range c.Removed {
 		if err := export.CheckExportPath(p); err != nil {
 			return gitx.ReplayCommit{}, err
@@ -54,7 +58,7 @@ func replayCommitOf(c history.ReconstructedCommit) (gitx.ReplayCommit, error) {
 		return gitx.ReplayCommit{}, err
 	}
 	et, _ := history.EntityTypeOfPath(c.FilePath)
-	writes, empty, err := export.EntityFiles(et, c.FilePath, c.Content)
+	writes, empty, err := export.EntityFiles(et, c.FilePath, c.Content, secrets[et])
 	if err != nil {
 		return gitx.ReplayCommit{}, err
 	}

@@ -240,7 +240,7 @@ func (e *engine) pullSnapshot(
 	// Drop only what the site confirms is gone, so a snapshot converges too;
 	// rows the site still has are kept in their files.
 	plan := e.planStaleExport(ctx, committed, f.result, f.fetcher, readLocalState(ctx, e.git, dir, site), nil)
-	state := siteState{entities: f.result.Entities, config: config, until: f.syncedAt}
+	state := siteState{entities: f.result.Entities, secrets: f.result.Secrets, config: config, until: f.syncedAt}
 	var removals []history.Removal
 	for _, rm := range plan.Removals {
 		if _, there := committed[rm.Path]; there {

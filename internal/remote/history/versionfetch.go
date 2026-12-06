@@ -103,6 +103,7 @@ func (w HistoryWindow) marker() string {
 // runs to the next pull.
 func (f *Fetcher) WindowEnd(ctx context.Context, w HistoryWindow) (time.Time, error) {
 	var newest time.Time
+	f.checkPresence(ctx)
 	if doctypes := f.enabledVersionedDoctypes(); len(doctypes) > 0 {
 		for _, list := range []struct{ doctype, field string }{
 			{"Version", "ref_doctype"}, {"Deleted Document", "deleted_doctype"},
@@ -181,6 +182,7 @@ func (f *Fetcher) FetchVersionsToDisk(
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	f.checkPresence(ctx)
 	doctypes := f.enabledVersionedDoctypes()
 	errs := make([]error, len(doctypes))
 	done := make(chan int, len(doctypes))

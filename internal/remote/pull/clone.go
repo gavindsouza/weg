@@ -395,7 +395,9 @@ func (e *engine) commitInitial(ctx context.Context, c *cloneJob) error {
 	e.step("Creating initial commit...")
 	msg := fmt.Sprintf("Initial clone from %s\n\nFrappe version: %s\nEntities: %d",
 		c.siteURL, c.frappeVersion, len(c.result.Entities))
-	state := siteState{entities: c.result.Entities, config: c.config, until: c.syncedAt, clone: true}
+	state := siteState{
+		entities: c.result.Entities, secrets: c.result.Secrets, config: c.config, until: c.syncedAt, clone: true,
+	}
 	_, err := e.commitSnapshot(ctx, c.dir, c.site, state, msg, true)
 	return err
 }
@@ -687,7 +689,7 @@ func (e *engine) replayCommit(ctx, gitCtx context.Context, r *replay, c history.
 				"when the site branch is merged", p, c.Author)
 		}
 	}
-	rc, err := replayCommitOf(c)
+	rc, err := replayCommitOf(c, r.result.Secrets)
 	if err != nil {
 		return err
 	}
@@ -749,7 +751,10 @@ func reconcileMessage(url string) string {
 // reconcile closes the stream with the reconcile commit: the site's current
 // state, by Weg, with what the site no longer has removed.
 func (e *engine) reconcile(gitCtx context.Context, r *replay, hist *history.HistoryResult) error {
-	state := siteState{entities: r.result.Entities, config: r.config, until: r.until, clone: !r.fromCommitted}
+	state := siteState{
+		entities: r.result.Entities, secrets: r.result.Secrets, config: r.config, until: r.until,
+		clone: !r.fromCommitted,
+	}
 	if r.fromCommitted {
 		r.removals = r.present(r.plan.Removals)
 	} else if len(r.result.ModuleLookupFailed) == 0 {
@@ -908,7 +913,10 @@ func readLocalState(ctx context.Context, git gitx.Git, dir string, s siteRef) lo
 // still exits non-zero. The staged cache is kept for a resume.
 func (e *engine) snapshotAfterHistoryFailure(ctx context.Context, r *replay, fetchErr error) error {
 	e.warn("history-fallback: version history could not be fetched: %v", fetchErr)
-	state := siteState{entities: r.result.Entities, config: r.config, until: r.until, clone: !r.fromCommitted}
+	state := siteState{
+		entities: r.result.Entities, secrets: r.result.Secrets, config: r.config, until: r.until,
+		clone: !r.fromCommitted,
+	}
 	if r.fromCommitted {
 		plan := e.planStaleExport(ctx, r.committed, r.result, r.fetcher, r.local, nil)
 		r.removals = r.present(plan.Removals)

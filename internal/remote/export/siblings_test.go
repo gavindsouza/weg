@@ -14,7 +14,7 @@ func TestEntityFilesAndAssemble(t *testing.T) {
 	doc := map[string]any{
 		"name": "Open", "report_script": "result = []\n", "javascript": "", "query": "select 1\n\n", "json": "{}",
 	}
-	files, removed, err := EntityFiles(site.EntityReport, jsonPath, doc)
+	files, removed, err := EntityFiles(site.EntityReport, jsonPath, doc, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +50,43 @@ func TestEntityFilesAndAssemble(t *testing.T) {
 		if got[k] != v {
 			t.Errorf("assembled %s = %#v, want %#v", k, got[k], v)
 		}
+	}
+}
+
+// A Flow Trigger's export leaves out its DropFields, the Password fields
+// its meta names at the top and in rows, and its rows' metadata; the rows
+// keep their link field and order, and the given document keeps its row
+// names for the replay.
+func TestEntityFilesDropsWhatIsNeverExported(t *testing.T) {
+	const jsonPath = "flow/flow_trigger/on_todo.json"
+	row := func(name, role string) map[string]any {
+		return map[string]any{
+			"name": name, "parent": "On ToDo", "parenttype": "Flow Trigger", "parentfield": "roles",
+			"owner": "a@example.com", "creation": "2026-10-20 08:00:00", "modified": "2026-10-20 08:00:00",
+			"idx": 1, "role": role, "token": "****",
+		}
+	}
+	doc := map[string]any{
+		"name": "On ToDo", "owner": "a@example.com", "modified": "2026-10-20 09:00:00",
+		"is_system_generated": 0, "app": nil, "last_fired_at": "2026-10-20 10:00:00", "api_key": "*****",
+		"condition": "True\n", "roles": []any{row("r1", "System Manager"), row("r2", "Guest")},
+	}
+	secrets := site.Secrets{"api_key": true, "roles.token": true}
+	files, _, err := EntityFiles(site.EntityFlowTrigger, jsonPath, doc, secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "{\n  \"modified\": \"2026-10-20 09:00:00\",\n  \"name\": \"On ToDo\",\n  \"owner\": \"a@example.com\",\n" +
+		"  \"roles\": [\n    {\n      \"idx\": 1,\n      \"role\": \"System Manager\"\n    },\n" +
+		"    {\n      \"idx\": 1,\n      \"role\": \"Guest\"\n    }\n  ]\n}"
+	if got := string(files[0].Data); got != want {
+		t.Errorf("JSON =\n%s\nwant\n%s", got, want)
+	}
+	if len(files) != 2 || files[1].Path != "flow/flow_trigger/on_todo.condition.py" {
+		t.Errorf("files = %v", files)
+	}
+	if first, _ := doc["roles"].([]any)[0].(map[string]any); first["name"] != "r1" || doc["api_key"] == nil {
+		t.Error("EntityFiles changed the document it was given")
 	}
 }
 

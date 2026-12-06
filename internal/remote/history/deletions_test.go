@@ -65,6 +65,9 @@ func testFetchDeletionsPages(t *testing.T, withData bool) {
 	const total = 230
 	var requests int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if servePresence(t, w, r) {
+			return
+		}
 		if r.URL.Path != "/api/resource/Deleted Document" {
 			t.Errorf("unexpected request %s", r.URL)
 		}

@@ -21,9 +21,23 @@ Script and template fields are kept in sibling files next to the document's JSON
 | `workflow` | Workflow | `<module>/workflow/<name>.json` | - | - | yes |
 | `notification` | Notification | `<module>/notification/<name>.json` | - | - | yes |
 | `letter_head` | Letter Head | `custom/letter_head/<name>.json` | - | - | yes |
+| `flow_agent` | Flow Agent | `flow/flow_agent/<name>.json` | `<name>.instructions.jinja` (instructions) | 16.60.0 | yes |
+| `flow_tool` | Flow Tool | `flow/flow_tool/<name>.json` | `<name>.py` (code) | 16.60.0 | yes |
+| `flow_trigger` | Flow Trigger | `flow/flow_trigger/<name>.json` | `<name>.condition.py` (condition), `<name>.prompt.jinja` (prompt_template) | 16.60.0 | yes |
+| `flow_skill` | Flow Skill | `flow/flow_skill/<name>.json` | `<name>.instructions.jinja` (instructions) | 16.60.0 | yes |
 | `workspace` | Workspace | - | - | - | no |
 | `web_template` | Web Template | - | - | - | no |
 | `number_card` | Number Card | - | - | - | no |
 | `dashboard` | Dashboard | - | - | - | no |
 | `dashboard_chart` | Dashboard Chart | - | - | - | no |
 <!-- registry:end -->
+
+## Flow agents, tools, triggers and skills
+
+Frappe's Flow doctypes (Flow Agent, Flow Tool, Flow Trigger and Flow Skill) first shipped in Frappe 16.60.0. They have no module, so they are filed under the fixed `flow/` folder, as the table shows, and their history is replayed from the site's Version log like any other type's.
+
+- **Which records.** Only the site's own records are exported. The rows Frappe and other apps ship (marked system generated, named like `frappe/call_api`) are never exported. Skills and knowledge bases a site adds to an agent an app shipped are not exported either.
+- **What is left out.** `is_system_generated`, `app`, a Trigger's `last_fired_at`, and on every child table row its `name`, `parent`, `parenttype`, `parentfield`, `owner`, `creation` and `modified`; a row keeps its link field and its order. Any field the site's meta types as Password is left out too, on every exported type, so a Password field Frappe adds later never reaches git. The record's own `name`, `owner`, `creation`, `modified` and `modified_by` are kept.
+- **Sites without Flow.** Before fetching, weg asks the site once which Flow doctypes it has. On v15, and on v16 before 16.60.0, the answer is none: the Flow types are skipped without a message, and nothing about them is fetched. A Flow file an export already holds is never removed because the site does not have its doctype.
+- **Scope.** The Flow types are inside `[scope] modules` when the scope is empty or names the `Flow` module.
+- **Switches.** `flow_agent`, `flow_tool`, `flow_trigger` and `flow_skill` in `[sync.entities]` are on in a new clone. An export cloned before weg knew the Flow types has no such keys, which reads as off; set them to `true` to export Flow.
