@@ -60,17 +60,30 @@ func (e *engine) newSiteRef(ctx context.Context, dir string, config *remote.Site
 }
 
 // openSiteRef finds where a pull's replay starts: the site branch's tip.
-// An export made before the site branch has none; its first pull starts the
-// branch at the push baseline when that is an ancestor of HEAD, and at HEAD
-// otherwise.
+// A team shares the site branch through its git remote, so a pull refuses
+// while a remote's copy of the branch holds commits the local one lacks;
+// weg never fetches or sends to the git remote itself. Without a local
+// branch, a remote's copy is the start, and the branch is created when the
+// pull lands. An export made before the site branch has neither; its first
+// pull starts the branch at the push baseline when that is an ancestor of
+// HEAD, and at HEAD otherwise.
 func (e *engine) openSiteRef(ctx context.Context, dir string, config *remote.SiteConfig) (siteRef, error) {
 	s, err := e.newSiteRef(ctx, dir, config)
 	if err != nil {
 		return s, err
 	}
+	remotes, err := e.git.RemoteRefs(ctx, dir, s.branch)
+	if err != nil {
+		return s, err
+	}
 	if tip, ok := e.git.RevParse(ctx, dir, s.ref); ok {
 		s.start, s.exists, s.baseline = tip, true, true
-		return s, nil
+		return s, e.refuseBehind(ctx, dir, s, remotes)
+	}
+	if len(remotes) > 0 {
+		s.start, err = e.newestRemote(ctx, dir, s, remotes)
+		s.baseline = err == nil
+		return s, err
 	}
 	head := e.git.Head(ctx, dir)
 	s.start = head
@@ -93,6 +106,77 @@ func (e *engine) openSiteRef(ctx context.Context, dir string, config *remote.Sit
 	}
 	s.start, s.baseline = commit, true
 	return s, nil
+}
+
+// refuseBehind refuses, with exit 3, a site branch that lacks commits of a
+// remote's copy of it.
+func (e *engine) refuseBehind(ctx context.Context, dir string, s siteRef, remotes []gitx.Ref) error {
+	for _, r := range remotes {
+		contained, err := e.git.IsAncestor(ctx, dir, r.OID, s.start)
+		if err != nil {
+			return errs.Failure(errs.CodeGit, "could not compare "+s.branch+" with "+r.Name, err)
+		}
+		if contained {
+			continue
+		}
+		behind, err := e.git.IsAncestor(ctx, dir, s.start, r.OID)
+		if err != nil {
+			return errs.Failure(errs.CodeGit, "could not compare "+s.branch+" with "+r.Name, err)
+		}
+		return behindError(s.branch, r.Name, behind)
+	}
+	return nil
+}
+
+// newestRemote returns the commit of the remote copy of the site branch
+// that every other copy is an ancestor of, or refuses when the copies have
+// diverged.
+func (e *engine) newestRemote(ctx context.Context, dir string, s siteRef, remotes []gitx.Ref) (string, error) {
+	newest := remotes[0]
+	for _, r := range remotes[1:] {
+		if r.OID == newest.OID {
+			continue
+		}
+		ahead, err := e.git.IsAncestor(ctx, dir, newest.OID, r.OID)
+		if err != nil {
+			return "", errs.Failure(errs.CodeGit, "could not compare "+newest.Name+" with "+r.Name, err)
+		}
+		if ahead {
+			newest = r
+			continue
+		}
+		contained, err := e.git.IsAncestor(ctx, dir, r.OID, newest.OID)
+		if err != nil {
+			return "", errs.Failure(errs.CodeGit, "could not compare "+newest.Name+" with "+r.Name, err)
+		}
+		if !contained {
+			return "", errs.Refused(errs.CodeSiteBranchBehind, fmt.Sprintf(
+				"the team's copies of the site branch, %s and %s, have diverged, so the pull changed nothing",
+				shortRef(newest.Name), shortRef(r.Name))).
+				WithHint(fmt.Sprintf("create %s from one, merge the other into it, then pull again", s.branch))
+		}
+	}
+	return newest.OID, nil
+}
+
+// behindError is the refusal for a site branch that lacks commits of the
+// remote-tracking ref remote: behind it, or diverged from it.
+func behindError(branch, remoteRef string, behind bool) error {
+	short := shortRef(remoteRef)
+	name, _, _ := strings.Cut(short, "/")
+	if behind {
+		return errs.Refused(errs.CodeSiteBranchBehind, fmt.Sprintf(
+			"the site branch %s is behind %s, so the pull changed nothing: the team pulled since", branch, short)).
+			WithHint(fmt.Sprintf("git fetch %s %s:%s, then pull again", name, branch, branch))
+	}
+	return errs.Refused(errs.CodeSiteBranchBehind, fmt.Sprintf(
+		"the site branch %s and %s have diverged, so the pull changed nothing", branch, short)).
+		WithHint(fmt.Sprintf("git switch %s && git merge %s && git switch -, then pull again", branch, short))
+}
+
+// shortRef is a remote-tracking ref without its refs/remotes/ prefix.
+func shortRef(ref string) string {
+	return strings.TrimPrefix(ref, "refs/remotes/")
 }
 
 // writer returns a fast-import replay onto the site branch from its start.

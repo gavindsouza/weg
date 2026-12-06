@@ -236,6 +236,7 @@ func TestSnapshotCloneAndPullCommandSequence(t *testing.T) {
 	})
 	s.check("pull git commands", pullArgv, []string{
 		"git check-ref-format --branch weg/site/site",
+		"git for-each-ref --format=%(refname)%00%(objectname) refs/remotes/*/weg/site/site",
 		"git rev-parse --verify --quiet refs/heads/weg/site/site^{commit}",
 		"git ls-tree -r -z <clone-head>",
 		"git cat-file --batch",
@@ -311,13 +312,15 @@ var wantCloneArgv = []string{
 	"git merge --quiet --no-edit --no-verify --no-gpg-sign --no-autostash --ff-only refs/heads/weg/site/site",
 }
 
-// wantPullArgv finds the site branch's tip, reads the local work since it
+// wantPullArgv lists the team's copies of the site branch (none here),
+// finds the site branch's tip, reads the local work since it
 // and the export at it, reads what the replay needs and the tip's tree,
 // streams Bob's change and the reconcile commit into fast-import, checks
 // the paths the pull changes for uncommitted changes, moves the site branch
 // from the clone's tip and merges it in, a fast-forward here.
 var wantPullArgv = []string{
 	"git check-ref-format --branch weg/site/site",
+	"git for-each-ref --format=%(refname)%00%(objectname) refs/remotes/*/weg/site/site",
 	"git rev-parse --verify --quiet refs/heads/weg/site/site^{commit}",
 	"git rev-parse --verify --quiet HEAD^{commit}",
 	"git diff --name-only -z --relative HEAD -- .",

@@ -54,6 +54,9 @@ const (
 	// CodeUncommittedChanges is a refusal (exit 3): a pull would change
 	// files with uncommitted changes.
 	CodeUncommittedChanges = "uncommitted_changes"
+	// CodeSiteBranchBehind is a refusal (exit 3): the team's git remote
+	// holds site branch commits the export's site branch lacks.
+	CodeSiteBranchBehind = "site_branch_behind"
 )
 
 // Error is a failure with a stable code and an exit status.
