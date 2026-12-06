@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Runs weg remote clone and remote pull against a real Frappe site in a
-# disposable docker compose project, and checks the exported files and the
-# git history they produce.
+# Runs weg remote clone, remote pull and remote push against a real Frappe
+# site in a disposable docker compose project, and checks the exported files,
+# the git history they produce and what the site holds after a push.
 #
 # Usage: scripts/real-frappe.sh <15|16> [weg-binary] [--compare-with <reference-binary>]
 #
@@ -23,6 +23,14 @@
 # replayed history and that the live Flow field lists equal the fixture
 # internal/remote/site/testdata/flow_fields.json; on v15 that none of them
 # is exported or mentioned on stderr.
+#
+# Then it pushes: a committed sibling-file edit reaches the site and a later
+# site edit pulls back with the site branch and HEAD agreeing; a push over a
+# site edit made since the last pull exits 3 and leaves the site's modified
+# and script as they were; a deletion off a terminal without --allow-delete
+# exits 3 and the document stays. With Flow, an Agent linking a Tool nobody
+# has exits 3 naming it with nothing created, and with the Tool and a Trigger
+# added the site creates the Tool, then the Agent, then the Trigger.
 #
 # The project is named wegv2-rf<version>-<random> and has no published
 # ports. On exit it is removed with its volumes, and so is every image it
@@ -589,6 +597,137 @@ site_branch "pull 5"
 
 if [[ -z "$flow" ]]; then
 	expect "flow: stderr lines naming flow after every pull" "" "$(grep -i flow "$errlog" || true)"
+fi
+
+# Push. Every push runs with the Administrator key the clone saved, with
+# stdin closed, so nobody can confirm a deletion.
+rc=0
+push_run() {
+	rc=0
+	in_export /tmp/weg remote push </dev/null >"$tmp/push.out" 2>"$1" || rc=$?
+}
+# write_greet <value>: sets greet.py to the script that returns value.
+write_greet() {
+	# shellcheck disable=SC2016 # the container's shell expands these
+	in_export sh -c 'printf "%s" "$1" >"$2"' sh "frappe.response['message'] = $1" "$greet"
+}
+greet_on_site() {
+	site "$admin" get "Server Script" "Weg Greet" | jq -c '{modified, script}'
+}
+in_sync() {
+	expect "$1: weg/site/export against HEAD" "" "$(in_export git diff weg/site/export HEAD -- .)"
+	if in_export test -e .weg/last_push_commit; then
+		fail "$1: .weg/last_push_commit exists; the site branch replaced it"
+	fi
+	pass "$1: no .weg/last_push_commit"
+}
+
+# Round trip: a committed edit of greet.py reaches the site, a later site
+# edit comes back with a pull, and both sides agree.
+write_greet 20
+in_export git commit -q -am 'push 1: edit greet'
+push_run "$tmp/push1.err"
+expect "push 1: exit" 0 "$rc"
+echo "     push 1: weg printed: $(tr '\n' ';' <"$tmp/push.out")"
+expect "push 1: the site's Weg Greet script" "frappe.response['message'] = 20" \
+	"$(site "$admin" get "Server Script" "Weg Greet" | jq -j .script)"
+in_sync "push 1"
+status "push 1" ""
+sleep 1
+set_greet 21
+in_export /tmp/weg remote pull 2>>"$errlog" || fail "round trip: weg remote pull exited $?"
+pass "round trip: pull exit 0"
+bytes "round trip: $greet equals the site's script" \
+	"$(site "$admin" get "Server Script" "Weg Greet" | jq -j .script)" cat "$greet"
+in_sync "round trip"
+status "round trip" ""
+
+# A stale modified: the site changed Weg Greet after the last pull, so a
+# push of a local edit to it is refused, exit 3, and the site's copy is
+# left byte for byte as it was.
+sleep 1
+set_greet 30
+write_greet 31
+in_export git commit -q -am 'push 2: edit greet over a site edit'
+before="$(greet_on_site)"
+push_run "$tmp/push2.err"
+expect "push 2: a stale modified exits" 3 "$rc"
+echo "     push 2: weg said: $(tail -n 3 "$tmp/push2.err" | tr '\n' ' ')"
+grep -qF "Server Script Weg Greet" "$tmp/push2.err" ||
+	fail "push 2: stderr does not name Server Script Weg Greet: $(cat "$tmp/push2.err")"
+pass "push 2: stderr names Server Script Weg Greet"
+echo "     push 2: site before: $before"
+echo "     push 2: site after:  $(greet_on_site)"
+expect "push 2: the site's Weg Greet modified and script are unchanged" "$before" "$(greet_on_site)"
+in_export git revert --no-edit HEAD >/dev/null
+in_export /tmp/weg remote pull 2>>"$errlog" || fail "push 2: weg remote pull after the revert exited $?"
+greet_holds "push 2: pull after the revert" 30
+in_sync "push 2"
+
+# A deletion off a terminal without --allow-delete is refused, exit 3, and
+# the document stays on the site.
+in_export sh -c 'git rm -q desk/server_script/weg_desk.*'
+in_export git commit -q -m 'push 3: delete Weg Desk'
+push_run "$tmp/push3.err"
+expect "push 3: a deletion without --allow-delete off a terminal exits" 3 "$rc"
+echo "     push 3: weg said: $(tail -n 3 "$tmp/push3.err" | tr '\n' ' ')"
+expect "push 3: the site still has Weg Desk" true "$(site "$admin" exists "Server Script" "Weg Desk")"
+in_export git revert --no-edit HEAD >/dev/null
+expect "push 3: weg/site/export against HEAD after the revert" "" "$(in_export git diff weg/site/export HEAD -- .)"
+
+# Flow on v16: an Agent that links a Tool neither the site nor the push has
+# is refused before anything is written; with the Tool and a Trigger added,
+# the three are created Tool first, then Agent, then Trigger. The Trigger
+# names another user in run_as than the Administrator key the push uses,
+# and the run records whether the site kept it.
+if [[ -n "$flow" ]]; then
+	agent2=flow/flow_agent/weg_agent_two
+	tool2=flow/flow_tool/weg_tool_two
+	trigger2=flow/flow_trigger/weg_trigger_two
+	in_export sh -c "jq '.name = \"Weg Agent Two\" | .title = \"Weg Agent Two\" | .tools = [{\"tool\": \"weg_tool_two\"}]' \
+		flow/flow_agent/weg_agent.json >$agent2.json &&
+		cp flow/flow_agent/weg_agent.instructions.jinja $agent2.instructions.jinja"
+	in_export git add flow
+	in_export git commit -q -m 'flow push 1: add Weg Agent Two'
+	push_run "$tmp/flow1.err"
+	expect "flow push 1: an Agent linking a missing Tool exits" 3 "$rc"
+	echo "     flow push 1: weg said: $(tail -n 3 "$tmp/flow1.err" | tr '\n' ' ')"
+	grep -qF "Flow Tool weg_tool_two" "$tmp/flow1.err" ||
+		fail "flow push 1: stderr does not name Flow Tool weg_tool_two: $(cat "$tmp/flow1.err")"
+	pass "flow push 1: stderr names Flow Tool weg_tool_two"
+	expect "flow push 1: the site has Weg Agent Two" false "$(site "$admin" exists "Flow Agent" "Weg Agent Two")"
+
+	in_export sh -c "jq '.name = \"weg_tool_two\" | .slug = \"weg_tool_two\" | .title = \"Weg Tool Two\"' \
+		flow/flow_tool/weg_tool.json >$tool2.json &&
+		printf 'def main():\n    return 3\n' >$tool2.py"
+	in_export sh -c "jq '.name = \"Weg Trigger Two\" | .title = \"Weg Trigger Two\" | .agent = \"Weg Agent Two\" | .run_as = \"$dev_email\"' \
+		flow/flow_trigger/weg_trigger.json >$trigger2.json &&
+		cp flow/flow_trigger/weg_trigger.condition.py $trigger2.condition.py &&
+		cp flow/flow_trigger/weg_trigger.prompt.jinja $trigger2.prompt.jinja"
+	in_export git add flow
+	in_export git commit -q -m 'flow push 2: add Weg Tool Two and Weg Trigger Two'
+	push_run "$tmp/flow2.err"
+	expect "flow push 2: exit" 0 "$rc"
+	echo "     flow push 2: weg printed: $(tr '\n' ';' <"$tmp/push.out")"
+	created=()
+	for doc in "Flow Tool/weg_tool_two" "Flow Agent/Weg Agent Two" "Flow Trigger/Weg Trigger Two"; do
+		created+=("$(site "$admin" get "${doc%%/*}" "${doc#*/}" | jq -r .creation)")
+	done
+	echo "     flow push 2: created Tool ${created[0]}, Agent ${created[1]}, Trigger ${created[2]}"
+	[[ "${created[0]}" < "${created[1]}" && "${created[1]}" < "${created[2]}" ]] ||
+		fail "flow push 2: not created in the order Tool, Agent, Trigger"
+	pass "flow push 2: the site created Tool, then Agent, then Trigger"
+	in_sync "flow push 2"
+	status "flow push 2" ""
+	run_as="$(in_export jq -r '.run_as // ""' "$trigger2.json")"
+	if [[ -n "$run_as" ]]; then
+		rewrite=no
+		! grep -q run_as "$tmp/flow2.err" || rewrite=yes
+		echo "     flow push 2: Weg Trigger Two sent with run_as $run_as under the Administrator key;" \
+			"the site holds $(site "$admin" get "Flow Trigger" "Weg Trigger Two" | jq -r .run_as); rewrite reported: $rewrite"
+	else
+		echo "     flow push 2: Weg Trigger Two has no run_as"
+	fi
 fi
 
 summary="$checks checks"

@@ -8,6 +8,7 @@ usage:
   site.py insert <doctype> <json>
   site.py update <doctype> <name> <json>
   site.py get <doctype> <name>
+  site.py exists <doctype> <name>
   site.py versions <doctype> <name>
   site.py delete <doctype> <name>
   site.py meta <doctype>...
@@ -81,6 +82,14 @@ def get(doctype, name):
 	return checked(token_session().get(f"{BASE}/api/resource/{doctype}/{name}"))["data"]
 
 
+def exists(doctype, name):
+	response = token_session().get(f"{BASE}/api/resource/{doctype}/{name}")
+	if response.status_code == 404:
+		return False
+	checked(response)
+	return True
+
+
 def versions(doctype, name):
 	filters = json.dumps({"ref_doctype": doctype, "docname": name})
 	reply = checked(token_session().get(
@@ -105,7 +114,7 @@ def meta(*doctypes):
 
 
 COMMANDS = {
-	"setup": setup, "insert": insert, "update": update, "get": get, "versions": versions,
+	"setup": setup, "insert": insert, "update": update, "get": get, "exists": exists, "versions": versions,
 	"delete": delete, "meta": meta,
 }
 
