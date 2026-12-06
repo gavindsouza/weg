@@ -234,7 +234,7 @@ Local mode runs directly via Python as Administrator (no HTTP). Remote mode targ
 weg api -U https://site.frappe.cloud -k KEY -K SECRET get User
 ```
 
-Credentials resolve from flags, then `WEG_API_KEY`/`WEG_API_SECRET`, then `~/.config/weg/credentials.toml` (see `weg remote login`).
+Credentials resolve from flags, then `WEG_API_KEY`/`WEG_API_SECRET`, then the credentials saved by `weg remote login` (see [credentials](credentials.md)).
 
 Higher-level document operations:
 

@@ -20,6 +20,8 @@ Decisions are recorded as MADR 4.0.0 files in this directory. To add one, copy `
 | [Changing a bench's Frappe version from v15 to v16](0014-change-frappe-version-through-sync.md) | proposed |
 | [The local helper's reply channel: fd 3, with a reply file chosen at startup](0015-helper-replies-on-fd-3-or-a-reply-file.md) | accepted |
 | [Starting and stopping process-compose: unix socket, own process group, guarded fallbacks](0016-process-compose-on-a-unix-socket.md) | proposed |
-| [Detecting a usable keyring, and falling back to the 0600 file](0017-detect-a-usable-keyring.md) | accepted |
+| [Detecting a usable keyring, and falling back to the 0600 file](0017-detect-a-usable-keyring.md) | accepted; amended by 0020 |
 | [Release provenance: GoReleaser, one attestation over the checksums, and what `self update` checks](0018-attest-release-checksums.md) | accepted |
 | [Place the export layout below the history engine](0019-place-the-export-layout-below-history.md) | accepted |
+| [Credentials file keyed by host, a store override, and the keyring error codes](0020-credentials-file-and-store-override.md) | accepted; amends 0017 |
+| [Edit config with a span-preserving editor](0021-edit-config-with-a-span-preserving-editor.md) | accepted |
