@@ -289,7 +289,7 @@ weg remote clone https://mysite.frappe.cloud mysite
 cd mysite
 ```
 
-The clone mirrors the site's customizations as files — Custom DocTypes, Custom Fields, Property Setters, Client/Server Scripts, Reports, Print Formats, Workflows, Notifications, Letter Heads — and reconstructs each document's version history into git commits. History fetching streams to an on-disk cache and is resumable: re-run an interrupted clone and it picks up where it stopped. Useful flags:
+The clone mirrors the site's customizations as files and rebuilds each document's version history as git commits, every commit holding the whole document. Useful flags:
 
 ```bash
 weg remote clone <url> --no-history           # Fast single-commit clone
@@ -301,7 +301,7 @@ Day-to-day flow:
 
 ```bash
 weg remote status                             # Local vs remote diff
-weg remote pull                               # Replay version history since last sync
+weg remote pull                               # Replay the site's changes since the last pull
 weg remote pull --no-history                  # Fast single snapshot commit
 weg remote pull -m "Sync remote changes"      # Snapshot commit with a custom message
 weg remote push -n                            # Dry-run preview
@@ -309,6 +309,8 @@ weg remote push -u                            # Include uncommitted changes
 weg remote sync -m "Add priority field"       # Pull, commit, push in one step
 weg remote info
 ```
+
+What a commit means, the `weg/site/<name>` branch a pull replays onto, scope, sibling script files, the Flow types, exit codes and how to migrate an older export are in [remote.md](remote.md).
 
 ## Logs
 

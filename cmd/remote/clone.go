@@ -38,6 +38,12 @@ The clone includes:
   - Workflows
   - Notifications
   - Letter Heads
+  - Flow Agents, Tools, Triggers and Skills (Frappe 16.60.0 and later)
+
+Each document's version history becomes git commits holding the whole
+document, on the site branch weg/site/<name>, which is checked out as your
+branch. --modules saves [scope] modules in .weg/site.toml; a module the site
+does not have exits 2. See docs/remote.md.
 
 Authentication can be provided via:
   - Environment variables: WEG_API_KEY and WEG_API_SECRET
