@@ -48,6 +48,7 @@ type FastImport struct {
 	ready   bool // the first Commit has read the config and the start tree
 	started bool // fast-import is running, or ran
 	closed  bool // no more commits are taken
+	commits int  // commits made in the stream
 
 	prefix    string // dir inside the work tree, "" or ending in "/"
 	cfg       config
@@ -121,6 +122,9 @@ func (f *FastImport) Commit(ctx context.Context, c ReplayCommit) (bool, error) {
 		return false, fmt.Errorf("replay %s: %w", c.Label, err)
 	}
 	f.record(c)
+	if made {
+		f.commits++
+	}
 	return made, nil
 }
 
