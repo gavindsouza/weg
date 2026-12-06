@@ -55,11 +55,19 @@ func remoteCreate(ctx context.Context, client *remote.Client, doctype string, do
 	return &RemoteResult{Success: true, Data: data}, nil
 }
 
-// remoteUpdate updates an existing document via HTTP. The document's own
-// modified is the value the update was based on; the client refuses an
-// update without one.
+// remoteUpdate updates an existing document via HTTP. A modified in the
+// payload is the value the update was based on; without one the update is
+// based on the document as the site holds it now, as Frappe treats a PUT
+// that carries no modified.
 func remoteUpdate(ctx context.Context, client *remote.Client, doctype, name string, doc map[string]any) (*RemoteResult, error) {
 	modified, _ := doc["modified"].(string)
+	if modified == "" {
+		current, err := client.GetDoc(ctx, doctype, name)
+		if err != nil {
+			return &RemoteResult{Success: false, Error: err.Error()}, nil
+		}
+		modified, _ = current["modified"].(string)
+	}
 	data, err := client.UpdateDoc(ctx, doctype, name, doc, modified)
 	if err != nil {
 		return &RemoteResult{Success: false, Error: err.Error()}, nil
