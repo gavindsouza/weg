@@ -2,6 +2,7 @@ package env
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 	"github.com/gavindsouza/weg/internal/fsutil"
 	"github.com/gavindsouza/weg/internal/run"
 	"github.com/gavindsouza/weg/internal/services"
+	"github.com/gavindsouza/weg/internal/toolchain"
 )
 
 // lookFunc finds a program on the PATH.
@@ -52,17 +54,23 @@ func (r DoctorResult) RenderText(w io.Writer, _ bool) error {
 }
 
 // Doctor checks the bench at or above start and reports every check, the
-// failed ones too. It changes nothing and signals nothing. lookPath finds
-// devbox; nil means run.LookPath. Only a start that is no bench layout
-// project is an error.
-func Doctor(ctx context.Context, r run.Runner, start string, lookPath lookFunc) (DoctorResult, error) {
+// failed ones too. It changes nothing and signals nothing. tools is what the
+// toolchain checks read from the machine; nil means toolchain.DefaultEnv.
+// Only a start that is no bench layout project is an error.
+func Doctor(ctx context.Context, r run.Runner, start string, tools *toolchain.Env) (DoctorResult, error) {
+	te := toolchain.DefaultEnv()
+	if tools != nil {
+		te = *tools
+	}
 	p, err := Find(start)
+	var ee *errs.Error
+	if errors.As(err, &ee) && ee.Code == errs.CodeNoProject {
+		return doctorToolchain(ctx, r, start, te), nil
+	}
 	if err != nil {
 		return DoctorResult{}, err
 	}
-	if lookPath == nil {
-		lookPath = run.LookPath
-	}
+	lookPath := lookFunc(te.LookPath)
 	var res DoctorResult
 	add := func(name string, err error, okMsg string) {
 		c := Check{Name: name, OK: err == nil, Message: okMsg}
@@ -74,6 +82,7 @@ func Doctor(ctx context.Context, r run.Runner, start string, lookPath lookFunc) 
 	b, cerr := Open(start)
 	add("Config", cerr, "weg.toml is valid")
 	add("Devbox", checkDevbox(p.BenchDir, lookPath), "devbox.json is present and devbox is installed")
+	res.Checks = append(res.Checks, toolchainChecks(ctx, r, te)...)
 	if cerr == nil {
 		for _, c := range []struct {
 			name  string
@@ -83,20 +92,66 @@ func Doctor(ctx context.Context, r run.Runner, start string, lookPath lookFunc) 
 			add(c.name, err, msg)
 		}
 	}
-	h, herr := services.Inspect(ctx, r, services.Bench{Dir: p.BenchDir})
+	h, herr := services.Inspect(ctx, r, services.Bench{Root: p.Root, Dir: p.BenchDir})
 	msg, serr := checkServices(h, herr)
 	add("Services", serr, msg)
 	msg, serr = checkProcessCompose(h)
 	add("process-compose", serr, msg)
-	msg, serr = checkState(p.BenchDir)
+	msg, serr = checkState(p.Root)
 	add("State", serr, msg)
-	res.Checks = append(res.Checks, Check{Name: "Backups", OK: true, Message: backupsSize(p.BenchDir)})
+	res.Checks = append(res.Checks, Check{Name: "Backups", OK: true, Message: backupsSize(p.Root)})
 	for _, c := range res.Checks {
 		if !c.OK {
 			res.Issues++
 		}
 	}
 	return res, nil
+}
+
+// doctorToolchain is the report outside a project: a Project row that
+// passes and the toolchain rows. It fails only when a tool is missing.
+func doctorToolchain(ctx context.Context, r run.Runner, start string, te toolchain.Env) DoctorResult {
+	res := DoctorResult{Checks: []Check{{
+		Name:    "Project",
+		OK:      true,
+		Message: "no weg project at or above " + start + "; only the toolchain was checked",
+	}}}
+	res.Checks = append(res.Checks, toolchainChecks(ctx, r, te)...)
+	for _, c := range res.Checks {
+		if !c.OK {
+			res.Issues++
+		}
+	}
+	return res
+}
+
+// toolchainChecks is the toolchain's rows, with a Toolchain row when the
+// check itself fails.
+func toolchainChecks(ctx context.Context, r run.Runner, te toolchain.Env) []Check {
+	statuses, err := toolchain.Check(ctx, r, te)
+	var rows []Check
+	if err != nil {
+		rows = append(rows, Check{Name: "Toolchain", Message: err.Error()})
+	}
+	for _, st := range statuses {
+		rows = append(rows, toolCheck(st))
+	}
+	return rows
+}
+
+// toolCheck turns what toolchain found into a doctor row. A missing tool
+// carries its hint as the message.
+func toolCheck(st toolchain.Status) Check {
+	c := Check{Name: string(st.Tool), OK: st.Found}
+	if !st.Found {
+		c.Message = st.Hint
+		return c
+	}
+	c.Message = st.Path
+	if st.Version != "" {
+		c.Message += " (" + st.Version + ")"
+	}
+	return c
 }
 
 func checkDevbox(dir string, lookPath lookFunc) error {

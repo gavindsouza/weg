@@ -96,7 +96,7 @@ func runAdd(ctx context.Context, o *AddOptions) error {
 	if !o.DryRun {
 		notef(progress(o.IO, o.Chatter), "Added %s to weg.toml\n", name)
 	}
-	return reconcile(ctx, &SyncOptions{
+	return Reconcile(ctx, &SyncOptions{
 		IO: o.IO, Runner: o.Runner, Chatter: o.Chatter, DryRun: o.DryRun, Output: result.Options{},
 	}, b)
 }

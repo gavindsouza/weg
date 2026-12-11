@@ -157,12 +157,12 @@ func vcBench(t *testing.T) (Bench, *state.State, *pingServer) {
 // writeBenchFiles writes what a Frappe 15 sync leaves besides the apps.
 func writeBenchFiles(t *testing.T, b Bench) {
 	t.Helper()
-	for _, d := range layoutDirs {
-		if err := os.MkdirAll(filepath.Join(b.Dir, d), 0o755); err != nil {
+	for _, d := range b.layoutDirs() {
+		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	writeFile(t, filepath.Join(b.Dir, gitignorePath), gitignore)
+	writeFile(t, filepath.Join(b.Project.Root, gitignorePath), b.gitignore())
 	v15, err := compat.Resolve("15")
 	if err != nil {
 		t.Fatal(err)
@@ -176,11 +176,11 @@ func writeBenchFiles(t *testing.T, b Bench) {
 	if err = f.Save(b.devboxPath()); err != nil {
 		t.Fatal(err)
 	}
-	l := services.Paths(b.Dir)
+	l := services.Paths(b.Project.Root, b.Dir)
 	writeFile(t, l.MariaDBConf, myCnf)
 	writeFile(t, l.RedisConf, redisConf(l))
 	symlink(t, l.MariaDBConf, myCnfLink(l))
-	if err = compose.Write(l.Compose, services.Spec(b.Dir, b.Config)); err != nil {
+	if err = compose.Write(l.Compose, services.Spec(b.Project.Root, b.Dir, b.Config)); err != nil {
 		t.Fatal(err)
 	}
 	writeJSON(t, b.commonConfigPath(), commonConfig(b))
@@ -201,7 +201,7 @@ func copyMap(m map[string]string) map[string]string {
 
 func saveState(t *testing.T, b Bench, st *state.State) {
 	t.Helper()
-	if err := state.Update(b.Dir, func(s *state.State) error { *s = *st; return nil }); err != nil {
+	if err := state.Update(b.Project.Root, func(s *state.State) error { *s = *st; return nil }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -502,7 +502,7 @@ func TestVersionChangeStopsOnlyTheAppServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ln.Close() }()
-	if err = procs.Update(b.Dir, func(rec *procs.Record) error { rec.Socket = sock; return nil }); err != nil {
+	if err = procs.Update(b.Project.Root, func(rec *procs.Record) error { rec.Socket = sock; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	v := newVCRunner(b)
@@ -551,7 +551,7 @@ func TestGoingBackStopsTheAppServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ln.Close() }()
-	if err = procs.Update(b.Dir, func(rec *procs.Record) error { rec.Socket = sock; return nil }); err != nil {
+	if err = procs.Update(b.Project.Root, func(rec *procs.Record) error { rec.Socket = sock; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	v := newVCRunner(b)
@@ -652,7 +652,12 @@ func resumeAfterStop(t *testing.T, stop func(context.CancelFunc) error) error {
 
 func TestVersionChangeNeverTakesARecordedBackupAgain(t *testing.T) {
 	b, st, _ := vcBench(t)
-	kept := state.Backup{Dir: ".weg/backups/one.localhost/20250101T000000Z", Database: "x.sql.gz"}
+	kept := state.Backup{
+		Dir: ".weg/backups/one.localhost/20250101T000000Z", Database: ".weg/backups/one.localhost/20250101T000000Z/x.sql.gz",
+		SiteConfig: ".weg/backups/one.localhost/20250101T000000Z/site_config.json",
+	}
+	writeFile(t, filepath.Join(b.Dir, kept.Database), "dump\n")
+	writeFile(t, filepath.Join(b.Dir, kept.SiteConfig), "{}\n")
 	st.VersionChange = &state.VersionChange{
 		From: "15", To: "16", Done: []string{"stop-app-services"},
 		Backups: map[string]state.Backup{"one.localhost": kept},
@@ -681,6 +686,44 @@ func TestVersionChangeNeverTakesARecordedBackupAgain(t *testing.T) {
 	}
 	if got := loadState(t, b.Dir).VersionChange.Backups["one.localhost"]; got != kept {
 		t.Errorf("the recorded backup became %+v", got)
+	}
+}
+
+// A recorded backup whose files are gone is no backup: the resumed
+// change takes it again rather than keeping a record nothing backs.
+func TestVersionChangeTakesARecordedBackupAgainWhenItsFilesAreGone(t *testing.T) {
+	b, st, _ := vcBench(t)
+	gone := state.Backup{
+		Dir: ".weg/backups/one.localhost/20250101T000000Z", Database: ".weg/backups/one.localhost/20250101T000000Z/x.sql.gz",
+		SiteConfig: ".weg/backups/one.localhost/20250101T000000Z/site_config.json",
+	}
+	st.VersionChange = &state.VersionChange{
+		From: "15", To: "16", Done: []string{"stop-app-services"},
+		Backups: map[string]state.Backup{"one.localhost": gone},
+	}
+	saveState(t, b, st)
+	v := newVCRunner(b)
+	errStop := errors.New("stopped here")
+	v.hook = func(l string) error {
+		if strings.Contains(l, "remote set-branches") {
+			return errStop
+		}
+		return nil
+	}
+	if err := ApplyVersionChange(context.Background(), v, b, st, vcOpts(t, &bytes.Buffer{})); !errors.Is(err, errStop) {
+		t.Fatalf("ApplyVersionChange = %v", err)
+	}
+	var taken int
+	for _, l := range v.lines() {
+		if strings.Contains(l, " backup ") && strings.Contains(l, "--site one.localhost") {
+			taken++
+		}
+	}
+	if taken != 1 {
+		t.Errorf("one.localhost's backup was taken %d times, want once", taken)
+	}
+	if got := loadState(t, b.Dir).VersionChange.Backups["one.localhost"]; got == gone {
+		t.Errorf("the recorded backup is still the missing %+v", got)
 	}
 }
 
@@ -779,6 +822,78 @@ func TestGoingBackRefusesWithoutAWayBack(t *testing.T) {
 			}
 			if calls := v.lines(); len(calls) != 0 {
 				t.Errorf("a refused change ran %q", calls)
+			}
+		})
+	}
+}
+
+// snapshotEnv records env/ and whether env.15 exists, and returns the
+// check that neither changed.
+func snapshotEnv(t *testing.T, b Bench) func() {
+	t.Helper()
+	cfg := filepath.Join(b.Dir, "env", "pyvenv.cfg")
+	before, _ := os.ReadFile(cfg)
+	_, oldBefore := os.Stat(filepath.Join(b.Dir, "env.15"))
+	return func() {
+		t.Helper()
+		after, _ := os.ReadFile(cfg)
+		_, oldAfter := os.Stat(filepath.Join(b.Dir, "env.15"))
+		if !bytes.Equal(before, after) || (oldBefore == nil) != (oldAfter == nil) {
+			t.Errorf("env/ moved: pyvenv.cfg %q -> %q, env.15 %v -> %v", before, after, oldBefore, oldAfter)
+		}
+	}
+}
+
+// Going back trusts a recorded backup only while its files exist: a user
+// who removed the backups cannot go back, and nothing moves before the
+// refusal, whether the change completed or stopped part way.
+func TestGoingBackRefusesWhenTheBackupFilesAreGone(t *testing.T) {
+	completed := func(t *testing.T) (Bench, *state.State) {
+		t.Helper()
+		b, st, _ := completedChange(t)
+		return b, st
+	}
+	stopped := func(t *testing.T) (Bench, *state.State) {
+		t.Helper()
+		b, mid := stoppedChange(t)
+		return reopen(t, b, "15"), mid
+	}
+	for name, start := range map[string]func(*testing.T) (Bench, *state.State){
+		"completed change": completed, "stopped change": stopped,
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, st := start(t)
+			if err := os.RemoveAll(filepath.Join(b.Dir, ".weg", "backups")); err != nil {
+				t.Fatal(err)
+			}
+			page := filepath.Join(b.appDir("erpnext"), "www", "banking.html")
+			writeFile(t, page, "v16 page\n")
+			heads := map[string]string{}
+			for app := range st.VersionChange.Apps {
+				heads[app] = git(t, b.appDir(app), "rev-parse", "HEAD")
+			}
+			envUnmoved := snapshotEnv(t, b)
+			v := newVCRunner(b)
+			err := ApplyVersionChange(context.Background(), v, b, st, vcOpts(t, &bytes.Buffer{}))
+			var e *errs.Error
+			if !errors.As(err, &e) || e.Exit != errs.ExitRefused || e.Code != errs.CodeNoBackup ||
+				!strings.Contains(e.Message, "missing") || !strings.Contains(e.Message, filepath.Join(".weg", "backups")) {
+				t.Fatalf("ApplyVersionChange = %v, want a %s refusal naming the missing backup files", err, errs.CodeNoBackup)
+			}
+			if calls := v.lines(); len(calls) != 0 {
+				t.Errorf("a refused change ran %q", calls)
+			}
+			if _, serr := os.Stat(page); serr != nil {
+				t.Errorf("git clean removed the untracked page: %v", serr)
+			}
+			for app, head := range heads {
+				if now := git(t, b.appDir(app), "rev-parse", "HEAD"); now != head {
+					t.Errorf("apps/%s moved from %s to %s", app, head, now)
+				}
+			}
+			envUnmoved()
+			if left := loadState(t, b.Dir).VersionChange.AwaitingRestore; left != nil {
+				t.Errorf("awaiting restore = %q, want unset", left)
 			}
 		})
 	}

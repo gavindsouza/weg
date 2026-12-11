@@ -121,7 +121,7 @@ func (a *applier) step(s Step) error {
 	if err != nil || a.record == nil {
 		return err
 	}
-	return state.Update(a.b.Dir, func(st *state.State) error { a.record(st); return nil })
+	return state.Update(a.b.Project.Root, func(st *state.State) error { a.record(st); return nil })
 }
 
 // done notes what the running step created. Apply records it once the

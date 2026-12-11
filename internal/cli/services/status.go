@@ -96,8 +96,7 @@ func NewCmdStatus(f *cmdutil.Factory, runF func(*StatusOptions) error) *cobra.Co
 			if runF != nil {
 				return runF(opts)
 			}
-			asJSON := opts.Output.JSON || opts.Output.JQ != ""
-			return cmdutil.JSONError(cmd, opts.IO, asJSON, runStatus(cmd.Context(), opts))
+			return runStatus(cmd.Context(), opts)
 		},
 	}
 	fl := cmd.Flags()
@@ -111,7 +110,7 @@ func runStatus(ctx context.Context, o *StatusOptions) error {
 	if err != nil {
 		return err
 	}
-	st, err := svc.StatusOf(ctx, o.Runner, svc.Bench{Dir: b.Dir})
+	st, err := svc.StatusOf(ctx, o.Runner, svc.Bench{Root: b.Project.Root, Dir: b.Dir})
 	if err != nil {
 		return err
 	}
@@ -122,7 +121,7 @@ func runStatus(ctx context.Context, o *StatusOptions) error {
 // services.
 func benchStatus(p project.Project, cfg wegtoml.Config, st svc.Status) StatusResult {
 	res := StatusResult{
-		Context:     project.Bench.String(),
+		Context:     p.Layout.String(),
 		Path:        p.Root,
 		BenchDir:    p.BenchDir,
 		Frappe:      cfg.Frappe.Version,
@@ -203,6 +202,15 @@ func (r StatusResult) RenderText(w io.Writer, _ bool) error {
 func (s ServiceStatus) describe() string {
 	if s.Running {
 		return "running on " + s.Socket
+	}
+	n := 0
+	for _, p := range s.Processes {
+		if p.Status == svc.StateOrphaned {
+			n++
+		}
+	}
+	if n > 0 {
+		return fmt.Sprintf("not running; %d processes of a stopped daemon still run; weg stop ends them", n)
 	}
 	return "not running"
 }

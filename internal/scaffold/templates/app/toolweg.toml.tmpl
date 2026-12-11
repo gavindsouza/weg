@@ -1,0 +1,13 @@
+[[define "toolweg" -]]
+[tool.weg.frappe]
+version = [[toml .FrappeVersion]]
+database = [[toml .Database]]
+
+[tool.weg.apps.[[.Module]]]
+path = "."
+
+[[ "[[" ]]tool.weg.sites]]
+name = [[toml .Site]]
+default = true
+apps = ["frappe", [[toml .Module]]]
+[[end]]

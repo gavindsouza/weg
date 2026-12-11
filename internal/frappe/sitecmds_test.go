@@ -66,6 +66,27 @@ func TestSiteCommandArgs(t *testing.T) {
 			UninstallApp("one.localhost", "my-app"),
 			[]string{"frappe", "--site", "one.localhost", "uninstall-app", "my_app", "--yes", "--no-backup"},
 		},
+		// run-tests' --module, --doctype, --test, --failfast and --coverage
+		// are options of frappe/commands/utils.py on version-15 and of
+		// frappe/commands/testing.py on version-16.
+		{
+			"run-tests with only the app",
+			RunTests("one.localhost", TestArgs{App: "my-app"}),
+			[]string{"frappe", "--site", "one.localhost", "run-tests", "--app", "my_app"},
+		},
+		{
+			"run-tests with every option and extra arguments last",
+			RunTests("one.localhost", TestArgs{
+				App: "my_app", Module: "my_app.tests.test_api", Doctype: "ToDo",
+				Tests: []string{"test_one", "test_two"}, Failfast: true, Coverage: true,
+				Args: []string{"--skip-before-tests"},
+			}),
+			[]string{
+				"frappe", "--site", "one.localhost", "run-tests", "--app", "my_app",
+				"--module", "my_app.tests.test_api", "--doctype", "ToDo",
+				"--test", "test_one", "--test", "test_two", "--failfast", "--coverage", "--skip-before-tests",
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

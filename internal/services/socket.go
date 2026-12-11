@@ -13,20 +13,20 @@ import (
 	"github.com/gavindsouza/weg/internal/fsutil"
 )
 
-// SocketPath returns the unix socket process-compose serves the bench at
-// benchDir on: <bench>/.weg/run/pc.sock when that fits the platform's
-// limit, else <runtime dir>/weg-<uid>/<hash of the bench path>.sock. The
+// SocketPath returns the unix socket process-compose serves the project at
+// root on: <root>/.weg/run/pc.sock when that fits the platform's limit,
+// else <runtime dir>/weg-<uid>/<hash of the root path>.sock. The
 // runtime dir is XDG_RUNTIME_DIR, else TMPDIR, else /tmp, read through
 // getenv. The fallback directory is created with mode 0700 and refused when
 // another user owns it or it is not a plain directory.
-func SocketPath(benchDir string, getenv func(string) string) (string, error) {
-	abs, err := filepath.Abs(benchDir)
+func SocketPath(root string, getenv func(string) string) (string, error) {
+	abs, err := filepath.Abs(root)
 	if err != nil {
-		return "", errs.Failure(errs.CodeFailure, "resolve the bench directory", err)
+		return "", errs.Failure(errs.CodeFailure, "resolve the project directory", err)
 	}
-	inBench := filepath.Join(abs, ".weg", "run", "pc.sock")
-	if len(inBench) <= socketPathMax {
-		return inBench, nil
+	inTree := filepath.Join(abs, ".weg", "run", "pc.sock")
+	if len(inTree) <= socketPathMax {
+		return inTree, nil
 	}
 	base := getenv("XDG_RUNTIME_DIR")
 	if base == "" {

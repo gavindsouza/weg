@@ -1,0 +1,42 @@
+# One disposable machine for scripts/real-frappe-new.sh: a bare Debian with
+# only what docs/getting-started.md says a user must have, on which weg
+# installs devbox and uv itself and builds its projects from weg new.
+# Nothing is reachable from the host.
+#
+# /nix and the user's home are volumes, so the Nix store and every project
+# the run builds are removed with the project. The image has no /nix; the
+# volume only gives it a place on disk that goes away with the run, and the
+# root setup makes it the user's, which is what the Nix installer would do.
+# init reaps the daemons weg starts in their own sessions once they exit,
+# so an exited process group is gone and not a zombie that kill -0 still
+# finds.
+#
+# The user's download caches (uv, yarn, nix's fetcher, devbox) live in a
+# tmpfs: they are only caches, and memory and swap are what the shared host
+# has to spare, not disk. Frappe 16's build alone fills yarn's cache with
+# more than 6 GB.
+#
+# Under rootless docker the container's root is the host user, so a host
+# process of that user that signals processes by name could end a plain
+# sleep and with it the container. The keep-alive ignores SIGTERM, SIGINT
+# and SIGHUP, and the container stops with SIGKILL instead.
+services:
+  bench:
+    image: debian:bookworm-slim
+    command: [bash, -c, "trap '' TERM INT HUP; while :; do sleep 3600; done"]
+    stop_signal: SIGKILL
+    init: true
+    # The dev sites weg new names after each project.
+    extra_hosts:
+      - t16.localhost:127.0.0.1
+      - t15.localhost:127.0.0.1
+      - b16.localhost:127.0.0.1
+    tmpfs:
+      - /home/weg/.cache:exec,size=12g
+    volumes:
+      - nix:/nix
+      - home:/home/weg
+
+volumes:
+  nix:
+  home:

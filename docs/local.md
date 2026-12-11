@@ -1,8 +1,14 @@
 # The local environment
 
+The two layouts are described in [getting started](getting-started.md#pick-a-layout).
+
 `weg sync` makes the bench on disk match `weg.toml`. This page covers what it reads, the plan it prints, what it keeps, and the `.weg/` directory. Services are on [their own page](services.md) and sites on [another](sites.md).
 
-These commands work on a bench layout, a directory with `weg.toml`. The app layout (files directly in `.weg/`) is not supported by this build: `weg sync` exits 2 and says so. Outside any project it exits 2 and tells you to run `weg init`.
+These commands work on both layouts. A bench layout is a directory with `weg.toml`, and the bench is that directory. An app layout is an app's own repository whose `pyproject.toml` has `[tool.weg]`: the same tables sit under `[tool.weg]`, the bench lives in `.weg/bench/`, and the app is linked into `.weg/bench/apps/<module>` rather than cloned. The module is the `[project] name` in lower case with `-` as `_`, unless an `[tool.weg.apps.<name>]` already has `path = "."`. A relative `path` is taken from the project root in both layouts. Outside any project `weg sync` exits 2 and tells you to run `weg init`.
+
+A bench an older weg made, with its files directly in `.weg/` (`weg.toml`, `apps/`, `sites/` or `devbox.json` there, and no `.weg/bench/`), is not converted. Every local command exits 2 with code `old_layout` and this message:
+
+> ``<root>/.weg holds a bench made by an older weg, with its files directly in .weg/. This weg keeps the bench in .weg/bench and does not convert it. Run `weg init` in <root> to re-initialise: it moves the old .weg to .weg/old/ and builds a new bench. Kept: the app's code and git history, pyproject.toml (its [tool.weg] is rewritten after you see the diff) and everything under .weg/old/. The old sites and their databases are not carried over; stop the old bench first.``
 
 ## From weg.toml to disk
 
@@ -67,10 +73,12 @@ Once the preflight passes, sync backs up every site, switches the apps, rebuilds
 
 ```
 .weg/
-  .gitignore     /state.json, /run/ and /backups/
+  .gitignore     /state.json, /run/, /backups/ and /test/, and /bench/ in an app layout
+  bench/         the bench, in an app layout only
   state.json     what weg created: sites, apps, installs, builds
   run/           sockets, the process-compose file, recorded process groups, locks, logs
   backups/       site backups, one directory per site
+  test/          the benches weg test --frappe builds, one per Frappe version
 ```
 
-`state.json`, `run/` and `backups/` stay out of git through `.weg/.gitignore`; `sync` rewrites that file when it differs. `weg.toml` stays tracked.
+`state.json`, `run/`, `backups/`, `test/` and an app layout's `bench/` stay out of git through `.weg/.gitignore`; `sync` rewrites that file when it differs. `weg.toml` or `pyproject.toml` stays tracked.

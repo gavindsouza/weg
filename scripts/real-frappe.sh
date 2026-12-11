@@ -7,7 +7,7 @@
 #
 # Without a binary it builds one with CGO off, so run it in the dev shell:
 #   nix develop -c scripts/real-frappe.sh 16
-# The binaries run inside the Frappe container, so they must be static.
+# The binaries run inside the container, so they must be static.
 # With --compare-with, the reference binary clones and pulls the same site
 # from the same starting repository after each step, and the two exports
 # must hold the same replayed commits, index, working tree and untracked
@@ -45,9 +45,20 @@
 # HTTP status of the REST v2 document and meta endpoints without judging
 # them.
 #
+# The site is made the way a user makes one: a bare debian:bookworm-slim
+# container (scripts/real-frappe/compose.yml) gets git, curl and the Nix
+# installer's prerequisites, Nix from its official installer and devbox and
+# uv from weg self install-tools, and weg new writes a bench whose frappe is
+# cloned at a pinned tag: v15.130.0 or v16.63.1, the frappe the
+# frappe/erpnext:v15.128.0 and v16.62.0 images carried, which the Flow field
+# fixture and the replay checks were written against. weg sync builds it and
+# weg start runs its web server.
+#
 # The project is named wegv2-rf<version>-<random> and has no published
-# ports. On exit it is removed with its volumes, and so is every image it
-# had to pull; images that were present before are left alone.
+# ports. On exit it is removed with its volumes, and so is the base image
+# when the run pulled it; images that were present before are left alone.
+# The run does not start when /home has less than 12 GB free, and it kills
+# its container and stops when /home falls under 6 GB while it runs.
 set -euo pipefail
 
 usage() {
@@ -75,17 +86,11 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 case "$version" in
-15)
-	frappe_image=frappe/erpnext:v15.128.0
-	mariadb_image=mariadb:10.6
-	;;
-16)
-	frappe_image=frappe/erpnext:v16.62.0
-	mariadb_image=mariadb:11.8
-	;;
+15) frappe_tag=v15.130.0 ;;
+16) frappe_tag=v16.63.1 ;;
 *) usage ;;
 esac
-redis_image=redis:6.2-alpine
+base_image=debian:bookworm-slim
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # executable <path>: the path made absolute, or exit 2 when it is not an
@@ -104,11 +109,21 @@ cd "$root"
 
 compose=scripts/real-frappe/compose.yml
 project="wegv2-rf${version}-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
-export FRAPPE_IMAGE="$frappe_image" MARIADB_IMAGE="$mariadb_image"
+min_free_kb=$((12 * 1024 * 1024))
+floor_kb=$((6 * 1024 * 1024))
 
 dc() {
 	docker compose -p "$project" -f "$compose" "$@"
 }
+
+free_kb() {
+	df -Pk /home | awk 'NR == 2 { print $4 }'
+}
+
+if [[ "$(free_kb)" -lt "$min_free_kb" ]]; then
+	echo "real-frappe: /home has $(df -Ph /home | awk 'NR == 2 { print $4 }') free, under 12 GB; not starting" >&2
+	exit 1
+fi
 
 if docker compose ls -a -q | grep -qx "$project" ||
 	[[ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$project")" ]] ||
@@ -118,30 +133,29 @@ if docker compose ls -a -q | grep -qx "$project" ||
 fi
 
 missing=()
-for image in "$frappe_image" "$mariadb_image" "$redis_image"; do
-	docker image inspect "$image" >/dev/null 2>&1 || missing+=("$image")
-done
+docker image inspect "$base_image" >/dev/null 2>&1 || missing+=("$base_image")
 
 tmp="$(mktemp -d)"
 cleaned=""
+watcher=""
 cleanup() {
 	local rc=$?
 	[[ -z "$cleaned" ]] || return 0
 	cleaned=1
 	trap - EXIT INT TERM
-	if [[ $rc -ne 0 ]]; then
-		echo "real-frappe: failed (exit $rc); last service logs:" >&2
-		dc logs --no-color --tail 40 setup backend >&2 || true
-	fi
+	[[ -z "$watcher" ]] || kill "$watcher" 2>/dev/null || true
+	[[ $rc -eq 0 ]] || echo "real-frappe: failed (exit $rc)" >&2
 	# A passing run ends with its PASS line, so its clean-up is quiet.
-	local quiet=/dev/stderr
-	[[ $rc -ne 0 ]] || quiet=/dev/null
-	dc down -v --remove-orphans >"$quiet" 2>&1 || true
+	# Output goes to descriptor 2 itself: reopening /dev/stderr would
+	# truncate a log file that stderr points at.
+	local quiet=2
+	[[ $rc -ne 0 ]] || exec {quiet}>/dev/null
+	dc down -v --remove-orphans >&"$quiet" 2>&1 || true
 	# Remove by tag only: an image that shares its ID with another tag is
 	# then just untagged.
 	local image
 	for image in "${missing[@]}"; do
-		docker image rm "$image" >"$quiet" 2>&1 || true
+		docker image rm "$image" >&"$quiet" 2>&1 || true
 	done
 	rm -rf "$tmp"
 	exit "$rc"
@@ -170,10 +184,88 @@ expect() {
 	pass "$1: $2"
 }
 
-echo "real-frappe: starting $project ($frappe_image, $mariadb_image)" >&2
+started=$SECONDS
+echo "real-frappe: starting $project ($base_image, frappe $frappe_tag) with $(df -Ph /home | awk 'NR == 2 { print $4 }') free on /home" >&2
 dc up -d --quiet-pull >&2
 
-# Python is the bench's, so the poll needs nothing the image may lack.
+# watch_disk records the least free space on /home in $tmp/lowest and,
+# should it fall under the floor, kills this run's container, which ends
+# whatever runs in it, and stops the run.
+lowest="$tmp/lowest"
+free_kb >"$lowest"
+watch_disk() {
+	local now low=0
+	while sleep 10; do
+		now="$(free_kb)"
+		[[ "$now" =~ ^[0-9]+$ ]] || continue
+		[[ "$now" -ge "$(cat "$lowest")" ]] || echo "$now" >"$lowest"
+		if [[ "$now" -ge "$floor_kb" ]]; then
+			low=0
+			continue
+		fi
+		low=$((low + 1))
+		if [[ $low -ge 2 ]]; then
+			echo "real-frappe: /home has ${now} KB free, under 6 GB; killing $project" >&2
+			dc kill >/dev/null 2>&1 || true
+			kill -TERM "$1" 2>/dev/null || true
+			return
+		fi
+	done
+}
+watch_disk $$ &
+watcher=$!
+
+# The machine, as root: what docs/getting-started.md says a user must have,
+# the user weg with the uid compose.yml runs as, and /nix made the user's,
+# the one step of the single-user Nix installer that needs root. sandbox =
+# false is for the container alone: Nix's build sandbox needs user
+# namespaces that docker does not grant. The home and its cache are mount
+# points, which docker makes root's. jq is for the checks, which read the
+# export's JSON inside the container.
+dc exec -T -u root -e PATH=/usr/sbin:/usr/bin:/sbin:/bin backend bash -euo pipefail -c '
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends ca-certificates curl git xz-utils jq >/dev/null
+useradd -M -u 1000 -d /home/weg -s /bin/bash weg
+chown weg:weg /home/weg /home/weg/.cache
+mkdir -p -m 0755 /nix && chown weg /nix
+install -d -o weg -g weg /home/weg/.config /home/weg/.config/nix
+printf "%s\n" "sandbox = false" >/home/weg/.config/nix/nix.conf
+chown weg:weg /home/weg/.config/nix/nix.conf
+' >&2
+dc cp "$binary" backend:/tmp/weg >&2
+dc exec -T -u root -e PATH=/usr/sbin:/usr/bin:/sbin:/bin backend chmod 755 /tmp/weg
+
+# The site, as the user: Nix from its official installer, devbox and uv
+# from weg, and a bench whose frappe is the pinned tag, checked out as the
+# version branch weg.toml names so sync keeps it. Developer mode is off, as
+# on a production site. Only web starts, with MariaDB and Redis, as on the
+# frappe_docker backend the checks were written against: a worker would run
+# the job Frappe enqueues on delete, which removes the deleted document's
+# Versions, and the clone checks replay a deleted Client Script's edit.
+bench_dir=/home/weg/rf
+build_log="$tmp/build.log"
+# shellcheck disable=SC2016 # the container's shell expands these
+dc exec -T -w /home/weg -e GIT_CONFIG_GLOBAL=/dev/null backend bash -euo pipefail -c '
+version="$1" tag="$2" bench="$3"
+bash -c "sh <(curl --proto =https --tlsv1.2 -sSfL https://nixos.org/nix/install) --no-daemon" </dev/null >/tmp/nix-install.log 2>&1 ||
+	{ tail -n 30 /tmp/nix-install.log; exit 1; }
+/tmp/weg self install-tools </dev/null
+/tmp/weg new "$(basename "$bench")" --bench --frappe "$version" --site localhost --no-sync </dev/null
+printf "%s\n" "" "[services.web]" "developer_mode = false" >>"$bench/weg.toml"
+git clone -q --depth 1 --branch "$tag" https://github.com/frappe/frappe "$bench/apps/frappe" 2>&1
+git -C "$bench/apps/frappe" switch -q -c "version-$version"
+cd "$bench"
+/tmp/weg sync </dev/null
+/tmp/weg bench set-config -gp server_script_enabled 1 </dev/null
+/tmp/weg bench --site localhost execute frappe.db.set_single_value \
+	--args "[\"System Settings\", \"time_zone\", \"Asia/Kolkata\"]" </dev/null
+/tmp/weg start web </dev/null
+' sh "$version" "$frappe_tag" "$bench_dir" >"$build_log" 2>&1 ||
+	fail "site: the weg-built bench failed:"$'\n'"$(tail -n 60 "$build_log")"
+echo "     site: built and started by weg in $((SECONDS - started))s" >&2
+
+# Python is the bench's, so the poll needs nothing the machine lacks.
 ping='
 import sys, time, urllib.request
 deadline = time.time() + 180
@@ -189,18 +281,13 @@ while True:
         sys.exit(f"site did not answer ping within 180s: {last}")
     time.sleep(2)
 '
-dc exec -T backend /home/frappe/frappe-bench/env/bin/python -c "$ping"
+dc exec -T backend "$bench_dir/env/bin/python" -c "$ping"
 pass "site answers ping"
 
-if ! git_version="$(dc exec -T backend git --version)"; then
-	fail "git is not installed in $frappe_image; weg needs it inside the container"
-fi
-pass "backend has $git_version"
-
-bench_version="$(dc exec -T backend bench version | awk '$1 == "frappe" { print $2 }')"
+bench_version="$(dc exec -T -w "$bench_dir" backend /tmp/weg bench version | awk '$1 == "frappe" { print $2 }')"
 [[ -n "$bench_version" ]] || fail "could not read the frappe version from bench version"
+expect "site: frappe is the pinned tag" "${frappe_tag#v}" "$bench_version"
 
-dc cp "$binary" backend:/tmp/weg >&2
 dc cp scripts/real-frappe/site.py backend:/tmp/site.py >&2
 dc exec -T backend mkdir -p /tmp/e2e
 
@@ -213,7 +300,7 @@ if [[ -n "$reference" ]]; then
 	fixed_dates=(-e GIT_AUTHOR_DATE=2026-01-02T03:04:05+00:00 -e GIT_COMMITTER_DATE=2026-01-02T03:04:05+00:00)
 fi
 
-# in_e2e runs a command in the backend as the image user, in /tmp/e2e, with
+# in_e2e runs a command in the backend as the user weg, in /tmp/e2e, with
 # a fixed git identity and no global git config.
 in_e2e() {
 	dc exec -T -w /tmp/e2e \
@@ -241,10 +328,10 @@ in_ref() {
 site() {
 	local token="$1"
 	shift
-	in_e2e -e "WEG_TOKEN=$token" backend /home/frappe/frappe-bench/env/bin/python /tmp/site.py "$@"
+	in_e2e -e "WEG_TOKEN=$token" backend "$bench_dir/env/bin/python" /tmp/site.py "$@"
 }
 
-keys="$(in_e2e backend /home/frappe/frappe-bench/env/bin/python /tmp/site.py setup)"
+keys="$(in_e2e backend "$bench_dir/env/bin/python" /tmp/site.py setup)"
 admin="$(jq -r .admin <<<"$keys")"
 dev="$(jq -r .dev <<<"$keys")"
 pass "API keys for Administrator and dev@example.com"
@@ -747,6 +834,8 @@ fi
 # shellcheck source=scripts/real-frappe/shell.sh
 source scripts/real-frappe/shell.sh
 
+least="$(awk '{ printf "%.1f GB", $1 / 1024 / 1024 }' "$lowest")"
+echo "     run: $((SECONDS - started))s; least free on /home: $least"
 summary="$checks checks"
 [[ -z "$reference" ]] || summary+="; replay tips equal: ${tips#, }"
 echo "real-frappe v$version (frappe $bench_version): PASS ($summary)"

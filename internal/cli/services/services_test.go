@@ -78,12 +78,17 @@ func TestStartWhenRunningIsANote(t *testing.T) {
 	}
 }
 
-func TestCommandsRefuseTheAppLayout(t *testing.T) {
+// The app layout is a project like a bench; an older weg's bench directly
+// in .weg/ is the one thing every command refuses, naming weg init.
+func TestCommandsRefuseAnOldLayout(t *testing.T) {
 	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{"pyproject.toml": "[tool.weg]\n"})
+	writeFiles(t, dir, map[string]string{
+		"pyproject.toml": "[project]\nname = \"x\"\n\n[tool.weg]\n", ".weg/weg.toml": benchToml,
+	})
 	t.Chdir(dir)
 	f, _, _ := testFactory()
-	f.Runner = &run.Fake{}
+	fake := &run.Fake{}
+	f.Runner = fake
 	for _, cmd := range []func() error{
 		func() error { return execute(t, NewCmdStart(f, nil)) },
 		func() error { return execute(t, NewCmdStop(f, nil)) },
@@ -93,9 +98,12 @@ func TestCommandsRefuseTheAppLayout(t *testing.T) {
 	} {
 		err := cmd()
 		wantExit(t, err, errs.ExitUsage)
-		if !strings.Contains(err.Error(), "app layout is not supported") {
-			t.Errorf("error %q does not name the app layout", err)
+		if errs.ToPayload(err).Code != errs.CodeOldLayout || !strings.Contains(err.Error(), "Run `weg init` in") {
+			t.Errorf("error %q is not the old layout error", err)
 		}
+	}
+	if calls := fake.Calls(); len(calls) != 0 {
+		t.Errorf("an old layout ran %d processes", len(calls))
 	}
 }
 

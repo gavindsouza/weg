@@ -1,12 +1,14 @@
 # Services
 
+The app layout and the bench layout are described in [getting started](getting-started.md#pick-a-layout).
+
 `weg start`, `weg stop`, `weg restart`, `weg status` and `weg logs` run a bench's processes: MariaDB, Redis, web, socketio, the workers, the scheduler and the asset watcher. This page says what each command does, where weg keeps what it needs, and what `stop` guarantees.
 
-These commands work on a bench layout, a directory with `weg.toml`. In an app layout they exit 2 and say so.
+These commands work on a bench layout, a directory with `weg.toml`, and on an app layout, an app repository whose `pyproject.toml` has `[tool.weg]` and whose bench lives in `.weg/bench/`. A bench an older weg made directly in `.weg/` makes them exit 2 with code `old_layout` and the message in [the local environment](local.md), which starts ``<root>/.weg holds a bench made by an older weg, with its files directly in .weg/. ... Run `weg init` in <root> to re-initialise ...``.
 
 ## Commands
 
-```bash
+```sh
 weg start                     # every service, in the background
 weg start web worker          # only these, with what they depend on
 weg start --no-watch          # every service but the asset watcher
@@ -25,7 +27,7 @@ weg logs worker -n 20 -f      # the last 20 lines, then new lines until Ctrl-C
 - **When process-compose was killed**, the processes it started may still run on their own. `start` then refuses, names them and exits 1, because launching a second process-compose over them would fight them for the database files and ports. `weg stop` stops them (see below); `weg start` works again after it.
 - **`stop`** brings every process down and returns only once they have all exited (see below). When nothing of the bench runs, it prints a note and exits 0.
 - **`restart`** with names stops and starts only those processes; the databases and the rest keep running. Without names it is `stop` followed by `start`, which also picks up a changed `weg.toml`.
-- **`status`** reports the Frappe version, the default site (the site with `default = true`, else the only site), each site and whether `sites/<name>/site_config.json` exists, each app and whether `apps/<name>` exists, and the services. The text form is the same on a terminal and off one; `--json` gives `context`, `path`, `bench_dir`, `frappe`, `default_site`, `apps`, `sites` and `services`, with every list present even when empty.
+- **`status`** reports the Frappe version, the default site (the site with `default = true`, else the only site), each site and whether `sites/<name>/site_config.json` exists, each app and whether `apps/<name>` exists, and the services. The text form is the same on a terminal and off one; `--json` gives `context`, `path`, `bench_dir`, `frappe`, `default_site`, `apps`, `sites` and `services`, with every list present even when empty. When the daemon no longer answers, `services.running` is false. A recorded process whose group still runs, checked against its recorded start time and boot, is listed as `Orphaned` and the text form says "<n> processes of a stopped daemon still run; weg stop ends them".
 - **`logs`** reads `.weg/run/logs/<service>.log`. `-n` sets how many lines of each log print first (default 100, 0 for none); `-f` then polls for new lines every 200 ms. A log that is truncated or replaced prints again from its start.
 
 `weg log` is gone; `weg logs` replaces it.
@@ -52,7 +54,7 @@ A process you add is recorded and stopped like the generated ones. Leave out `is
 
 `start`, `stop` and `restart` print nothing on stdout: their progress and notes go to stderr, and `-q` silences them. `status` and `logs` print their data on stdout and nothing else. With `status --json`, an error is printed on stderr as `{"error", "code", "retryable"}`.
 
-Exit codes are 0 for success, 1 for a failure, 2 for a usage error (an unknown service name, a negative `-n`, an app layout) and 130 when Ctrl-C interrupts the command. Ctrl-C at `start` interrupts the wait, not the services: what has started keeps running, and `weg stop` stops it.
+Exit codes are 0 for success, 1 for a failure, 2 for a usage error (an unknown service name, a negative `-n`, a bench an older weg made directly in `.weg/`) and 130 when Ctrl-C interrupts the command. Ctrl-C at `start` interrupts the wait, not the services: what has started keeps running, and `weg stop` stops it.
 
 ## Where things live
 
@@ -68,7 +70,7 @@ Everything a run needs is under `.weg/run/` in the bench:
 | `.weg/run/logs/<service>.log` | one log per process |
 | `.weg/run/process-compose.out`, `.weg/run/process-compose.log` | process-compose's own output and log |
 
-process-compose listens only on the unix socket, never on a TCP port, and every call weg makes to it carries `-U -u <socket>`. A socket path longer than the 107 bytes the system allows moves to `$XDG_RUNTIME_DIR/weg-<uid>/<hash>.sock` (else `$TMPDIR`, else `/tmp`), named by a hash of the bench path, in a directory only you can enter. MariaDB and Redis listen on unix sockets too. devbox's own `services` commands are not used.
+process-compose listens only on the unix socket, never on a TCP port, and every call weg makes to it carries `-U -u <socket>`. A socket path longer than the system allows (107 bytes on Linux, 103 on macOS) moves to `$XDG_RUNTIME_DIR/weg-<uid>/<hash>.sock` (else `$TMPDIR`, else `/tmp`), named by a hash of the bench path, in a directory only you can enter. MariaDB and Redis listen on unix sockets too. devbox's own `services` commands are not used.
 
 When the bench has a `devbox.json`, process-compose runs inside `devbox run`, so the version pinned there is the one used. weg refuses a process-compose older than the version it pins.
 

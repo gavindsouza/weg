@@ -2,6 +2,8 @@ package services
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -84,21 +86,50 @@ func TestStatusJQ(t *testing.T) {
 	}
 }
 
-func TestStatusJSONErrorGoesToStderr(t *testing.T) {
+// Under --json a failure prints nothing itself: it returns the error, and
+// the root prints it in the JSON error shape.
+func TestStatusJSONFailureReturnsTheError(t *testing.T) {
 	t.Chdir(t.TempDir())
 	f, out, errOut := testFactory()
 	f.Runner = &run.Fake{}
-	cmd := NewCmdStatus(f, nil)
-	err := execute(t, cmd, "--json")
+	err := execute(t, NewCmdStatus(f, nil), "--json")
 	wantExit(t, err, errs.ExitUsage)
-	if out.String() != "" {
-		t.Errorf("stdout = %q, want nothing", out)
+	if code := errs.ToPayload(err).Code; code != errs.CodeNoProject {
+		t.Errorf("code = %s, want %s", code, errs.CodeNoProject)
 	}
-	var p errs.Payload
-	if jerr := json.Unmarshal([]byte(errOut.String()), &p); jerr != nil || p.Code != errs.CodeNoProject {
-		t.Errorf("stderr %q (%v): want a JSON error with code %s", errOut, jerr, errs.CodeNoProject)
+	if out.String() != "" || errOut.String() != "" {
+		t.Errorf("stdout %q, stderr %q, want nothing", out, errOut)
 	}
-	if !cmd.SilenceErrors {
-		t.Error("the error would print a second time as text")
+}
+
+func TestStatusJSONInTheAppLayout(t *testing.T) {
+	dir := newBench(t)
+	if err := os.Remove(filepath.Join(dir, "weg.toml")); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, dir, map[string]string{
+		"pyproject.toml": "[project]\nname = \"my-app\"\n\n[tool.weg.frappe]\nversion = \"16\"\n\n" +
+			"[[tool.weg.sites]]\nname = \"a.localhost\"\napps = [\"my_app\"]\n",
+		".weg/bench/apps/frappe/frappe/__init__.py":     "",
+		".weg/bench/sites/a.localhost/site_config.json": "{}",
+	})
+	f, out, _ := testFactory()
+	f.Runner = &run.Fake{}
+	if err := execute(t, NewCmdStatus(f, nil), "--json"); err != nil {
+		t.Fatal(err)
+	}
+	var res StatusResult
+	if err := json.Unmarshal([]byte(out.String()), &res); err != nil {
+		t.Fatalf("stdout %q: %v", out, err)
+	}
+	bench := filepath.Join(dir, ".weg", "bench")
+	want := StatusResult{
+		Context: "app", Path: dir, BenchDir: bench, Frappe: "16", DefaultSite: "a.localhost",
+		Apps:     []AppStatus{{"my_app", "", false}},
+		Sites:    []SiteStatus{{"a.localhost", true, true}},
+		Services: ServiceStatus{Processes: []svc.Proc{}},
+	}
+	if !reflect.DeepEqual(res, want) {
+		t.Errorf("status = %+v\nwant %+v", res, want)
 	}
 }

@@ -255,7 +255,7 @@ func TestDatabaseKeysInSiteConfigAreRefused(t *testing.T) {
 
 func TestDesiredServiceConfigsAreTheLegacyFiles(t *testing.T) {
 	b, _ := newBench(t, benchToml)
-	l := services.Paths(b.Dir)
+	l := services.Paths(b.Project.Root, b.Dir)
 	sock := filepath.Join(b.Dir, ".devbox", "virtenv", "redis", "redis.sock")
 	for _, want := range []string{
 		"port 0\n", "unixsocket " + sock + "\n", "unixsocketperm 770\n",

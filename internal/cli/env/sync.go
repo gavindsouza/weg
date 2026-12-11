@@ -84,8 +84,7 @@ func NewCmdSync(f *cmdutil.Factory, runF func(*SyncOptions) error) *cobra.Comman
 			if runF != nil {
 				return runF(opts)
 			}
-			asJSON := opts.Output.JSON || opts.Output.JQ != ""
-			return cmdutil.JSONError(cmd, opts.IO, asJSON, runSync(cmd.Context(), opts))
+			return runSync(cmd.Context(), opts)
 		},
 	}
 	fl := cmd.Flags()
@@ -109,13 +108,13 @@ func syncBench(ctx context.Context, o *SyncOptions) error {
 	if err != nil {
 		return err
 	}
-	return reconcile(ctx, o, b)
+	return Reconcile(ctx, o, b)
 }
 
-// reconcile computes the plan for b and prints it, then applies it unless
-// o asks for a dry run. sync and add share it.
-func reconcile(ctx context.Context, o *SyncOptions, b env.Bench) error {
-	st, err := state.Load(b.Dir)
+// Reconcile computes the plan for b and prints it, then applies it unless
+// o asks for a dry run. sync, add and new share it.
+func Reconcile(ctx context.Context, o *SyncOptions, b env.Bench) error {
+	st, err := state.Load(b.Project.Root)
 	if err != nil {
 		return err
 	}

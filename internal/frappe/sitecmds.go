@@ -85,3 +85,37 @@ func DropSite(site, rootPass string) []string {
 func UninstallApp(site, app string) []string {
 	return []string{"frappe", "--site", site, "uninstall-app", strings.ReplaceAll(app, "-", "_"), "--yes", "--no-backup"}
 }
+
+// TestArgs selects what run-tests runs. Each field is a run-tests option
+// that version-15 and version-16 both take; Args go after them unchanged.
+type TestArgs struct {
+	App      string
+	Module   string
+	Doctype  string
+	Tests    []string
+	Failfast bool
+	Coverage bool
+	Args     []string
+}
+
+// RunTests returns the arguments that run a.App's tests on site. The app
+// name's dashes become underscores, the module name Frappe imports.
+func RunTests(site string, a TestArgs) []string {
+	args := []string{"frappe", "--site", site, "run-tests", "--app", strings.ReplaceAll(a.App, "-", "_")}
+	if a.Module != "" {
+		args = append(args, "--module", a.Module)
+	}
+	if a.Doctype != "" {
+		args = append(args, "--doctype", a.Doctype)
+	}
+	for _, t := range a.Tests {
+		args = append(args, "--test", t)
+	}
+	if a.Failfast {
+		args = append(args, "--failfast")
+	}
+	if a.Coverage {
+		args = append(args, "--coverage")
+	}
+	return append(args, a.Args...)
+}

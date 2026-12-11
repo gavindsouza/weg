@@ -12,6 +12,7 @@ import (
 	"github.com/gavindsouza/weg/internal/files/state"
 	"github.com/gavindsouza/weg/internal/files/wegtoml"
 	"github.com/gavindsouza/weg/internal/fsutil"
+	"github.com/gavindsouza/weg/internal/project"
 	"github.com/gavindsouza/weg/internal/run"
 )
 
@@ -49,6 +50,12 @@ func withApp(b Bench, name string, app wegtoml.AppSettings) (Bench, *wegtoml.Doc
 	if err != nil {
 		return Bench{}, nil, err
 	}
+	if b.Project.Layout == project.App {
+		// b.Apps already holds the project's own app; cfg gets it back.
+		if _, err = ownApp(b.Project, &cfg); err != nil {
+			return Bench{}, nil, err
+		}
+	}
 	b.Config = cfg
 	b.Apps = append(slices.Clone(b.Apps), name)
 	return b, doc, nil
@@ -84,7 +91,7 @@ func RemoveApp(ctx context.Context, r run.Runner, b Bench, name string, opts App
 	if err = removeCheckout(dir, linked); err != nil {
 		return err
 	}
-	return state.Update(b.Dir, func(s *state.State) error { s.ForgetApp(name); return nil })
+	return state.Update(b.Project.Root, func(s *state.State) error { s.ForgetApp(name); return nil })
 }
 
 // withoutApp returns b without the app name, as weg.toml reads once its
@@ -110,7 +117,10 @@ func (a *applier) refuseRemoval(name string) error {
 	if _, ok := a.b.Config.Apps[name]; !ok {
 		return errs.Usage(errs.CodeUsage, "weg.toml lists no app "+name)
 	}
-	st, err := state.Load(a.b.Dir)
+	if a.b.isOwnApp(name) {
+		return errs.Usage(errs.CodeUsage, name+" is the project's own app and cannot be removed from its bench")
+	}
+	st, err := state.Load(a.b.Project.Root)
 	if err != nil {
 		return err
 	}

@@ -220,6 +220,20 @@ func TestInheritedLaunchVariablesDoNotSwitchMode(t *testing.T) {
 	}
 }
 
+// The helper names its bench to Frappe, whatever the caller's environment
+// says. Without it a frappe linked by path derives another bench.
+func TestHelperGetsTheBenchRoot(t *testing.T) {
+	f := newHelperFixture(t, "")
+	t.Setenv("FRAPPE_BENCH_ROOT", "/elsewhere")
+	code := "import os; print(os.environ['FRAPPE_BENCH_ROOT'])"
+	if err := f.client.Eval(context.Background(), code, ""); err != nil {
+		t.Fatalf("Eval: %v (stderr %q)", err, f.stderr)
+	}
+	if got, want := f.stdout.String(), f.client.Bench.Dir+"\n"; got != want {
+		t.Errorf("FRAPPE_BENCH_ROOT = %q, want %q", got, want)
+	}
+}
+
 func TestReplyFileIsRemoved(t *testing.T) {
 	f := newHelperFixture(t, "")
 	tmp := t.TempDir()

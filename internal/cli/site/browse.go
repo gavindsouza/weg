@@ -35,7 +35,7 @@ opens nothing; pass the address to a browser.`,
 			if runF != nil {
 				return runF(opts)
 			}
-			return opts.execute(cmd, false, opts.run)
+			return opts.execute(cmd, opts.run)
 		},
 	}
 }

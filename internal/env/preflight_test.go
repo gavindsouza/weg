@@ -368,3 +368,35 @@ func TestPreflightStoppedByAnInterruptIsNotARefusal(t *testing.T) {
 		t.Errorf("err = %v, want the context's error and no refusal", err)
 	}
 }
+
+// A path app, such as the app layout's own app, is never switched: its
+// checked-out tree, which the clean check holds to HEAD, must pass the
+// Python, Node and frappe-dependencies checks as it is.
+func TestPreflightChecksAPathAppOnItsOwnTree(t *testing.T) {
+	toml := changeToml + "\n[apps.mine]\npath = \"../mine\"\n"
+	b := changeBench(t, toml, nil)
+	mine := filepath.Join(filepath.Dir(b.Dir), "mine")
+	branchRepo(t, mine, []string{"main"}, map[string]map[string]string{"main": {
+		"pyproject.toml": "[project]\nname = \"mine\"\nrequires-python = \">=3.15\"\n\n" +
+			"[tool.bench.frappe-dependencies]\nfrappe = \">=17.0.0\"\n",
+		"package.json":     "{\"engines\": {\"node\": \"^26\"}}\n",
+		"mine/__init__.py": "__version__ = \"0.1.0\"\n",
+	}})
+	symlink(t, mine, b.appDir("mine"))
+	from, to := profiles(t)
+	g := &isolatedGit{Runner: run.Exec{}}
+	pf := &preflight{ctx: context.Background(), r: g, b: b, from: from, to: to, free: plenty}
+	rep, err := pf.run()
+	wantFailure(t, rep, err,
+		`apps/mine requires-python is ">=3.15", which does not admit Python 3.14`,
+		`apps/mine engines.node is "^26", which does not admit Node 24`,
+		`apps/mine needs frappe ">=17.0.0"; apps/frappe at version-16 is version 16.62.2`)
+	for _, c := range g.calls {
+		if slices.Contains(c, "fetch") && slices.Contains(c, b.appDir("mine")) {
+			t.Errorf("the path app was fetched: %q", c)
+		}
+	}
+	if br := git(t, mine, "symbolic-ref", "--short", "HEAD"); br != "main" {
+		t.Errorf("mine is on %s, want main", br)
+	}
+}

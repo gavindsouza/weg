@@ -31,7 +31,31 @@ const (
 
 // Bench names the bench whose services are driven.
 type Bench struct {
+	// Root is the project root, which holds .weg/run: the record, the
+	// socket, the generated compose file and the logs. Empty means Dir.
+	Root string
+	// Dir is the bench directory, where devbox.json lives and the
+	// launcher runs.
 	Dir string
+}
+
+// root returns the project root, Dir when Root is empty.
+func (b Bench) root() string {
+	if b.Root == "" {
+		return b.Dir
+	}
+	return b.Root
+}
+
+// abs returns the absolute project root and bench directory.
+func (b Bench) abs() (root, dir string, err error) {
+	if root, err = filepath.Abs(b.root()); err != nil {
+		return "", "", errs.Failure(errs.CodeFailure, "resolve the project directory", err)
+	}
+	if dir, err = filepath.Abs(b.Dir); err != nil {
+		return "", "", errs.Failure(errs.CodeFailure, "resolve the bench directory", err)
+	}
+	return root, dir, nil
 }
 
 // StartOptions tunes Start.
@@ -98,7 +122,7 @@ func Start(ctx context.Context, r run.Runner, b Bench, spec compose.Config, opts
 	if err != nil {
 		return Status{}, err
 	}
-	if err = recordChildren(c.bench, ps); err != nil {
+	if err = recordChildren(c.root, ps); err != nil {
 		return Status{}, err
 	}
 	return Status{Running: true, Socket: c.sock, Processes: ps}, nil
@@ -107,28 +131,28 @@ func Start(ctx context.Context, r run.Runner, b Bench, spec compose.Config, opts
 // prepare writes the bench's compose file and returns a client on the
 // socket its daemon answers on, or will.
 func prepare(ctx context.Context, r run.Runner, b Bench, spec compose.Config, opts StartOptions) (*client, error) {
-	dir, err := filepath.Abs(b.Dir)
+	root, dir, err := b.abs()
 	if err != nil {
-		return nil, errs.Failure(errs.CodeFailure, "resolve the bench directory", err)
+		return nil, err
 	}
-	l := Paths(dir)
+	l := Paths(root, dir)
 	if err = fsutil.MkdirAll(l.Logs); err != nil {
 		return nil, errs.Failure(errs.CodeFailure, "create the services directory", err)
 	}
 	if err = compose.Write(l.Compose, spec); err != nil {
 		return nil, err
 	}
-	sock, err := startSocket(ctx, dir, opts)
+	sock, err := startSocket(ctx, root, opts)
 	if err != nil {
 		return nil, err
 	}
-	return newClient(r, dir, sock), nil
+	return newClient(r, root, dir, sock), nil
 }
 
-// startSocket returns the socket a running daemon of this bench answers on,
-// as recorded, or else the socket a new one should use.
-func startSocket(ctx context.Context, dir string, opts StartOptions) (string, error) {
-	rec, found, err := procs.Load(dir)
+// startSocket returns the socket a running daemon of the project at root
+// answers on, as recorded, or else the socket a new one should use.
+func startSocket(ctx context.Context, root string, opts StartOptions) (string, error) {
+	rec, found, err := procs.Load(root)
 	if err != nil {
 		return "", err
 	}
@@ -139,7 +163,7 @@ func startSocket(ctx context.Context, dir string, opts StartOptions) (string, er
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	return SocketPath(dir, getenv)
+	return SocketPath(root, getenv)
 }
 
 // join handles a daemon that already answers: it starts the processes of
@@ -165,7 +189,7 @@ func (c *client) join(ctx context.Context, only []string, noWatch bool) (Status,
 			return Status{}, err
 		}
 	}
-	if err = recordChildren(c.bench, ps); err != nil {
+	if err = recordChildren(c.root, ps); err != nil {
 		return Status{}, err
 	}
 	return Status{AlreadyRunning: len(stopped) == 0, Running: true, Socket: c.sock, Processes: ps}, nil
@@ -198,7 +222,7 @@ func joinSplit(ps []Proc, only []string, noWatch bool) (stopped, pending []strin
 // one with no members is gone; either is dropped with the old record.
 func (c *client) launchRecorded(ctx context.Context, opts StartOptions) (run.Process, error) {
 	var launcher run.Process
-	err := procs.Update(c.bench, func(rec *procs.Record) error {
+	err := procs.Update(c.root, func(rec *procs.Record) error {
 		if live := liveGroups(rec); len(live) > 0 {
 			return errs.Failure(errs.CodeFailure, fmt.Sprintf(
 				"process-compose does not answer on %s, but these processes this bench started still run: %s; "+
@@ -236,7 +260,7 @@ func liveGroups(rec *procs.Record) []string {
 // the bench's run directory. The context passed on is never cancelled: the
 // daemon outlives this call.
 func (c *client) launch(ctx context.Context, opts StartOptions) (run.Process, error) {
-	l := Paths(c.bench)
+	l := Paths(c.root, c.bench)
 	files, err := composeFiles(l, opts)
 	if err != nil {
 		return nil, err
@@ -305,7 +329,7 @@ func (c *client) waitReady(
 			return nil, errs.Failure(errs.CodeFailure, "wait for the services; they keep starting", ctx.Err())
 		case err := <-exited:
 			return nil, errs.Failure(errs.CodeFailure,
-				"process-compose exited before the services were up:\n"+tail(Paths(c.bench).Output), err)
+				"process-compose exited before the services were up:\n"+tail(Paths(c.root, c.bench).Output), err)
 		case <-deadline.C:
 			return nil, errs.Failure(errs.CodeFailure, fmt.Sprintf(
 				"the services were not up after %s: %s", timeout, describe(last)), nil)
@@ -380,10 +404,10 @@ func launcherRecord(sock string, pid int) procs.Record {
 	}
 }
 
-// recordChildren rewrites the children of the bench's record from a
+// recordChildren rewrites the children of the record under root from a
 // process list. A process that is not running is recorded as pending, with
 // pid 0.
-func recordChildren(dir string, ps []Proc) error {
+func recordChildren(root string, ps []Proc) error {
 	children := make([]procs.Child, 0, len(ps))
 	for _, p := range ps {
 		child := procs.Child{Name: p.Name}
@@ -397,7 +421,7 @@ func recordChildren(dir string, ps []Proc) error {
 		}
 		children = append(children, child)
 	}
-	return procs.Update(dir, func(rec *procs.Record) error {
+	return procs.Update(root, func(rec *procs.Record) error {
 		rec.Children = children
 		return nil
 	})
@@ -414,51 +438,67 @@ func Refresh(ctx context.Context, r run.Runner, b Bench) error {
 	if err != nil {
 		return err
 	}
-	return recordChildren(c.bench, ps)
+	return recordChildren(c.root, ps)
 }
 
 // StatusOf reports the bench's services. When the daemon answers, the
 // processes come from it and the record is refreshed; otherwise they come
-// from the record, each Running while its group has members.
+// from the record: the daemon is not running, and each child whose group
+// the pid-reuse guard confirms is Orphaned.
 func StatusOf(ctx context.Context, r run.Runner, b Bench) (Status, error) {
-	dir, err := filepath.Abs(b.Dir)
+	root, dir, err := b.abs()
 	if err != nil {
-		return Status{}, errs.Failure(errs.CodeFailure, "resolve the bench directory", err)
+		return Status{}, err
 	}
-	rec, found, err := procs.Load(dir)
+	rec, found, err := procs.Load(root)
 	if err != nil || !found || rec.Socket == "" {
 		return Status{}, err
 	}
-	if answers(ctx, rec.Socket) {
-		c := newClient(r, dir, rec.Socket)
-		ps, err := c.list(ctx)
-		if err != nil {
-			return Status{}, err
-		}
-		if err := recordChildren(dir, ps); err != nil {
-			return Status{}, err
-		}
-		return Status{Running: true, Socket: rec.Socket, Processes: ps}, nil
+	if st, live, err := liveStatus(ctx, r, root, dir, rec.Socket); live || err != nil {
+		return st, err
 	}
-	st := Status{Socket: rec.Socket, Running: groupAlive(rec.Launcher.Pid)}
+	// The daemon is gone, so nothing is running; a child that still runs
+	// under the guard's verdict is orphaned.
+	st := Status{Socket: rec.Socket}
 	for _, ch := range rec.Children {
 		p := Proc{Name: ch.Name, Status: StateStopped, Pid: ch.Pid}
-		if groupAlive(ch.Pid) {
-			p.Status, st.Running = StateRunning, true
+		if ch.Pid > 0 && verify(procs.Group{Pid: ch.Pid, Start: ch.Start}, rec.BootID).kind == verdictOK {
+			p.Status = StateOrphaned
 		}
 		st.Processes = append(st.Processes, p)
 	}
 	return st, nil
 }
 
+// liveStatus lists the processes of the daemon on sock and refreshes the
+// record; live is false when no daemon answers. A daemon killed a moment
+// ago can still accept a connection before it exits, so a failed list
+// means no daemon once the socket stops answering.
+func liveStatus(ctx context.Context, r run.Runner, root, dir, sock string) (Status, bool, error) {
+	if !answers(ctx, sock) {
+		return Status{}, false, nil
+	}
+	ps, err := newClient(r, root, dir, sock).list(ctx)
+	if err != nil {
+		if answers(ctx, sock) {
+			return Status{}, true, err
+		}
+		return Status{}, false, nil
+	}
+	if err = recordChildren(root, ps); err != nil {
+		return Status{}, true, err
+	}
+	return Status{Running: true, Socket: sock, Processes: ps}, true, nil
+}
+
 // Answers reports whether the bench's recorded process-compose answers on
 // its socket. A bench with no record has none.
 func Answers(ctx context.Context, b Bench) (bool, error) {
-	dir, err := filepath.Abs(b.Dir)
+	root, _, err := b.abs()
 	if err != nil {
-		return false, errs.Failure(errs.CodeFailure, "resolve the bench directory", err)
+		return false, err
 	}
-	rec, found, err := procs.Load(dir)
+	rec, found, err := procs.Load(root)
 	if err != nil {
 		return false, err
 	}
@@ -492,24 +532,24 @@ func StartProcesses(ctx context.Context, r run.Runner, b Bench, names []string) 
 	if err != nil {
 		return err
 	}
-	return recordChildren(c.bench, ps)
+	return recordChildren(c.root, ps)
 }
 
 // running returns a client for the bench's daemon, as recorded, when it
 // answers.
 func running(ctx context.Context, r run.Runner, b Bench) (*client, error) {
-	dir, err := filepath.Abs(b.Dir)
+	root, dir, err := b.abs()
 	if err != nil {
-		return nil, errs.Failure(errs.CodeFailure, "resolve the bench directory", err)
+		return nil, err
 	}
-	rec, found, err := procs.Load(dir)
+	rec, found, err := procs.Load(root)
 	if err != nil {
 		return nil, err
 	}
 	if !found || rec.Socket == "" || !answers(ctx, rec.Socket) {
 		return nil, errs.Failure(errs.CodeFailure, "the services are not running; run weg start", nil)
 	}
-	return newClient(r, dir, rec.Socket), nil
+	return newClient(r, root, dir, rec.Socket), nil
 }
 
 func progressf(w io.Writer, format string, args ...any) {

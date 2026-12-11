@@ -16,6 +16,8 @@ weg is used daily, so a rewrite in a new repository would freeze the tool or for
 
 Chosen option: rebuild in the same repository, phase by phase. `legacy.txt` names every legacy path and the phase that removes it. A script generates the exclusions for golangci-lint, go-arch-lint, deadcode and the version-literal test from that one file, so legacy code is exempt and everything else is strict. A bridge root in `internal/cli` mounts the legacy cobra tree unchanged, so every command, flag and `-C` keeps working. The list may only shrink; phase 12 drains it.
 
+The rebuild completed under [0028](0028-one-root-for-the-global-contract.md): the legacy tree, the bridge and every list entry are gone, and `legacy.txt` stays as an empty mechanism.
+
 ### Consequences
 
 * Good, because users keep a working tool at every commit and new code is strict from its first line.

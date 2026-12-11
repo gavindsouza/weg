@@ -1,0 +1,50 @@
+# In the app layout start, status, logs and stop work from the project
+# root: the socket and the run files live under <root>/.weg/run, status
+# reports the context app, and logs reads .weg/run/logs.
+cd app
+exits 0 weg start
+! stdout .
+stderr 'running on .*/app/\.weg/run/pc\.sock'
+grep '^process-compose up -t=false -U -u .*/app/\.weg/run/pc\.sock -f .*/app/\.weg/run/process-compose\.yaml' $CALLS/process-compose.log
+exists .weg/run/procs.json
+
+exits 0 weg status --json
+stdout '"context": "app"'
+stdout '"socket": ".*/app/\.weg/run/pc\.sock"'
+stdout '"bench_dir": ".*/app/\.weg/bench"'
+
+exits 0 weg logs web
+stdout '^web line 1$'
+! stderr .
+
+exits 0 weg stop
+! stdout .
+grep '^process-compose down -U -u .*/app/\.weg/run/pc\.sock$' $CALLS/process-compose.log
+! exists .weg/run/procs.json
+
+-- app/pyproject.toml --
+[project]
+name = "my-app"
+version = "0.1.0"
+
+[tool.weg.frappe]
+version = "15"
+database = "mariadb"
+
+[tool.weg.apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[tool.weg.sites]]
+name = "my-app.localhost"
+default = true
+apps = ["frappe", "my_app"]
+-- app/my_app/__init__.py --
+__version__ = "0.1.0"
+-- app/.weg/bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- app/.weg/bench/sites/my-app.localhost/site_config.json --
+{"db_name": "site1"}
+-- app/.weg/bench/sites/assets/.keep --
+-- app/.weg/run/logs/web.log --
+web line 1

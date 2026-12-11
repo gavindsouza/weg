@@ -145,12 +145,12 @@ func gitApp(t *testing.T, dir, branch string, files ...string) string {
 // successful sync leaves it, and returns the state that sync records.
 func satisfy(t *testing.T, b Bench, tmp string) *state.State {
 	t.Helper()
-	for _, d := range layoutDirs {
-		if err := os.MkdirAll(filepath.Join(b.Dir, d), 0o755); err != nil {
+	for _, d := range b.layoutDirs() {
+		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	writeFile(t, filepath.Join(b.Dir, gitignorePath), gitignore)
+	writeFile(t, filepath.Join(b.Project.Root, gitignorePath), b.gitignore())
 	f, err := desiredDevbox(b)
 	if err != nil {
 		t.Fatal(err)
@@ -158,14 +158,14 @@ func satisfy(t *testing.T, b Bench, tmp string) *state.State {
 	if err = f.Save(b.devboxPath()); err != nil {
 		t.Fatal(err)
 	}
-	l := services.Paths(b.Dir)
+	l := services.Paths(b.Project.Root, b.Dir)
 	writeFile(t, l.MariaDBConf, myCnf)
 	writeFile(t, l.RedisConf, redisConf(l))
 	symlink(t, l.MariaDBConf, myCnfLink(l))
 	if err = os.MkdirAll(l.Run, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err = compose.Write(l.Compose, services.Spec(b.Dir, b.Config)); err != nil {
+	if err = compose.Write(l.Compose, services.Spec(b.Project.Root, b.Dir, b.Config)); err != nil {
 		t.Fatal(err)
 	}
 	writeJSON(t, b.commonConfigPath(), commonConfig(b))

@@ -17,14 +17,15 @@ import (
 // The steps that write the bench's files. Each writes the value Compute
 // compares the disk with, so a probe after it finds nothing to do.
 
-// layout creates the bench directories and .weg/.gitignore.
+// layout creates the bench directories, .weg under the project root and
+// its .gitignore.
 func (a *applier) layout(Step) error {
-	for _, d := range layoutDirs {
-		if err := fsutil.MkdirAll(filepath.Join(a.b.Dir, d)); err != nil {
-			return errs.Failure(errs.CodeFailure, "create "+d, err)
+	for _, d := range a.b.layoutDirs() {
+		if err := fsutil.MkdirAll(d); err != nil {
+			return errs.Failure(errs.CodeFailure, "create "+a.b.rel(d), err)
 		}
 	}
-	return writeText(filepath.Join(a.b.Dir, gitignorePath), gitignore)
+	return writeText(filepath.Join(a.b.Project.Root, gitignorePath), a.b.gitignore())
 }
 
 // devbox writes devbox.json and installs its packages when the file
@@ -59,7 +60,7 @@ func (a *applier) devbox(Step) error {
 // serviceConfig writes the socket-only MariaDB and Redis configurations
 // and links my.cnf where mariadbd reads it.
 func (a *applier) serviceConfig(Step) error {
-	l := services.Paths(a.b.Dir)
+	l := a.b.paths()
 	if err := writeText(l.MariaDBConf, myCnf); err != nil {
 		return err
 	}
@@ -78,7 +79,7 @@ func (a *applier) serviceConfig(Step) error {
 
 // compose writes the process-compose file for the bench's services.
 func (a *applier) compose(Step) error {
-	return compose.Write(services.Paths(a.b.Dir).Compose, services.Spec(a.b.Dir, a.b.Config))
+	return compose.Write(a.b.paths().Compose, services.Spec(a.b.Project.Root, a.b.Dir, a.b.Config))
 }
 
 // commonConfig merges the managed keys into common_site_config.json.

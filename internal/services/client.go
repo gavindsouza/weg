@@ -24,6 +24,9 @@ const (
 	StateDisabled  = "Disabled"
 	// StateStopped is weg's own: a recorded process whose group is gone.
 	StateStopped = "Stopped"
+	// StateOrphaned is weg's own: a recorded process that still runs after
+	// its daemon is gone.
+	StateOrphaned = "Orphaned"
 )
 
 // dialTimeout bounds the socket probe.
@@ -36,16 +39,18 @@ type Proc struct {
 	Pid    int    `json:"pid"`
 }
 
-// client drives the process-compose serving one bench.
+// client drives the process-compose serving one bench. The record and the
+// run files live under root; the commands run in bench.
 type client struct {
 	r     run.Runner
+	root  string
 	bench string
 	sock  string
 	pcLog string
 }
 
-func newClient(r run.Runner, bench, sock string) *client {
-	return &client{r: r, bench: bench, sock: sock, pcLog: Paths(bench).PCLog}
+func newClient(r run.Runner, root, bench, sock string) *client {
+	return &client{r: r, root: root, bench: bench, sock: sock, pcLog: Paths(root, bench).PCLog}
 }
 
 // pcArgv is the one place a process-compose argv is built: head, then

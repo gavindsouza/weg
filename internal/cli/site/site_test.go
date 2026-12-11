@@ -34,10 +34,15 @@ name = "b.localhost"
 apps = ["frappe"]
 `
 
-// newBench makes a bench with two sites and changes into it.
+// newBench makes a bench with two sites, changes into it and returns its
+// physical path, the form the project root takes: on macOS t.TempDir sits
+// under a symlink (/tmp is /private/tmp).
 func newBench(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, body := range map[string]string{
 		"weg.toml":                           benchToml,
 		"apps/frappe/frappe/__init__.py":     "",

@@ -18,6 +18,13 @@ type Factory struct {
 	Runner    run.Runner
 	Profile   func(major int) (compat.Profile, error)
 	Version   string
+	// Commit and BuildDate are stamped by the release build or read from
+	// Go's build info; empty when unknown.
+	Commit    string
+	BuildDate string
+	// ReleaseBuild is true when the binary came from a weg release build,
+	// so self update may replace it.
+	ReleaseBuild bool
 	// Getenv reads the environment, so a test can hand a command its own.
 	Getenv func(string) string
 	// Now is the clock.
@@ -32,6 +39,4 @@ type Factory struct {
 type Chatter struct {
 	// Quiet drops progress, notes and warnings; failures still print.
 	Quiet bool
-	// JSON is set when the output is JSON, which drops status notes.
-	JSON bool
 }

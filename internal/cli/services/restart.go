@@ -71,11 +71,11 @@ func restartServices(ctx context.Context, o *RestartOptions) error {
 	if err != nil {
 		return err
 	}
-	if err = knownServices(eb.Dir, eb.Config, o.Services); err != nil {
+	if err = knownServices(eb, o.Services); err != nil {
 		return err
 	}
 	w := progress(o.IO, o.Chatter)
-	b := svc.Bench{Dir: eb.Dir}
+	b := svc.Bench{Root: eb.Project.Root, Dir: eb.Dir}
 	if len(o.Services) > 0 {
 		if err = svc.StopProcesses(ctx, o.Runner, b, o.Services); err != nil {
 			return err
@@ -91,7 +91,7 @@ func restartServices(ctx context.Context, o *RestartOptions) error {
 		return err
 	}
 	reportStop(w, res)
-	st, err := svc.Start(ctx, o.Runner, b, svc.Spec(eb.Dir, eb.Config), svc.StartOptions{
+	st, err := svc.Start(ctx, o.Runner, b, svc.Spec(eb.Project.Root, eb.Dir, eb.Config), svc.StartOptions{
 		Progress: w, Getenv: o.Getenv, NoWatch: o.NoWatch,
 	})
 	if err != nil {

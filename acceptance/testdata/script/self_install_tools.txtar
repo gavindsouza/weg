@@ -1,0 +1,7 @@
+# Contract: install-tools reports every tool on stderr and writes nothing
+# to stdout. With nix, devbox and uv already on PATH it installs nothing.
+exec weg self install-tools
+! stdout .
+stderr 'devbox is installed'
+stderr 'uv is installed'
+! exists $HOME/.local/share/weg

@@ -5,7 +5,7 @@
     {
       "id": "layout",
       "kind": "layout",
-      "reason": ".weg/, apps/, sites/, config/, logs/ missing; .weg/.gitignore does not hold exactly /state.json, /run/, /backups/"
+      "reason": ".weg/, apps/, sites/, config/, logs/ missing; .weg/.gitignore does not hold exactly /state.json, /run/, /backups/, /test/"
     },
     {
       "id": "devbox",

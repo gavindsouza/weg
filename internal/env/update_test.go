@@ -20,7 +20,7 @@ func upstreamBench(t *testing.T, deep bool) (Bench, string) {
 	t.Helper()
 	b, tmp := newBench(t, benchToml)
 	recorded := satisfy(t, b, tmp)
-	if err := state.Update(b.Dir, func(st *state.State) error { *st = *recorded; return nil }); err != nil {
+	if err := state.Update(b.Project.Root, func(st *state.State) error { *st = *recorded; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	for _, app := range []string{"frappe", "erpnext"} {
@@ -50,7 +50,7 @@ func commitFile(t *testing.T, dir, name string) string {
 
 func computeUpdate(t *testing.T, b Bench) Plan {
 	t.Helper()
-	st, err := state.Load(b.Dir)
+	st, err := state.Load(b.Project.Root)
 	if err != nil {
 		t.Fatal(err)
 	}

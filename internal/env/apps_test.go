@@ -79,7 +79,7 @@ func removeBench(t *testing.T, toml string) (Bench, *run.Fake) {
 	gitApp(t, b.appDir("shop"), "main")
 	writeFile(t, filepath.Join(b.Dir, "env", "bin", "python"), "")
 	writeFile(t, b.appsTxtPath(), "frappe\nshop\n")
-	err := state.Update(b.Dir, func(st *state.State) error {
+	err := state.Update(b.Project.Root, func(st *state.State) error {
 		st.Apps = []string{"frappe", "shop"}
 		st.Env = &state.Env{Installed: map[string]string{"shop": "abc"}}
 		return nil
@@ -122,7 +122,7 @@ func TestRemoveAppDeletesEverythingItOwns(t *testing.T) {
 func TestRemoveAppRefusesAnAppASiteHas(t *testing.T) {
 	toml := strings.Replace(appsToml, `apps = ["frappe"]`, `apps = ["frappe", "shop"]`, 1)
 	b, f := removeBench(t, toml)
-	if err := state.Update(b.Dir, func(st *state.State) error {
+	if err := state.Update(b.Project.Root, func(st *state.State) error {
 		st.SiteApps = map[string][]string{"one.localhost": {"shop"}, "two.localhost": {"shop"}}
 		return nil
 	}); err != nil {

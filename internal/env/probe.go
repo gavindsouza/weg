@@ -101,24 +101,26 @@ func (p *prober) addRef(kind Kind, target, ref, reason string) {
 	p.plan.Steps = append(p.plan.Steps, Step{ID: id, Kind: kind, Target: target, Ref: ref, Reason: reason})
 }
 
-// layout: the bench directories and .weg/.gitignore.
+// layout: the bench directories, .weg under the project root and its
+// .gitignore.
 func (p *prober) layout() error {
 	var missing []string
-	for _, d := range layoutDirs {
-		if !isDir(filepath.Join(p.b.Dir, d)) {
-			missing = append(missing, d+"/")
+	for _, d := range p.b.layoutDirs() {
+		if !isDir(d) {
+			missing = append(missing, p.b.rel(d)+"/")
 		}
 	}
 	var reasons []string
 	if len(missing) > 0 {
 		reasons = append(reasons, strings.Join(missing, ", ")+" missing")
 	}
-	same, err := sameFile(filepath.Join(p.b.Dir, gitignorePath), []byte(gitignore))
+	ignore := p.b.gitignore()
+	same, err := sameFile(filepath.Join(p.b.Project.Root, gitignorePath), []byte(ignore))
 	if err != nil {
 		return err
 	}
 	if !same {
-		reasons = append(reasons, gitignorePath+" does not hold exactly "+strings.Join(strings.Fields(gitignore), ", "))
+		reasons = append(reasons, gitignorePath+" does not hold exactly "+strings.Join(strings.Fields(ignore), ", "))
 	}
 	if len(reasons) > 0 {
 		p.add(KindLayout, "", strings.Join(reasons, "; "))
@@ -149,7 +151,7 @@ func (p *prober) devbox() error {
 // serviceConfig: the socket-only MariaDB and Redis configurations, and
 // the link mariadbd reads its configuration through.
 func (p *prober) serviceConfig() error {
-	l := services.Paths(p.b.Dir)
+	l := p.b.paths()
 	var stale []string
 	for path, want := range map[string]string{l.MariaDBConf: myCnf, l.RedisConf: redisConf(l)} {
 		same, err := sameFile(path, []byte(want))
@@ -172,11 +174,11 @@ func (p *prober) serviceConfig() error {
 
 // compose: the process-compose file matches the bench's services.
 func (p *prober) compose() error {
-	want, err := compose.Encode(services.Spec(p.b.Dir, p.b.Config))
+	want, err := compose.Encode(services.Spec(p.b.Project.Root, p.b.Dir, p.b.Config))
 	if err != nil {
 		return err
 	}
-	path := services.Paths(p.b.Dir).Compose
+	path := p.b.paths().Compose
 	same, err := sameFile(path, want)
 	if err != nil {
 		return err

@@ -227,6 +227,15 @@ func ParseMajor(s string) (int, error) {
 	return major, nil
 }
 
+var versionBranchPattern = regexp.MustCompile(`^version-\d+$`)
+
+// IsVersionBranch reports whether branch is one of Frappe's version
+// branches, such as the one each profile names, which Frappe and its apps
+// keep one of per major.
+func IsVersionBranch(branch string) bool {
+	return versionBranchPattern.MatchString(branch)
+}
+
 // Resolve returns the profile for a configured Frappe version or branch. It
 // accepts every form ParseMajor does. "develop" yields the newest supported
 // profile on the develop branch, marked best-effort.

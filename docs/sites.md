@@ -1,6 +1,8 @@
 # Sites
 
-`weg site` creates, lists, changes, backs up and drops the sites of a bench. It works on a bench layout, a directory with `weg.toml`; in an app layout it exits 2 and says so. Every command reads and changes `weg.toml` and `.weg/state.json` the way [sync](local.md) does, and talks to Frappe through its own commands.
+The app layout and the bench layout are described in [getting started](getting-started.md#pick-a-layout).
+
+`weg site` creates, lists, changes, backs up and drops the sites of a bench. It works on a bench layout, a directory with `weg.toml`, and on an app layout, where `[tool.weg]` in the app's `pyproject.toml` holds the sites and the bench lives in `.weg/bench/`. A bench an older weg made directly in `.weg/` makes it exit 2 with code `old_layout` and the message in [the local environment](local.md), which starts ``<root>/.weg holds a bench made by an older weg, with its files directly in .weg/. ... Run `weg init` in <root> to re-initialise ...``. Every command reads and changes `weg.toml` and `.weg/state.json` the way [sync](local.md) does, and talks to Frappe through its own commands.
 
 ## Commands
 

@@ -2,9 +2,9 @@
 # Proves the confinement gates bite. On a scratch copy of the tree it adds
 # one violation per depguard and forbidigo rule to a new strict package and
 # expects one report each, puts the os/exec, os.WriteFile, go-keyring and
-# go-toml uses in their allowed packages and expects none, then imports the
-# legacy command tree from the strict package and expects go-arch-lint to
-# reject it.
+# go-toml uses in their allowed packages and expects none, then has the
+# strict package import a package outside its layer list and expects
+# go-arch-lint to reject it.
 #
 # Every confined vendor package, gojq and go-keyring included, is in go.mod,
 # so each depguard rule is exercised against a real import.
@@ -96,18 +96,19 @@ for allowed in internal/run/zzgate.go internal/fsutil/zzgate.go internal/creds/z
 	printf 'allowed %s\n' "$allowed"
 done
 
-# Map the new package, check it attaches, then cross into legacy.
+# Map the new package, check it attaches, then cross a layer: zzgate has no
+# deps entry, so importing internal/env must be rejected.
 awk '{ print } /^components:$/ {
 	print "  zzgate:\n    in: internal/zzgate"
 }' .go-arch-lint.yml >.go-arch-lint.yml.new
 mv .go-arch-lint.yml.new .go-arch-lint.yml
 arch="$(go-arch-lint check --output-color=false 2>&1)" || fail "go-arch-lint rejects the mapped copy:"$'\n'"$arch"
 
-write "$pkg/legacy.go" '	"github.com/gavindsouza/weg/cmd"' 'var _ = cmd.Root'
+write "$pkg/layer.go" '	"github.com/gavindsouza/weg/internal/env"' 'var _ = env.Open'
 if arch="$(go-arch-lint check --output-color=false 2>&1)"; then
-	fail "go-arch-lint accepted a strict package importing legacy code"
+	fail "go-arch-lint accepted a strict package importing a package outside its layer list"
 fi
-want="Component zzgate shouldn't depend on github.com/gavindsouza/weg/cmd"
+want="Component zzgate shouldn't depend on github.com/gavindsouza/weg/internal/env"
 grep -q "$want" <<<"$arch" || fail "go-arch-lint failed without naming zzgate:"$'\n'"$arch"
 printf 'bites   %-9s %s\n' layers "$(grep -m1 "$want" <<<"$arch")"
 

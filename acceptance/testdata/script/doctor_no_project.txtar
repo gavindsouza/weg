@@ -1,0 +1,14 @@
+# Contract: outside a project doctor checks only the toolchain. It exits 0
+# when the tools are there and says why no project was read.
+exits 0 weg doctor
+stdout 'Project: no weg project at or above'
+stdout 'only the toolchain was checked'
+# The toolchain rows find the shims, never the host's tools.
+stdout '✓ nix: '
+stdout '✓ devbox: '
+stdout '✓ uv: '
+! stdout 'Services'
+
+exits 0 weg doctor --json
+stdout-json checks issues
+stdout '"issues": 0'

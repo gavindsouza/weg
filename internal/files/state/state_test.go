@@ -43,18 +43,23 @@ func TestLoadRejectsUnknownKeys(t *testing.T) {
 		name    string
 		content string
 		want    string
+		code    string
 	}{
-		{"top level", `{"version": 1, "config_hash": {}}`, `unknown field "config_hash"`},
+		{"top level", `{"version": 1, "config_hash": {}}`, `unknown field "config_hash"`, errs.CodeConfig},
 		{
 			"nested", `{"version": 1, "version_change": {"from": "15", "to": "16", "steps": []}}`,
-			`unknown field "steps"`,
+			`unknown field "steps"`, errs.CodeConfig,
 		},
+		// The legacy file has its own code, so weg init can tell it from
+		// a broken file, and the message ends with the remedy.
 		{
 			"legacy engine", `{"version": "1", "config_hash": "x", "apps": {}, "sites": {}}`,
-			"written by the legacy engine",
+			"written by the legacy engine and cannot be read here; run `weg init` to record the bench again " +
+				"(the old file is kept as .weg/state.legacy.json)",
+			errs.CodeLegacyState,
 		},
-		{"newer format", `{"version": 2}`, "format version 2"},
-		{"garbage", `{"version": `, "parse .weg/state.json"},
+		{"newer format", `{"version": 2}`, "format version 2", errs.CodeConfig},
+		{"garbage", `{"version": `, "parse .weg/state.json", errs.CodeConfig},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -64,8 +69,8 @@ func TestLoadRejectsUnknownKeys(t *testing.T) {
 			if err == nil {
 				t.Fatalf("Load = %+v, want an error", s)
 			}
-			if code := errs.ToPayload(err).Code; code != errs.CodeConfig {
-				t.Errorf("code = %q, want %q", code, errs.CodeConfig)
+			if code := errs.ToPayload(err).Code; code != tt.code {
+				t.Errorf("code = %q, want %q", code, tt.code)
 			}
 			if !strings.Contains(err.Error(), ".weg/state.json") || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("error = %q, want it to name the file and say %q", err, tt.want)

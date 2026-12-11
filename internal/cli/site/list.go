@@ -76,8 +76,7 @@ in_config, in_state, exists and apps; --jq filters it.`,
 			if runF != nil {
 				return runF(opts)
 			}
-			asJSON := opts.Output.JSON || opts.Output.JQ != ""
-			return opts.execute(cmd, asJSON, opts.run)
+			return opts.execute(cmd, opts.run)
 		},
 	}
 	cmd.Flags().BoolVar(&opts.Output.JSON, "json", false, "Print the sites as JSON")
@@ -90,7 +89,7 @@ func (o *ListOptions) run(context.Context) error {
 	if err != nil {
 		return err
 	}
-	st, err := state.Load(b.Dir)
+	st, err := state.Load(b.Project.Root)
 	if err != nil {
 		return err
 	}

@@ -416,12 +416,12 @@ func TestCancelledApplyKeepsTheEarlierRecords(t *testing.T) {
 func TestApplyOfFileStepsLeavesNothingToPlan(t *testing.T) {
 	b, tmp := newBench(t, benchToml)
 	recorded := satisfy(t, b, tmp)
-	if err := state.Update(b.Dir, func(st *state.State) error { *st = *recorded; return nil }); err != nil {
+	if err := state.Update(b.Project.Root, func(st *state.State) error { *st = *recorded; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	l := services.Paths(b.Dir)
+	l := services.Paths(b.Project.Root, b.Dir)
 	for _, p := range []string{
-		filepath.Join(b.Dir, gitignorePath), b.devboxPath(), l.RedisConf, myCnfLink(l),
+		filepath.Join(b.Project.Root, gitignorePath), b.devboxPath(), l.RedisConf, myCnfLink(l),
 		l.Compose, b.commonConfigPath(), b.appsTxtPath(),
 	} {
 		if err := os.Remove(p); err != nil {

@@ -2,9 +2,7 @@ package services
 
 import (
 	"context"
-	"path/filepath"
 
-	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/files/procs"
 	"github.com/gavindsouza/weg/internal/frappe/compat"
 	"github.com/gavindsouza/weg/internal/run"
@@ -32,11 +30,11 @@ type Health struct {
 
 // Inspect reports the health of the bench's services.
 func Inspect(ctx context.Context, r run.Runner, b Bench) (Health, error) {
-	dir, err := filepath.Abs(b.Dir)
+	root, dir, err := b.abs()
 	if err != nil {
-		return Health{}, errs.Failure(errs.CodeFailure, "resolve the bench directory", err)
+		return Health{}, err
 	}
-	rec, found, err := procs.Load(dir)
+	rec, found, err := procs.Load(root)
 	if err != nil || !found {
 		return Health{}, err
 	}
@@ -60,7 +58,7 @@ func Inspect(ctx context.Context, r run.Runner, b Bench) (Health, error) {
 		return h, nil
 	}
 	h.Answers = true
-	if v, verr := newClient(r, dir, rec.Socket).version(ctx); verr == nil {
+	if v, verr := newClient(r, root, dir, rec.Socket).version(ctx); verr == nil {
 		h.Version, h.TooOld = v, versionLess(v, h.Pin)
 	}
 	return h, nil

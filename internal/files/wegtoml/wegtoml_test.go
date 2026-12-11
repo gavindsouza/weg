@@ -302,3 +302,41 @@ func TestAppOrderFollowsTheFile(t *testing.T) {
 	_, err := AppOrder(filepath.Join(dir, "missing.toml"))
 	wantConfigError(t, err, "missing.toml")
 }
+
+// In an app layout the project's own app needs no [apps] table: a site may
+// name it by the module of [project] name, and editing such a file works.
+func TestAppLayoutSitesMayNameTheProjectApp(t *testing.T) {
+	src := "[project]\nname = \"My-App\"\n\n[tool.weg.frappe]\nversion = \"16\"\n\n" +
+		"[[tool.weg.sites]]\nname = \"a.localhost\"\napps = [\"my_app\"]\n"
+	cfg, err := Decode("pyproject.toml", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ProjectApp() != "my_app" {
+		t.Errorf("ProjectApp = %q, want my_app", cfg.ProjectApp())
+	}
+	if err = Validate(cfg); err != nil {
+		t.Errorf("Validate: %v", err)
+	}
+	doc, err := Parse("pyproject.toml", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = doc.AddSite(SiteConfig{Name: "b.localhost", Apps: []string{"my_app"}}); err != nil {
+		t.Errorf("AddSite: %v", err)
+	}
+
+	// weg.toml has no own app, nor has a pyproject without [tool.weg].
+	for name, src := range map[string]string{
+		"weg.toml":       "[project]\nname = \"my_app\"\n\n[frappe]\nversion = \"16\"\n",
+		"pyproject.toml": "[project]\nname = \"my_app\"\n",
+	} {
+		if cfg, err := Decode(name, []byte(src)); err == nil && cfg.ProjectApp() != "" {
+			t.Errorf("%s: ProjectApp = %q, want none", name, cfg.ProjectApp())
+		}
+	}
+	bench := "[frappe]\nversion = \"16\"\n\n[[sites]]\nname = \"a.localhost\"\napps = [\"my_app\"]\n"
+	if cfg, err := Decode("weg.toml", []byte(bench)); err != nil || Validate(cfg) == nil {
+		t.Errorf("weg.toml with a site naming an unlisted app: %v, want it refused", err)
+	}
+}

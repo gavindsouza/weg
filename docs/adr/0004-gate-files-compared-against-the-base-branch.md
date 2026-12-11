@@ -10,7 +10,7 @@ Source: rebuild proposal, decision 6 and question 14 default.
 
 ## Context and Problem Statement
 
-A gate that a pull request can edit protects nothing. An agent or contributor could remove a linter or add a legacy path to get green. The owner lands work by fast-forwarding main, and GitHub does not let an author approve their own pull request, so a plain required-review rule would block the owner.
+A gate that a pull request can edit protects nothing. A contributor could remove a linter or add a legacy path to get green. The owner lands work by fast-forwarding main, and GitHub does not let an author approve their own pull request, so a plain required-review rule would block the owner.
 
 ## Decision Outcome
 
