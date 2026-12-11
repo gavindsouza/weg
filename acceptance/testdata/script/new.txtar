@@ -1,18 +1,24 @@
 # new lays out an app without reaching a network, and refuses a Frappe
 # version it does not support with a usage error before writing anything.
-exits 0 weg new myapp --version 16 --skip-init
+exits 0 weg new myapp --frappe 16 --no-sync
 exists myapp/myapp/__init__.py
 exists myapp/myapp/hooks.py
-exists myapp/myapp/myapp/__init__.py
+exists myapp/myapp/modules.txt
+exists myapp/myapp/tests/test_myapp.py
 exists myapp/pyproject.toml
+exists myapp/.github/workflows/ci.yml
 grep 'app_name = "myapp"' myapp/myapp/hooks.py
-grep 'frappe = \["16"\]' myapp/pyproject.toml
+grep '\[tool\.weg\.frappe\]' myapp/pyproject.toml
+grep 'version = "16"' myapp/pyproject.toml
+grep '^/\.weg/bench/$' myapp/.gitignore
+grep '^/\.weg/state\.json$' myapp/.gitignore
+grep '^/\.weg/run/$' myapp/.gitignore
+grep '^/\.weg/backups/$' myapp/.gitignore
 ! exists myapp/.weg
 ! grep 'clone' $CALLS/git.log
-site-requests
 ! stdout .
 
-exits 2 weg new other --version 14
+exits 2 weg new other --frappe 14
 stderr '14'
 ! exists other
 

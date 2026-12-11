@@ -1,0 +1,55 @@
+{
+  "bench": "$TMP/bench",
+  "frappe": "15",
+  "steps": [
+    {
+      "id": "switch-app:erpnext",
+      "kind": "switch-app",
+      "target": "erpnext",
+      "ref": "version-15",
+      "reason": "on develop, weg.toml wants version-15; it has uncommitted changes, which stop the switch"
+    },
+    {
+      "id": "python-install:erpnext",
+      "kind": "python-install",
+      "target": "erpnext",
+      "reason": "apps/erpnext changes in this sync"
+    },
+    {
+      "id": "node-install:erpnext",
+      "kind": "node-install",
+      "target": "erpnext",
+      "reason": "apps/erpnext changes in this sync"
+    },
+    {
+      "id": "build",
+      "kind": "build",
+      "reason": "assets not built at the current commit of erpnext"
+    },
+    {
+      "id": "start-db",
+      "kind": "start-db",
+      "reason": "the site steps below need MariaDB and Redis"
+    },
+    {
+      "id": "site-config:one.localhost",
+      "kind": "site-config",
+      "target": "one.localhost",
+      "reason": "developer_mode, host_name differ from weg.toml"
+    },
+    {
+      "id": "install-apps:one.localhost",
+      "kind": "install-apps",
+      "target": "one.localhost",
+      "reason": "mine not installed"
+    }
+  ],
+  "kept": [
+    {
+      "kind": "site",
+      "name": "old.localhost",
+      "command": "weg site drop old.localhost"
+    }
+  ],
+  "version_change": null
+}

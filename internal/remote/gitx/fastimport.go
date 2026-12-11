@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -45,6 +46,12 @@ type FastImport struct {
 	start string
 	ref   string
 
+	// In ref mode (FastImportRef) the replay ends on target, not HEAD.
+	target    string
+	refExists bool   // target must be at start, rather than absent, to move
+	tip       string // the replayed tip once End has run
+	ended     bool   // End has run and Publish has not
+
 	ready   bool // the first Commit has read the config and the start tree
 	started bool // fast-import is running, or ran
 	closed  bool // no more commits are taken
@@ -57,10 +64,6 @@ type FastImport struct {
 
 	cur  map[string]entry // the tip's files under dir
 	dirs map[string]int   // files in cur below each directory
-
-	final   map[string][]byte // the last bytes written to each path still present
-	written map[string]bool   // every path a commit wrote
-	touched map[string]bool   // every path a commit wrote or removed
 
 	stream run.Stream
 	w      *bufio.Writer
@@ -91,7 +94,6 @@ func (g Git) FastImport(dir, start string) *FastImport {
 		ref:     "refs/weg/replay/" + strconv.Itoa(os.Getpid()),
 		authors: map[string]ident{},
 		cur:     map[string]entry{}, dirs: map[string]int{},
-		final: map[string][]byte{}, written: map[string]bool{}, touched: map[string]bool{},
 	}
 }
 
@@ -112,8 +114,9 @@ func (f *FastImport) Commit(ctx context.Context, c ReplayCommit) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	writes := append(slices.Clip(c.Writes), c.State...)
 	undo := map[string]*entry{}
-	made, err := f.apply(c, files, undo)
+	made, err := f.apply(c.Removed, writes, files, undo)
 	if err == nil && made {
 		err = f.emit(ctx, c, removed, files)
 	}
@@ -121,7 +124,6 @@ func (f *FastImport) Commit(ctx context.Context, c ReplayCommit) (bool, error) {
 		f.rollback(undo)
 		return false, fmt.Errorf("replay %s: %w", c.Label, err)
 	}
-	f.record(c)
 	if made {
 		f.commits++
 	}
@@ -132,7 +134,7 @@ func (f *FastImport) Commit(ctx context.Context, c ReplayCommit) (bool, error) {
 // writing a crash report, and deletes the scratch ref. It never touches
 // HEAD, the index or the working tree, and a second call does nothing.
 func (f *FastImport) Abort(ctx context.Context) error {
-	f.closed = true
+	f.closed, f.ended = true, false
 	if f.stream != nil {
 		_, _ = f.w.WriteString("done\n")
 		_ = f.w.Flush()
@@ -318,8 +320,9 @@ func (f *FastImport) hashBlobs(ctx context.Context, paths, oids []string) error 
 	return nil
 }
 
-// check refuses a commit the per-commit writer could not have made, before
-// anything changes, and returns its quoted removals and files.
+// check refuses a commit git could not record, before
+// anything changes, and returns its quoted removals and files: its Writes,
+// then its State.
 func (f *FastImport) check(c ReplayCommit) ([]string, []importFile, error) {
 	removed := make([]string, len(c.Removed))
 	for i, p := range c.Removed {
@@ -329,17 +332,21 @@ func (f *FastImport) check(c ReplayCommit) ([]string, []importFile, error) {
 		}
 		removed[i] = q
 	}
-	files := make([]importFile, len(c.Writes))
-	for i, w := range c.Writes {
+	files := make([]importFile, 0, len(c.Writes)+len(c.State))
+	for i, w := range append(slices.Clip(c.Writes), c.State...) {
 		if w.Mode != ModeFile {
 			return nil, nil, errs.Failure(errs.CodeUnsafeArgument,
 				fmt.Sprintf("refusing to write %s with mode %o: a replay writes only plain files", w.Path, w.Mode), nil)
 		}
-		q, err := f.quote(w.Path)
+		quote := f.quote
+		if i >= len(c.Writes) {
+			quote = f.quoteState
+		}
+		q, err := quote(w.Path)
 		if err != nil {
 			return nil, nil, err
 		}
-		files[i] = importFile{path: q, mode: ModeFile, data: w.Data}
+		files = append(files, importFile{path: q, mode: ModeFile, data: w.Data})
 	}
 	return removed, files, nil
 }
@@ -356,24 +363,37 @@ func (f *FastImport) quote(rel string) (string, error) {
 	return quotePath(f.prefix + rel)
 }
 
-// apply applies c's removals, then its writes, to cur, saving each path's
-// earlier entry in undo, sets each file's mode, and reports whether any
-// path's presence, mode or bytes changed. It refuses a commit that turns a
-// file of the tip into a directory, which git commit --only cannot record.
-func (f *FastImport) apply(c ReplayCommit, files []importFile, undo map[string]*entry) (bool, error) {
-	for _, p := range c.Removed {
+// quoteState checks that rel names a file inside StateDir, and quotes it
+// with dir's prefix for the stream.
+func (f *FastImport) quoteState(rel string) (string, error) {
+	rest, ok := strings.CutPrefix(rel, StateDir+"/")
+	if !ok || rest == "" || !filepath.IsLocal(rel) || filepath.Clean(rel) != rel {
+		return "", errs.Failure(errs.CodeUnsafeArgument,
+			fmt.Sprintf("refusing state path %q: it is not a file inside %s", rel, StateDir), nil)
+	}
+	return quotePath(f.prefix + rel)
+}
+
+// apply applies a commit's removals, then its writes, to cur, saving each
+// path's earlier entry in undo, sets each file's mode, and reports whether
+// any path's presence, mode or bytes changed. It refuses a commit that turns
+// a file of the tip into a directory, which git commit --only cannot record.
+func (f *FastImport) apply(
+	removed []string, writes []FileWrite, files []importFile, undo map[string]*entry,
+) (bool, error) {
+	for _, p := range removed {
 		if err := f.remove(p, undo); err != nil {
 			return false, err
 		}
 	}
-	for i, w := range c.Writes {
+	for i, w := range writes {
 		if err := f.write(w, &files[i], undo); err != nil {
 			return false, err
 		}
 	}
 	// git commit --only lists a removed file of the tip among its paths and
 	// fails to add it once a write in the same commit made it a directory.
-	for _, p := range c.Removed {
+	for _, p := range removed {
 		if undo[p] != nil && f.dirs[p] > 0 {
 			return false, refusal(p, "a file cannot become a directory within one commit")
 		}
@@ -477,18 +497,6 @@ func (f *FastImport) countParents(p string, n int) {
 		if p[i] == '/' {
 			f.dirs[p[:i]] += n
 		}
-	}
-}
-
-// record notes the paths c wrote and removed, made or not.
-func (f *FastImport) record(c ReplayCommit) {
-	for _, p := range c.Removed {
-		f.touched[p] = true
-		delete(f.final, p)
-	}
-	for _, w := range c.Writes {
-		f.touched[w.Path], f.written[w.Path] = true, true
-		f.final[w.Path] = w.Data
 	}
 }
 

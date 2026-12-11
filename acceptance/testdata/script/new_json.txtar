@@ -1,0 +1,8 @@
+# new --json prints the result as one JSON object on stdout.
+exits 0 weg new tiny --frappe 16 --no-sync --json
+stdout-json path layout frappe site synced
+stdout '"layout": "app"'
+stdout '"frappe": 16'
+stdout '"site": "tiny.localhost"'
+stdout '"synced": false'
+stderr 'Created app tiny'

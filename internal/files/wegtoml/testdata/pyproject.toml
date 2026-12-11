@@ -1,0 +1,23 @@
+[project]
+name = "mine"
+version = "0.1.0"
+dependencies = ["requests"]
+
+[build-system]
+requires = ["flit_core >=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+[tool.ruff]
+line-length = 99
+unknown-to-weg = true
+
+[tool.weg.frappe]
+version = "15"
+database = "mariadb"
+
+[tool.weg.apps.mine]
+path = "."
+
+[[tool.weg.sites]]
+name = "mine.localhost"
+apps = ["mine"]

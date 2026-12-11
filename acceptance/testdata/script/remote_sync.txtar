@@ -1,0 +1,27 @@
+# Contract: a committed local edit and a site edit of another field both
+# land through remote sync: the site gets the local edit, the export gets
+# the site's. Only the result goes to stdout; progress goes to stderr.
+site-seed 'Server Script' 'Greet' greet.json
+exec weg remote clone $SITE export --api-key k --api-secret s --non-interactive
+
+site-set 'Server Script' 'Greet' api_method 'greet_site'
+replace export/custom/server_script/greet.py hello synced
+exec git -C export commit -q -am 'edit greet'
+exits 0 weg -C export remote sync
+cmp stdout result.txt
+stderr .
+
+site-get 'Server Script' 'Greet' script
+stdout 'synced'
+grep 'greet_site' export/custom/server_script/greet.json
+
+-- greet.json --
+{
+  "script_type": "API",
+  "api_method": "greet",
+  "module": "Custom",
+  "disabled": 0,
+  "script": "frappe.response['message'] = 'hello'"
+}
+-- result.txt --
+updated Server Script Greet

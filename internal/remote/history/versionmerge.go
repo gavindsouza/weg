@@ -58,17 +58,25 @@ func newVersionMerge(readers []io.Reader) *versionMerge {
 	return m
 }
 
-// advance loads the next record into s.head, or marks the stream done.
+// advance loads the next record into s.head, or marks the stream done. A
+// record with the name of the one before it in the stream is the same
+// Version staged twice, so it is dropped. Records weg derives carry no
+// name and are never dropped.
 func (m *versionMerge) advance(s *versionStream) {
-	var v site.VersionRecord
-	if err := s.dec.Decode(&v); err != nil {
-		if err != io.EOF && m.firstErr == nil {
-			m.firstErr = err
+	for {
+		var v site.VersionRecord
+		if err := s.dec.Decode(&v); err != nil {
+			if err != io.EOF && m.firstErr == nil {
+				m.firstErr = err
+			}
+			s.head, s.done = nil, true
+			return
 		}
-		s.head, s.done = nil, true
-		return
+		if s.head == nil || v.Name == "" || v.Name != s.head.Name {
+			s.head = &v
+			return
+		}
 	}
-	s.head = &v
 }
 
 // next returns the stream with the smallest live head, or nil once every

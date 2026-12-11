@@ -6,14 +6,24 @@ import (
 	"testing"
 
 	"github.com/gavindsouza/weg/internal/fsutil"
+	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
-// newTestFetcher builds a Fetcher with a default site config and no client.
-// StreamHistory and enabledVersionedDoctypes only touch f.Config.
+// currentEntity is a document the site exports now, under module Custom.
+// A replay starts each document from its current state with the replayed
+// changes undone, so a Version of a document the site neither exports nor
+// deleted with its data known is not replayed.
+func currentEntity(et site.EntityType, name string, data map[string]any) site.Entity {
+	return site.Entity{Type: et, Name: name, Module: "Custom", Data: data, FilePath: export.FilePath(et, name, "Custom")}
+}
+
+// newTestFetcher builds a Fetcher with a default site config, no client and
+// the field meta of the doctypes the tests replay already read: StreamHistory
+// and enabledVersionedDoctypes then only touch f.Config and f.meta.
 func newTestFetcher(t *testing.T) *Fetcher {
 	t.Helper()
-	return &Fetcher{Config: site.NewSiteConfig("https://test.example", "test")}
+	return &Fetcher{Config: site.NewSiteConfig("https://test.example", "test"), meta: testMeta()}
 }
 
 // writeVersionJSONL stages version records for a doctype the way
@@ -72,7 +82,8 @@ func TestEnabledVersionedDoctypes_AllEnabled(t *testing.T) {
 // StreamHistory happy path: version records staged across two doctypes must be
 // emitted in global chronological order, with each commit carrying the
 // forward-accumulated entity state at that point (earlier commits must not be
-// mutated by later versions of the same entity).
+// mutated by later versions of the same entity). The documents are exported
+// now, which the replay starts them from.
 func TestStreamHistory_ChronologicalForwardStates(t *testing.T) {
 	f := newTestFetcher(t)
 	tmpDir := t.TempDir()
@@ -101,8 +112,14 @@ func TestStreamHistory_ChronologicalForwardStates(t *testing.T) {
 		"alice@example.com": {Email: "alice@example.com", FullName: "Alice Doe"},
 	}
 
+	entities := []site.Entity{
+		currentEntity(site.EntityClientScript, "My Script", map[string]any{
+			"name": "My Script", "script": "console.log(2)", "dt": "ToDo",
+		}),
+		currentEntity(site.EntityServerScript, "Calc", map[string]any{"name": "Calc", "script": "x = 1"}),
+	}
 	var commits []ReconstructedCommit
-	res, err := f.StreamHistory(tmpDir, map[string]bool{}, nil, staticUsers(users), HistoryOptions{},
+	res, err := f.StreamHistory(t.Context(), tmpDir, map[string]bool{}, entities, staticUsers(users), HistoryOptions{},
 		func(c ReconstructedCommit) error {
 			commits = append(commits, c)
 			return nil
@@ -136,8 +153,8 @@ func TestStreamHistory_ChronologicalForwardStates(t *testing.T) {
 		t.Errorf("author = %q, want fallback containing <bob@example.com>", commits[1].Author)
 	}
 
-	// Entities were not passed in, so paths are built under the "_" module.
-	for _, p := range []string{"_/client_script/my_script.json", "_/server_script/calc.json"} {
+	// Each document is written at its export path.
+	for _, p := range []string{"custom/client_script/my_script.json", "custom/server_script/calc.json"} {
 		if !seenPaths[p] {
 			t.Errorf("seenPaths missing %s: %v", p, seenPaths)
 		}
@@ -196,11 +213,13 @@ func TestStreamHistory_MalformedVersionData(t *testing.T) {
 		},
 	)
 
+	broken := currentEntity(site.EntityServerScript, "Broken", map[string]any{"name": "Broken", "script": "x = 1"})
 	var commits []ReconstructedCommit
-	res, err := f.StreamHistory(tmpDir, map[string]bool{}, nil, nil, HistoryOptions{}, func(c ReconstructedCommit) error {
-		commits = append(commits, c)
-		return nil
-	})
+	res, err := f.StreamHistory(t.Context(), tmpDir, map[string]bool{}, []site.Entity{broken}, nil, HistoryOptions{},
+		func(c ReconstructedCommit) error {
+			commits = append(commits, c)
+			return nil
+		})
 	if err != nil {
 		t.Fatalf("StreamHistory: %v", err)
 	}

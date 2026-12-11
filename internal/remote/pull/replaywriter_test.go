@@ -16,7 +16,7 @@ func TestReplayCommitOfRefusesEscapingPath(t *testing.T) {
 		{FilePath: ok, Content: map[string]any{"a": 1}, Removed: []string{".git/config"}},
 		{Removed: []string{ok, "projects/../../evil.json"}},
 	} {
-		if rc, err := replayCommitOf(c); err == nil || !strings.Contains(err.Error(), "refusing") {
+		if rc, err := replayCommitOf(c, nil); err == nil || !strings.Contains(err.Error(), "refusing") {
 			t.Errorf("replayCommitOf(%q, %q) = %+v, %v, want a refusal", c.FilePath, c.Removed, rc, err)
 		}
 	}

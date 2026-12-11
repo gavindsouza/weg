@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gavindsouza/weg/internal/remote/export"
@@ -218,8 +219,13 @@ func TestWriteEntity(t *testing.T) {
 		t.Errorf("expected name Test Script, got %v", data["name"])
 	}
 
-	if data["script"] != "console.log('test');" {
-		t.Errorf("expected script content, got %v", data["script"])
+	// The script is in the sibling file, not in the JSON.
+	if v, held := data["script"]; held {
+		t.Errorf("the JSON holds script %v, which belongs in its sibling file", v)
+	}
+	script, readErr := os.ReadFile(filepath.Join(tmpDir, "custom/client_script/test_script.js"))
+	if readErr != nil || string(script) != "console.log('test');" {
+		t.Errorf("expected the script in test_script.js, got %q (%v)", script, readErr)
 	}
 }
 
@@ -291,32 +297,6 @@ func TestGetString(t *testing.T) {
 	}
 }
 
-func TestShouldSyncModule(t *testing.T) {
-	config := site.NewSiteConfig("https://test.frappe.cloud", "test")
-	config.Modules["Custom"] = site.ModuleInfo{App: "frappe", Sync: true}
-	config.Modules["Core"] = site.ModuleInfo{App: "frappe", Sync: false}
-
-	client := site.NewClient("https://test.frappe.cloud", "key", "secret")
-	fetcher := NewFetcher(client, config)
-
-	tests := []struct {
-		module   string
-		expected bool
-	}{
-		{"Custom", true},   // Explicitly enabled
-		{"Core", false},    // Explicitly disabled
-		{"_", true},        // Catch-all always syncs
-		{"Unknown", false}, // Unknown modules don't sync by default
-	}
-
-	for _, tt := range tests {
-		result := fetcher.shouldSyncModule(tt.module)
-		if result != tt.expected {
-			t.Errorf("shouldSyncModule(%s) = %v, expected %v", tt.module, result, tt.expected)
-		}
-	}
-}
-
 func TestEntityTypes(t *testing.T) {
 	// Verify all entity type constants are defined
 	types := []site.EntityType{
@@ -361,9 +341,9 @@ func TestFetchCustomFieldsGroupsByDocType(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchCustomFields(t.Context())
+	entities, err := fetchOf(t, fetcher, site.EntityCustomField)
 	if err != nil {
-		t.Fatalf("fetchCustomFields failed: %v", err)
+		t.Fatalf("fetch of %s failed: %v", site.EntityCustomField, err)
 	}
 
 	// Should have 2 entities (grouped by doctype: User and Customer)
@@ -406,9 +386,9 @@ func TestFetchPropertySettersGroupsByDocType(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchPropertySetters(t.Context())
+	entities, err := fetchOf(t, fetcher, site.EntityPropertySetter)
 	if err != nil {
-		t.Fatalf("fetchPropertySetters failed: %v", err)
+		t.Fatalf("fetch of %s failed: %v", site.EntityPropertySetter, err)
 	}
 
 	// Should have 1 entity (grouped by doctype: User)
@@ -451,12 +431,13 @@ func TestFetchClientScripts(t *testing.T) {
 				},
 			})
 		case "/api/resource/DocType":
-			// DocType module lookup for prefetchDocTypeModules
+			// DocType module lookup for prefetchDocTypeModules. User is
+			// in Core: the script's own module, Custom, files it.
 			writeJSON(t, w, map[string]any{
 				"data": []map[string]any{
 					{
 						"name":   "User",
-						"module": "Custom",
+						"module": "Core",
 					},
 				},
 			})
@@ -470,9 +451,9 @@ func TestFetchClientScripts(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchClientScripts(t.Context())
+	entities, err := fetchOf(t, fetcher, site.EntityClientScript)
 	if err != nil {
-		t.Fatalf("fetchClientScripts failed: %v", err)
+		t.Fatalf("fetch of %s failed: %v", site.EntityClientScript, err)
 	}
 
 	if len(entities) != 1 {
@@ -529,9 +510,9 @@ func TestFetchServerScripts(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchServerScripts(t.Context())
+	entities, err := fetchOf(t, fetcher, site.EntityServerScript)
 	if err != nil {
-		t.Fatalf("fetchServerScripts failed: %v", err)
+		t.Fatalf("fetch of %s failed: %v", site.EntityServerScript, err)
 	}
 
 	if len(entities) != 1 {
@@ -588,9 +569,9 @@ func TestFetchReportsWithChildTable(t *testing.T) {
 	config := site.NewSiteConfig(server.URL, "test")
 	fetcher := NewFetcher(client, config)
 
-	entities, err := fetcher.fetchReports(t.Context())
+	entities, err := fetchOf(t, fetcher, site.EntityReport)
 	if err != nil {
-		t.Fatalf("fetchReports failed: %v", err)
+		t.Fatalf("fetch of %s failed: %v", site.EntityReport, err)
 	}
 
 	if len(entities) != 1 {
@@ -639,5 +620,64 @@ func TestEntityFilePaths(t *testing.T) {
 		if result != tt.expected {
 			t.Errorf("filepath for %s/%s = %s, expected %s", tt.module, tt.name, result, tt.expected)
 		}
+	}
+}
+
+// fetchOf runs the fetch of one entity type, as FetchAll does.
+func fetchOf(t *testing.T, f *Fetcher, et site.EntityType) ([]site.Entity, error) {
+	t.Helper()
+	def, ok := site.Lookup(et)
+	if !ok {
+		t.Fatalf("%s is not in the registry", et)
+	}
+	return f.fetchType(t.Context(), def)
+}
+
+// TestFetchListRequests pins the list request of every shipped type: its
+// doctype, filter list and fields, in registry order, after the one call
+// that asks which Flow doctypes the site has. Each type lists name
+// and the fields its placement reads; Custom Fields and Property Setters
+// list every field because their rows are exported as listed.
+func TestFetchListRequests(t *testing.T) {
+	var got []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if dt, ok := strings.CutPrefix(r.URL.Path, "/api/resource/"); ok {
+			if _, declared := site.ByDoctype(dt); declared {
+				q := r.URL.Query()
+				got = append(got, dt+" "+q.Get("filters")+" "+q.Get("fields"))
+			}
+		}
+		if servePresence(t, w, r, "Flow Agent", "Flow Tool", "Flow Trigger", "Flow Skill") {
+			return
+		}
+		writeJSON(t, w, map[string]any{"data": []map[string]any{}})
+	}))
+	defer server.Close()
+
+	config := site.NewSiteConfig(server.URL, "test")
+	config.Sync.Entities.Notification = true
+	if _, err := NewFetcher(site.NewClient(server.URL, "key", "secret"), config).FetchAll(t.Context()); err != nil {
+		t.Fatalf("FetchAll: %v", err)
+	}
+	want := []string{
+		`DocType [["name","in",["Flow Agent","Flow Tool","Flow Trigger","Flow Skill"]]] ["name"]`,
+		`DocType [["DocType","custom","=",1]] ["name","module"]`,
+		`Custom Field [["Custom Field","is_system_generated","=",0]] ["*"]`,
+		`Property Setter [] ["*"]`,
+		`Client Script [] ["name","module","dt"]`,
+		`Server Script [] ["name","module","script_type","reference_doctype"]`,
+		`Report [["Report","is_standard","=","No"]] ["name","module","ref_doctype"]`,
+		`Print Format [["Print Format","standard","=","No"]] ["name","module","doc_type"]`,
+		`Workflow [] ["name","document_type"]`,
+		`Notification [] ["name","module","document_type"]`,
+		`Letter Head [] ["name"]`,
+		`Flow Agent [["Flow Agent","is_system_generated","=",0]] ["name"]`,
+		`Flow Tool [["Flow Tool","is_system_generated","=",0]] ["name"]`,
+		`Flow Trigger [["Flow Trigger","is_system_generated","=",0]] ["name"]`,
+		`Flow Skill [["Flow Skill","is_system_generated","=",0]] ["name"]`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("list requests:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

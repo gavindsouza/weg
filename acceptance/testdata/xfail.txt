@@ -3,18 +3,3 @@
 # script that passes fails the suite, and so does an entry with no script.
 #
 # Format: <script> <phase> <reason...>
-
-remote_status_json  8   remote status has no --json flag; the status shape is defined with push and sync
-usage               13  cobra's unknown-command error maps to exit 1; the new root maps usage errors to exit 2
-version_json        13  version has no --json flag, and the legacy auto format turns plain version into JSON off a terminal
-call                9   api call has not moved to a top-level call command, and it has no --json flag
-db_query_url        9   db query has no --url flag to refuse, so cobra's unknown-flag error exits 1 instead of a local-only usage error
-py_code             9   py takes inline code only as a positional argument and has no -c flag
-no_project          6   outside a project sync exits 3 through the legacy NotWegProject mapping, and there are no --json errors with a no_project code
-sync_streams        10  sync prints its progress and the dry-run notice on stdout through output.Printf, mixed into the plan
-start_streams       10  start prints its progress on stdout through PrintInfo
-stop_streams        10  stop prints its progress on stdout through PrintInfo
-status              10  status has no --json flag, and the legacy auto format turns plain status into JSON off a terminal
-doctor              10  doctor has no --json flag, and the legacy auto format turns plain doctor into JSON off a terminal
-new_streams         11  new prints its prompts and progress on stdout through fmt.Printf and PrintInfo
-init_streams        11  init prints its progress and next steps on stdout through PrintInfo

@@ -87,12 +87,12 @@ func TestReconstructHistoryPullInSubdirectory(t *testing.T) {
 
 	// The Custom Field commit holds both rows: replay started from the
 	// committed file, not from an empty one.
-	if s := repo.show(got[0].sha, cfPath); s != marshalExport(t, cfNow) {
+	if s := repo.showDoc(got[0].sha, cfPath); s != exportedJSON(t, cfPath, cfNow) {
 		t.Errorf("custom field commit lost sibling rows:\n%s", s)
 	}
 	// The deleted document's last edit is committed whole at its real path,
 	// and the reconcile commit removes that file.
-	if s := repo.show(got[1].sha, gonePath); s != marshalExport(t, copyDoc(gone, "script", "a = 2")) {
+	if s := repo.showDoc(got[1].sha, gonePath); s != exportedJSON(t, gonePath, copyDoc(gone, "script", "a = 2")) {
 		t.Errorf("deleted document's edit:\n%s", s)
 	}
 	if _, err := os.Stat(filepath.Join(repo.dir, gonePath)); !os.IsNotExist(err) {
@@ -201,50 +201,5 @@ func TestWriteFileContentRefusesEscapingPath(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(root); len(entries) != 0 {
 		t.Errorf("wrote %v", entries)
-	}
-}
-
-// restoreExport undoes a failed replay at the repository root and in a
-// subdirectory export (weg -C catalog): a file the replay added is removed
-// from the index and the working tree, an edited file gets its committed
-// content back, and nothing is left staged.
-func TestRestoreExportRemovesReplayedFiles(t *testing.T) {
-	for _, sub := range []string{"", "catalog"} {
-		t.Run("sub="+sub, func(t *testing.T) {
-			root := t.TempDir()
-			dir := filepath.Join(root, sub)
-			write := func(p, s string) {
-				mkdirAll(t, filepath.Dir(filepath.Join(dir, p)))
-				writeFile(t, filepath.Join(dir, p), []byte(s))
-			}
-			gitRun(t, root, "init", "-q")
-			write("m/server_script/old.json", "{}\n")
-			gitRun(t, root, "add", "-A")
-			gitRun(t, root, "commit", "-q", "-m", "base")
-			startHead := gitRun(t, root, "rev-parse", "HEAD")
-
-			// A replayed commit adds a file and edits another.
-			write("m/server_script/new.json", "{\"a\": 1}\n")
-			write("m/server_script/old.json", "{\"b\": 2}\n")
-			gitRun(t, root, "add", "-A")
-			gitRun(t, root, "commit", "-q", "-m", "replayed")
-
-			touched := map[string]bool{"m/server_script/new.json": true, "m/server_script/old.json": true}
-			if err := newTestEngine(t).restoreExport(t.Context(), dir, startHead, touched); err != nil {
-				t.Fatalf("restoreExport: %v", err)
-			}
-			if head := gitRun(t, root, "rev-parse", "HEAD"); head != startHead {
-				t.Errorf("HEAD = %s, want %s", head, startHead)
-			}
-			if _, err := os.Stat(filepath.Join(dir, "m/server_script/new.json")); !os.IsNotExist(err) {
-				t.Errorf("new.json still on disk (err %v)", err)
-			}
-			if b, _ := os.ReadFile(filepath.Join(dir, "m/server_script/old.json")); string(b) != "{}\n" {
-				t.Errorf("old.json = %q, want the committed content", b)
-			}
-			if out := gitRun(t, root, "status", "--porcelain"); out != "" {
-				t.Errorf("repository not clean after restore:\n%s", out)
-			}
-		})
 	}
 }

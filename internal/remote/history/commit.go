@@ -9,6 +9,7 @@ package history
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/gavindsouza/weg/internal/remote/site"
@@ -21,24 +22,50 @@ type versionChange struct {
 	newValue any
 }
 
-// removeRowFromTable removes a row from a child table by matching the "name" field
+// removeRowFromTable removes the row of a child table that is
+// rowToRemove: the row of the same name, or, in a table read from a file
+// that holds no row names, the first row with the same fields (sameRow). A
+// row to remove without a name removes nothing.
 func removeRowFromTable(table []any, rowToRemove map[string]any) []any {
-	rowName, _ := rowToRemove["name"].(string)
-	if rowName == "" {
+	if getString(rowToRemove, "name") == "" {
 		return table
 	}
-
 	newTable := make([]any, 0, len(table))
+	matched := false
 	for _, row := range table {
-		if rowMap, ok := row.(map[string]any); ok {
-			if name, _ := rowMap["name"].(string); name != rowName {
-				newTable = append(newTable, row)
-			}
-		} else {
-			newTable = append(newTable, row)
+		if rowMap, ok := row.(map[string]any); ok && sameRow(rowMap, rowToRemove) && !matched {
+			// A row of the same name is unique; a nameless one stands for
+			// one row only.
+			matched = getString(rowMap, "name") == ""
+			continue
 		}
+		newTable = append(newTable, row)
 	}
 	return newTable
+}
+
+// rowMatchSkip are the fields sameRow leaves out when it matches a row by
+// its fields: what Frappe sets on every row, and the idx a save renumbers.
+var rowMatchSkip = map[string]bool{
+	"name": true, "parent": true, "parenttype": true, "parentfield": true, "owner": true, "creation": true,
+	"modified": true, "modified_by": true, "docstatus": true, "doctype": true, "idx": true,
+}
+
+// sameRow reports whether row, a row of a table, is the row want a Version
+// records: by name, or, when row has none (an export with DropRowMeta keeps
+// no row names), by every other field but rowMatchSkip.
+func sameRow(row, want map[string]any) bool {
+	if name := getString(row, "name"); name != "" {
+		return name == getString(want, "name")
+	}
+	for _, r := range []map[string]any{row, want} {
+		for field := range r {
+			if !rowMatchSkip[field] && !reflect.DeepEqual(row[field], want[field]) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // deepCopyMap creates a deep copy of a map
@@ -70,13 +97,10 @@ func parseVersionData(data string) (action string, changes []versionChange, adde
 	addedRows = listLen(versionData["added"])     // child table row additions
 	removedRows = listLen(versionData["removed"]) // child table row removals
 
-	// Determine action - creation if no field changes but rows added
-	action = "update"
-	if len(changes) == 0 && addedRows > 0 && removedRows == 0 {
-		action = "create"
-	}
-
-	return action, changes, addedRows, removedRows
+	// A diff that only adds rows is still an update of the document: an
+	// insert has no diff at all (ADR 0012, decision 3), and the replay
+	// marks it with the entry's action.
+	return "update", changes, addedRows, removedRows
 }
 
 // fieldChanges extracts the changed fields with their values from a
@@ -203,26 +227,14 @@ func describeFieldChange(c versionChange, entityType site.EntityType) string {
 	return fmt.Sprintf("update %s", cleanField)
 }
 
-// describeRowType returns a human-readable name for child table rows
+// describeRowType returns a human-readable name for child table rows: the
+// registry's row noun for the entity type, or "row".
 func describeRowType(entityType site.EntityType, count int) string {
-	return pluralize(rowNoun(entityType), count)
-}
-
-// rowNoun names one child table row of an entity type.
-func rowNoun(entityType site.EntityType) string {
-	switch entityType {
-	case site.EntityDocType:
-		return "field"
-	case site.EntityReport:
-		return "column"
-	case site.EntityWorkflow:
-		return "state"
-	case site.EntityCustomField, site.EntityPropertySetter, site.EntityClientScript, site.EntityServerScript,
-		site.EntityPrintFormat, site.EntityNotification, site.EntityWorkspace, site.EntityLetterHead,
-		site.EntityWebTemplate, site.EntityNumberCard, site.EntityDashboard, site.EntityDashboardChart:
-		return "row"
+	noun := "row"
+	if def, _ := site.Lookup(entityType); def.RowNoun != "" {
+		noun = def.RowNoun
 	}
-	return "row"
+	return pluralize(noun, count)
 }
 
 // isTruthy checks if a value represents a truthy state
@@ -243,8 +255,14 @@ func isTruthy(v any) bool {
 	return false
 }
 
-// generateCommitMessage creates a conventional commit message for a history entry
+// generateCommitMessage creates a conventional commit message for a history
+// entry, with the trailers its Version's context keys give.
 func generateCommitMessage(entry HistoryEntry) string {
+	return commitSubject(entry) + versionTrailers(entry.VersionData)
+}
+
+// commitSubject is the conventional commit subject of a history entry.
+func commitSubject(entry HistoryEntry) string {
 	action, changes, addedRows, removedRows := parseVersionData(entry.VersionData)
 
 	// Override action if entry has one
@@ -269,31 +287,69 @@ func generateCommitMessage(entry HistoryEntry) string {
 	}
 }
 
+// versionTrailers returns the trailers, after a blank line, that a
+// Version's context keys give its commit: "Agent: <name> via <via>" from
+// data.agent and "Impersonated-By: <user>" from data.impersonated_by, or ""
+// when it has neither.
+//
+// Both are provisional (ADR 0012, decision 5): only Frappe develop records
+// these keys, and their shape may change before a v17 release ships them.
+func versionTrailers(data string) string {
+	var v map[string]any
+	if data == "" || json.Unmarshal([]byte(data), &v) != nil {
+		return ""
+	}
+	var lines []string
+	if agent, ok := v["agent"].(map[string]any); ok {
+		if name := trailerValue(agent["name"]); name != "" {
+			line := "Agent: " + name
+			if via := trailerValue(agent["via"]); via != "" {
+				line += " via " + via
+			}
+			lines = append(lines, line)
+		}
+	}
+	if user := trailerValue(v["impersonated_by"]); user != "" {
+		lines = append(lines, "Impersonated-By: "+user)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "\n\n" + strings.Join(lines, "\n")
+}
+
+// trailerValue is a string value on one line, its whitespace runs
+// collapsed, or "" for anything else.
+func trailerValue(v any) string {
+	s, _ := v.(string)
+	return strings.Join(strings.Fields(s), " ")
+}
+
 // buildSmartCommitParts extracts scope, description, and prefix from entity metadata
 func buildSmartCommitParts(
 	entry HistoryEntry, changes []versionChange, addedRows, removedRows int,
 ) (scope, description, prefix string) {
 	data := entry.EntityData
 
-	switch entry.EntityType {
-	case site.EntityServerScript:
+	def, _ := site.Lookup(entry.EntityType)
+	switch def.Style {
+	case site.StyleServerScript:
 		return buildServerScriptCommit(entry, data, changes, addedRows, removedRows)
-	case site.EntityClientScript:
+	case site.StyleClientScript:
 		return buildClientScriptCommit(entry, data, changes)
-	case site.EntityReport:
+	case site.StyleReport:
 		return buildReportCommit(entry, changes, addedRows, removedRows)
-	case site.EntityDocType:
+	case site.StyleDocType:
 		return buildDocTypeCommit(entry, changes, addedRows, removedRows)
-	case site.EntityWorkflow:
+	case site.StyleWorkflow:
 		return buildWorkflowCommit(entry, data, changes, addedRows, removedRows)
-	case site.EntityCustomField:
+	case site.StyleCustomField:
 		return buildCustomFieldCommit(entry, data, changes, addedRows, removedRows)
-	case site.EntityPropertySetter:
+	case site.StylePropertySetter:
 		return buildPropertySetterCommit(entry, data)
-	case site.EntityNotification:
+	case site.StyleNotification:
 		return buildNotificationCommit(entry, data)
-	case site.EntityPrintFormat, site.EntityWorkspace, site.EntityLetterHead, site.EntityWebTemplate,
-		site.EntityNumberCard, site.EntityDashboard, site.EntityDashboardChart:
+	case site.StyleGeneric:
 		return buildGenericCommit(entry, changes, addedRows, removedRows)
 	}
 	return buildGenericCommit(entry, changes, addedRows, removedRows)

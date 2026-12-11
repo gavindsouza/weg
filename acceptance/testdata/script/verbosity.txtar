@@ -1,0 +1,41 @@
+# -v turns on a command's debug output, such as a Frappe traceback, and -q
+# drops the progress line that names the site.
+chmod 755 bench/env/bin/python
+cd bench
+exits 1 weg -v call frappe.client.get doctype=ToDo name=gone --site site1.localhost
+! stdout .
+stderr 'DoesNotExistError'
+stderr 'Traceback \(most recent call last\)'
+
+env WEG_API_KEY=k WEG_API_SECRET=s
+exec weg -q call frappe.ping --url $SITE --json
+stdout '^"pong"$'
+! stderr 'Using'
+
+-- bench/env/bin/python --
+#!/bin/sh
+cat >/dev/null
+printf '%s\n' '{"ok":false,"channel":"fd3","error":{"type":"DoesNotExistError","message":"ToDo gone not found","traceback":"Traceback (most recent call last):\n  File \"x.py\", line 1\nDoesNotExistError: ToDo gone not found"}}' >&3
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --
+-- bench/devbox.json --
+{"packages": []}

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Proves the confinement gates bite. On a scratch copy of the tree it adds
 # one violation per depguard and forbidigo rule to a new strict package and
-# expects one report each, puts the os/exec and os.WriteFile uses in their
-# allowed packages and expects none, then imports the legacy command tree
-# from the strict package and expects go-arch-lint to reject it.
+# expects one report each, puts the os/exec, os.WriteFile, go-keyring and
+# go-toml uses in their allowed packages and expects none, then has the
+# strict package import a package outside its layer list and expects
+# go-arch-lint to reject it.
 #
-# gojq and go-keyring are not in go.mod yet, so the jq and keyring rules
-# cannot be exercised here; they join once their packages need them.
+# Every confined vendor package, gojq and go-keyring included, is in go.mod,
+# so each depguard rule is exercised against a real import.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -39,7 +40,10 @@ rules=(
 	"cobra|cobra|\"github.com/spf13/cobra\"|var _ = cobra.Command{}|not allowed from list 'cobra'"
 	"yaml|yaml|\"gopkg.in/yaml.v3\"|var _ = yaml.Marshal|not allowed from list 'yaml'"
 	"toml|toml|\"github.com/BurntSushi/toml\"|var _ = toml.Marshal|not allowed from list 'toml'"
+	"toml2|toml2|\"github.com/pelletier/go-toml/v2\"|var _ = toml.Marshal|not allowed from list 'toml'"
 	"http|http|\"net/http\"|var _ = http.MethodGet|not allowed from list 'http'"
+	"keyring|keyring|\"github.com/zalando/go-keyring\"|var _ = keyring.Get|not allowed from list 'keyring'"
+	"jq|jq|\"github.com/itchyny/gojq\"|var _ = gojq.Parse|not allowed from list 'jq'"
 	"terminal|term|\"golang.org/x/term\"|var _ = term.IsTerminal|not allowed from list 'terminal'"
 	'print|print|"fmt"|func Print() { fmt.Println() }|because "write through iostreams"'
 	'streams|stdout|"os"|var _ = os.Stdout|because "standard streams belong to iostreams"'
@@ -64,9 +68,14 @@ func Touch(dir string) error {
 	}
 	return nil
 }'
+write internal/creds/zzgate.go '	"github.com/zalando/go-keyring"' '// ZZGet reads the keyring.
+var ZZGet = keyring.Get'
+write internal/files/wegtoml/zzgate.go '	"github.com/pelletier/go-toml/v2"' '// ZZMarshal encodes TOML.
+var ZZMarshal = toml.Marshal'
 
 status=0
-report="$(golangci-lint run --output.text.colors=false ./internal/zzgate/... ./internal/run/... ./internal/fsutil/... 2>&1)" ||
+report="$(golangci-lint run --output.text.colors=false \
+	./internal/zzgate/... ./internal/run/... ./internal/fsutil/... ./internal/creds/... ./internal/files/... 2>&1)" ||
 	status=$?
 [[ "$status" -le 1 ]] || fail "golangci-lint failed to run:"$'\n'"$report"
 
@@ -79,25 +88,27 @@ for rule in "${rules[@]}"; do
 	printf 'bites   %-9s %s\n' "$name" "$(grep -m1 -E "$line" <<<"$report")"
 	bites=$((bites + 1))
 done
-for allowed in internal/run/zzgate.go internal/fsutil/zzgate.go; do
+for allowed in internal/run/zzgate.go internal/fsutil/zzgate.go internal/creds/zzgate.go \
+	internal/files/wegtoml/zzgate.go; do
 	if grep -q "^$allowed:" <<<"$report"; then
 		fail "$allowed is in its owning package but was reported:"$'\n'"$report"
 	fi
 	printf 'allowed %s\n' "$allowed"
 done
 
-# Map the new package, check it attaches, then cross into legacy.
+# Map the new package, check it attaches, then cross a layer: zzgate has no
+# deps entry, so importing internal/env must be rejected.
 awk '{ print } /^components:$/ {
 	print "  zzgate:\n    in: internal/zzgate"
 }' .go-arch-lint.yml >.go-arch-lint.yml.new
 mv .go-arch-lint.yml.new .go-arch-lint.yml
 arch="$(go-arch-lint check --output-color=false 2>&1)" || fail "go-arch-lint rejects the mapped copy:"$'\n'"$arch"
 
-write "$pkg/legacy.go" '	"github.com/gavindsouza/weg/cmd"' 'var _ = cmd.Root'
+write "$pkg/layer.go" '	"github.com/gavindsouza/weg/internal/env"' 'var _ = env.Open'
 if arch="$(go-arch-lint check --output-color=false 2>&1)"; then
-	fail "go-arch-lint accepted a strict package importing legacy code"
+	fail "go-arch-lint accepted a strict package importing a package outside its layer list"
 fi
-want="Component zzgate shouldn't depend on github.com/gavindsouza/weg/cmd"
+want="Component zzgate shouldn't depend on github.com/gavindsouza/weg/internal/env"
 grep -q "$want" <<<"$arch" || fail "go-arch-lint failed without naming zzgate:"$'\n'"$arch"
 printf 'bites   %-9s %s\n' layers "$(grep -m1 "$want" <<<"$arch")"
 

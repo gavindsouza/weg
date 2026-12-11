@@ -7,11 +7,11 @@ package pull
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
+	"github.com/gavindsouza/weg/internal/creds"
 	"github.com/gavindsouza/weg/internal/errs"
-	"github.com/gavindsouza/weg/internal/remote/export"
+	"github.com/gavindsouza/weg/internal/project"
 	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
@@ -19,13 +19,15 @@ import (
 )
 
 // PullOptions holds the pull command's flags. Events receives the pull's
-// progress, and Runner starts git.
+// progress, and Runner starts git. Creds resolves the export's credentials;
+// nil means creds.Default, whose notice becomes a warning.
 type PullOptions struct {
 	DryRun    bool
 	Message   string
 	NoHistory bool
 	Events    Sink
 	Runner    run.Runner
+	Creds     *creds.Manager
 }
 
 // DryRun is what a dry-run pull would change: the entities it would write
@@ -36,247 +38,231 @@ type DryRun struct {
 }
 
 // Pull fetches the remote site's changes into the export in the current
-// directory and commits them. With opts.DryRun it changes nothing and
-// returns what it would change; otherwise the returned DryRun is nil.
+// directory: it records them on the export's site branch and merges that
+// into the working branch. With opts.DryRun it changes nothing and returns
+// what it would change; otherwise the returned DryRun is nil.
 func Pull(ctx context.Context, opts PullOptions) (*DryRun, error) {
 	e := newEngine(opts.Events)
 	e.git = gitx.New(opts.Runner)
-	config, creds, err := loadExport()
+	ex, err := loadExport(ctx, e.credentials(opts.Creds))
 	if err != nil {
 		return nil, err
 	}
-	client, err := e.connectExport(ctx, config, creds)
+	site, err := e.openSiteRef(ctx, ex.dir, ex.config)
 	if err != nil {
 		return nil, err
 	}
-	f, err := e.fetchSite(ctx, client, config)
+	client, err := e.connectExport(ctx, ex.config, ex.cred)
+	if err != nil {
+		return nil, err
+	}
+	if err = checkScope(ctx, client, ex.config.Site.URL, ex.config.Scope.Modules, errs.Refused); err != nil {
+		return nil, err
+	}
+	f, err := e.fetchSite(ctx, client, ex.config)
 	if err != nil {
 		return nil, err
 	}
 	if opts.DryRun {
-		return e.dryRun(ctx, f)
+		return e.dryRun(ctx, ex.dir, site, f)
 	}
-	return nil, e.apply(ctx, opts, config, f)
+	return nil, e.apply(ctx, opts, ex.dir, ex.config, site, f)
 }
 
-// loadExport reads the site.toml and credentials of the export in the
-// current directory.
-func loadExport() (*remote.SiteConfig, *remote.Credentials, error) {
-	if !remote.IsRemoteSite(".") {
-		return nil, nil, errs.Usage(errs.CodeNoProject, `remote clone ".weg/site.toml" not found`)
-	}
-	config, err := remote.LoadSiteConfig(".")
+// loadedExport is the export a pull works on: its root, relative to the
+// current directory ("." at the root), its site.toml and its credentials.
+type loadedExport struct {
+	dir    string
+	config *remote.SiteConfig
+	cred   creds.Credential
+}
+
+// loadExport finds the export at or above the current directory and reads
+// its site.toml and its site's credentials: from the environment, the
+// export's own file, then the store the credentials file records for the
+// site's host.
+func loadExport(ctx context.Context, m *creds.Manager) (loadedExport, error) {
+	p, err := project.Find(".", project.Export)
 	if err != nil {
-		return nil, nil, errs.Failure(errs.CodeConfig, "failed to read site.toml", err)
+		return loadedExport{}, err
 	}
-	creds, err := remote.LoadCredentials(".")
+	dir, err := p.RelFrom(".")
 	if err != nil {
-		return nil, nil, errs.Failure(errs.CodeConfig, "failed to read credentials", err)
+		return loadedExport{}, err
 	}
-	return config, creds, nil
+	config, err := remote.LoadSiteConfig(dir)
+	if err != nil {
+		return loadedExport{}, errs.Failure(errs.CodeConfig, "failed to read site.toml", err)
+	}
+	cred, err := m.Lookup(ctx, creds.Request{Host: remote.ExtractHost(config.Site.URL), ExportDir: dir})
+	if err != nil {
+		return loadedExport{}, err
+	}
+	return loadedExport{dir: dir, config: config, cred: cred}, nil
 }
 
 // connectExport checks that the export's site answers with its credentials.
 func (e *engine) connectExport(
-	ctx context.Context, config *remote.SiteConfig, creds *remote.Credentials,
+	ctx context.Context, config *remote.SiteConfig, cred creds.Credential,
 ) (*remote.Client, error) {
 	e.note("Connecting to %s...\n", config.Site.URL)
-	client := remote.NewClientFromConfig(config, creds)
+	client := remote.NewClient(config.Site.URL, cred.Key, cred.Secret.Reveal())
 	if err := client.Ping(ctx); err != nil {
-		return nil, fmt.Errorf("failed to connect: %w", err)
+		return nil, remote.Classify("connect", err)
 	}
 	e.step("Connected")
 	return client, nil
 }
 
-// fetched is the site's current state as a pull fetched it.
+// fetched is the site's current state as a pull fetched it: the site's
+// time zone and the time, by the site's clock, the window of changes it
+// takes in ends at.
 type fetched struct {
 	fetcher  *history.Fetcher
 	result   *remote.FetchResult
+	location *time.Location
 	syncedAt time.Time
 }
 
-// fetchSite fetches the site's current entities. The sync time is taken
-// before the fetch, so a site change made while it runs is picked up again
-// by the next pull rather than missed; Versions newer than it are left to
-// the next pull too.
+// fetchSite fetches the site's current entities. The window's end is taken
+// from the site before the fetch, so a site change made while it runs is
+// picked up again by the next pull rather than missed; Versions newer than
+// it are left to the next pull too.
 func (e *engine) fetchSite(ctx context.Context, client *remote.Client, config *remote.SiteConfig) (*fetched, error) {
 	e.step("Fetching customizations...")
-	f := &fetched{syncedAt: time.Now(), fetcher: history.NewFetcher(client, config)}
+	f := &fetched{fetcher: history.NewFetcher(client, config)}
+	loc, known, err := e.siteLocation(ctx, f.fetcher, config.Sync.LastSync)
+	if err != nil {
+		return nil, err
+	}
+	f.location = loc
+	if f.syncedAt, err = e.windowEnd(ctx, f.fetcher, config.Sync.LastSync, loc, known); err != nil {
+		return nil, err
+	}
 	result, err := f.fetcher.FetchAll(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch: %w", err)
+		return nil, remote.Classify("fetch", err)
 	}
+	e.reportDeletedDuringFetch(result)
 	f.result = result
 	return f, nil
 }
 
+// siteLocation resolves the site's time zone, and reports whether it is
+// known. Version.creation is naive site-local time, so the window and the
+// commit dates need the true offset. A clone replays everything, so a wrong
+// zone only shifts commit dates: it warns and goes on in UTC. A pull's
+// window would start hours off, replaying Versions the last pull covered
+// (false reverts, duplicates) or skipping some: with a known since it stops
+// before fetching anything, leaving the export and last_sync untouched.
+func (e *engine) siteLocation(
+	ctx context.Context, fetcher *history.Fetcher, since time.Time,
+) (*time.Location, bool, error) {
+	loc, err := fetcher.SiteLocation(ctx)
+	switch {
+	case err != nil && !since.IsZero():
+		return nil, false, errs.Failure(errs.CodeFailure, "pull failed: cannot place last_sync in site time, "+
+			"so the version window is unknown; nothing was replayed and last_sync is unchanged", err)
+	case err != nil:
+		e.warn("%v; treating site times as UTC, so commit dates may be off by the site's UTC offset", err)
+		return loc, false, nil
+	}
+	e.step("Site time zone: %s", loc)
+	return loc, true, nil
+}
+
+// windowEnd returns where the window of changes after since ends, by the
+// site's clock, never this machine's. Without the site's time zone a
+// Version's creation cannot be placed, so the window ends at the site's
+// time instead.
+func (e *engine) windowEnd(
+	ctx context.Context, fetcher *history.Fetcher, since time.Time, loc *time.Location, zoneKnown bool,
+) (time.Time, error) {
+	var until time.Time
+	var err error
+	if zoneKnown {
+		until, err = fetcher.WindowEnd(ctx, history.HistoryWindow{Since: since, Location: loc})
+	} else {
+		until, err = fetcher.Client.ServerTime(ctx)
+	}
+	if err != nil {
+		return time.Time{}, remote.Classify("read the site's time", err)
+	}
+	return until, nil
+}
+
 // dryRun plans what a pull would write and remove, changing nothing.
-func (e *engine) dryRun(ctx context.Context, f *fetched) (*DryRun, error) {
-	committed, err := export.ReadCommittedFiles(ctx, e.git, ".")
+func (e *engine) dryRun(ctx context.Context, dir string, site siteRef, f *fetched) (*DryRun, error) {
+	start, err := e.readStartState(ctx, dir, site, f.fetcher.Config)
 	if err != nil {
 		return nil, err
 	}
-	plan := e.planStaleExport(ctx, committed, f.result, f.fetcher, readLocalState(ctx, e.git, "."), nil)
+	plan := e.planStaleExport(ctx, start, f.result, f.fetcher, readLocalState(ctx, e.git, dir, site), nil)
 	return &DryRun{Entities: f.result.Entities, Removals: plan.Removals}, nil
 }
 
-// apply writes and commits what the pull fetched, as one snapshot commit or
-// replayed from the version history, then moves the push baseline.
-func (e *engine) apply(ctx context.Context, opts PullOptions, config *remote.SiteConfig, f *fetched) error {
-	startHead, clean := e.git.Head(ctx, "."), exportClean(ctx, e.git, ".")
-	// A custom commit message only makes sense for a single snapshot commit.
-	var err error
-	if opts.NoHistory || opts.Message != "" {
-		err = e.pullSnapshot(ctx, config, f.fetcher, f.result, f.syncedAt, opts.Message)
-	} else {
-		err = e.pullWithHistory(ctx, config, f.fetcher, f.result, f.syncedAt)
-	}
-	// The commits are made by now, interrupted or not, so the baseline
-	// follows them even after a Ctrl-C.
-	e.advancePushBaseline(context.WithoutCancel(ctx), ".", startHead, clean)
-	return err
-}
-
-// exportClean reports whether the export has no uncommitted changes.
-func exportClean(ctx context.Context, git gitx.Git, dir string) bool {
-	out, err := git.Output(ctx, dir, "status", "--porcelain", "--", ".")
-	return err == nil && len(out) == 0
-}
-
-// advancePushBaseline moves the push baseline (.weg/last_push_commit) over
-// the commits a pull made, when it pointed at the commit the pull started
-// from and the export had no uncommitted changes (which the pull's final
-// commit would have taken in): those commits then hold only site state, and
-// a push must not send them back, least of all a removed file as a deletion
-// of the document on the site. Otherwise it stays, and any file the pull
-// removed is named, since the next push lists it as a deletion.
-func (e *engine) advancePushBaseline(ctx context.Context, dir, startHead string, clean bool) {
-	head := e.git.Head(ctx, dir)
-	if startHead == "" || head == "" || head == startHead {
-		return
-	}
-	base, ok := export.ReadPushBaseline(dir)
-	if !ok {
-		return
-	}
-	if clean && base == startHead {
-		if err := export.WritePushBaseline(dir, head); err != nil {
-			e.warn("Could not update the push baseline: %v", err)
-		}
-		return
-	}
-	out, err := e.git.DiffNameOnly(ctx, dir, "D", startHead, head)
-	if err != nil {
-		return
-	}
-	var removed []string
-	for _, p := range strings.Split(string(out), "\x00") {
-		if p != "" {
-			removed = append(removed, p)
-		}
-	}
-	if len(removed) > 0 {
-		e.warn("This pull removed %d files the site no longer has, but local changes are unpushed, "+
-			"so 'weg remote push' will list them as deletions; skip those when it asks:", len(removed))
-		for _, p := range removed {
-			e.warn("  - %s", p)
-		}
-	}
-}
-
-// pullSnapshot writes the current entity state and records it as a single git
-// commit (the --no-history path, and the pre-history default behavior). An
-// empty message commits with one naming the site and the time.
-func (e *engine) pullSnapshot(
-	ctx context.Context, config *remote.SiteConfig, fetcher *history.Fetcher,
-	result *remote.FetchResult, syncedAt time.Time, message string,
+// apply records what the pull fetched on the site branch, as one snapshot
+// commit or replayed from the version history, and merges it in.
+func (e *engine) apply(
+	ctx context.Context, opts PullOptions, dir string, config *remote.SiteConfig, site siteRef, f *fetched,
 ) error {
-	local := readLocalState(ctx, e.git, ".")
-	committed, err := export.ReadCommittedFiles(ctx, e.git, ".")
+	// A custom commit message only makes sense for a single snapshot commit.
+	if opts.NoHistory || opts.Message != "" {
+		return e.pullSnapshot(ctx, dir, config, site, f, opts.Message)
+	}
+	return e.reconstructHistory(ctx, historyRun{
+		dir:           dir,
+		siteURL:       config.Site.URL,
+		frappeVersion: config.Site.Frappe.Version,
+		config:        config,
+		site:          site,
+		fetcher:       f.fetcher,
+		result:        f.result,
+		location:      f.location,
+		since:         config.Sync.LastSync,
+		until:         f.syncedAt,
+		fromCommitted: true,
+	})
+}
+
+// pullSnapshot records the site's current state as a single commit on the
+// site branch and merges it in (the --no-history path, and the one a
+// custom message takes). An empty message commits with one naming the site
+// and the window's end, by the site's clock.
+func (e *engine) pullSnapshot(
+	ctx context.Context, dir string, config *remote.SiteConfig, site siteRef, f *fetched, message string,
+) error {
+	start, err := e.readStartState(ctx, dir, site, config)
 	if err != nil {
 		return err
 	}
 	// Drop only what the site confirms is gone, so a snapshot converges too;
 	// rows the site still has are kept in their files.
-	plan := e.planStaleExport(ctx, committed, result, fetcher, local, nil)
-	// Write entities
-	e.note("Updating %d entities...\n", len(result.Entities))
-	for _, entity := range result.Entities {
-		if err := export.WriteEntity(".", entity); err != nil {
-			e.fail("Failed to write %s: %v", entity.Name, err)
+	plan := e.planStaleExport(ctx, start, f.result, f.fetcher, readLocalState(ctx, e.git, dir, site), nil)
+	state := siteState{
+		entities: f.result.Entities, secrets: f.result.Secrets, config: config, until: f.syncedAt,
+		startModules: start.modules,
+	}
+	var removals []history.Removal
+	for _, rm := range plan.Removals {
+		if _, there := start.docs[rm.Path]; there {
+			removals = append(removals, rm)
+			state.removed = append(state.removed, rm.Path)
 		}
 	}
-	if err := e.removeExportFiles(ctx, ".", plan.Removals, nil); err != nil {
+	e.note("Updating %d entities...\n", len(f.result.Entities))
+	if message == "" {
+		message = fmt.Sprintf("Pull from %s at %s", config.Site.URL, f.syncedAt.Format("2006-01-02 15:04"))
+	}
+	made, err := e.commitSnapshot(ctx, dir, site, state, message, false)
+	if err != nil {
 		return err
 	}
-
-	// Keep the workspace in step with the freshly-written JSONs
-	e.refreshWorkspace(".")
-
-	// Update config
-	config.Sync.LastSync = syncedAt
-	if err := config.Save("."); err != nil {
-		return errs.Failure(errs.CodeConfig, "failed to write site.toml", err)
-	}
-
-	// Check for changes and commit. Only the export is staged: in a
-	// subdirectory (weg -C), the rest of the repository is not the site's.
-	statusOutput, _ := e.git.Output(ctx, ".", "status", "--porcelain", "--", ".")
-	if len(statusOutput) == 0 {
+	e.reportRemovals(removals)
+	if !made {
 		e.step("Already up to date")
 		return nil
 	}
-
-	if err := e.git.Run(ctx, ".", "add", "-A", "--", "."); err != nil {
-		return fmt.Errorf("failed to stage changes: %w", err)
-	}
-
-	commitMsg := message
-	if commitMsg == "" {
-		commitMsg = fmt.Sprintf("Pull from %s at %s",
-			config.Site.URL, time.Now().Format("2006-01-02 15:04"))
-	}
-	if err := e.git.Commit(ctx, ".", commitMsg, "."); err != nil {
-		return err
-	}
-
 	e.step("Changes committed")
 	return nil
-}
-
-// pullWithHistory replays Version records created since last_sync as individual
-// authored commits, starting each document from its committed file, then
-// reconciles the current state into a final snapshot commit. last_sync is
-// written only right before that commit (and lands in it), so a failed pull
-// re-fetches the same window on the next run.
-func (e *engine) pullWithHistory(
-	ctx context.Context, config *remote.SiteConfig, fetcher *history.Fetcher,
-	result *remote.FetchResult, syncedAt time.Time,
-) error {
-	return e.reconstructHistory(ctx, historyRun{
-		dir:           ".",
-		siteURL:       config.Site.URL,
-		frappeVersion: config.Site.Frappe.Version,
-		modulesFile:   export.ModulesFile,
-		fetcher:       fetcher,
-		result:        result,
-		since:         config.Sync.LastSync,
-		until:         syncedAt,
-		fromCommitted: true,
-		recordSync: func() (func(), error) {
-			prev := config.Sync.LastSync
-			config.Sync.LastSync = syncedAt
-			if err := config.Save("."); err != nil {
-				config.Sync.LastSync = prev
-				return nil, errs.Failure(errs.CodeConfig, "failed to write site.toml", err)
-			}
-			return func() {
-				config.Sync.LastSync = prev
-				if err := config.Save("."); err != nil {
-					e.warn("Could not restore last_sync in site.toml: %v", err)
-				}
-			}, nil
-		},
-	})
 }

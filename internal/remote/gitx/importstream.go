@@ -45,7 +45,7 @@ func quotePath(p string) (string, error) {
 	return b.String(), nil
 }
 
-// rawDate turns the RFC 3339 date the per-commit writer passed to --date
+// rawDate turns the RFC 3339 date of a replayed commit
 // into fast-import's raw format, "<unix seconds> <+hhmm>". It reads the text
 // rather than a time.Time because git reads the text: an offset with
 // seconds is already cut to minutes there. git refuses dates before 1970,

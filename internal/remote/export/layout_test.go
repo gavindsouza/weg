@@ -32,26 +32,26 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// The baseline is the bare hash, as push writes it, and reads back trimmed.
-func TestPushBaselineRoundTrip(t *testing.T) {
+// An old export's push baseline reads back trimmed, and removing it twice
+// is not an error: a missing file is already migrated.
+func TestPushBaselineReadAndRemove(t *testing.T) {
 	dir := t.TempDir()
 	if _, ok := ReadPushBaseline(dir); ok {
 		t.Error("ReadPushBaseline found a baseline in an empty export")
 	}
 	const commit = "0123456789abcdef0123456789abcdef01234567"
-	if err := WritePushBaseline(dir, commit); err != nil {
-		t.Fatal(err)
-	}
 	path := filepath.Join(dir, ".weg", "last_push_commit")
-	if got := readFile(t, path); got != commit {
-		t.Errorf("file = %q, want %q", got, commit)
-	}
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o644 {
-		t.Errorf("mode = %v, %v; want 0644", fi, err)
-	}
 	writeFile(t, path, commit+"\n")
 	if got, ok := ReadPushBaseline(dir); !ok || got != commit {
 		t.Errorf("ReadPushBaseline = %q, %v; want %q", got, ok, commit)
+	}
+	for range 2 {
+		if err := RemovePushBaseline(dir); err != nil {
+			t.Fatalf("RemovePushBaseline: %v", err)
+		}
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("stat after RemovePushBaseline: %v, want the file gone", err)
 	}
 }
 
@@ -180,9 +180,9 @@ func committedPaths(files map[string][]byte) []string {
 }
 
 // ReadCommittedFiles reads the export's JSON files at HEAD, skipping weg's
-// state, the workspace and other files, at the repository root and in a
-// subdirectory export.
-func TestReadCommittedFilesSkipsStateAndWorkspace(t *testing.T) {
+// state and other files, at the repository root and in a subdirectory
+// export.
+func TestReadCommittedFilesSkipsState(t *testing.T) {
 	g, ctx := realGit(t), t.Context()
 	for _, sub := range []string{"", "catalog"} {
 		t.Run("sub="+sub, func(t *testing.T) {
@@ -197,7 +197,6 @@ func TestReadCommittedFilesSkipsStateAndWorkspace(t *testing.T) {
 			for p, s := range map[string]string{
 				"projects/server_script/a.json": `{"name": "A"}`,
 				".weg/cache.json":               "{}",
-				"weg_workspace/a.json":          "{}",
 				"notes.txt":                     "x",
 			} {
 				writeFile(t, filepath.Join(dir, p), s)
@@ -224,6 +223,46 @@ func TestReadCommittedFilesSkipsStateAndWorkspace(t *testing.T) {
 			}
 			if got := string(files["projects/server_script/a.json"]); got != `{"name": "A"}` {
 				t.Errorf("content = %q, want the committed one", got)
+			}
+		})
+	}
+}
+
+// ReadCommittedPathsAt reads the named files of the export at a commit,
+// relative to the export in a subdirectory too, and leaves out one the
+// commit does not hold.
+func TestReadCommittedPathsAt(t *testing.T) {
+	g, ctx := realGit(t), t.Context()
+	for _, sub := range []string{"", "catalog"} {
+		t.Run("sub="+sub, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, sub)
+			if err := g.Run(ctx, root, "init", "-q"); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(dir, ModulesFile), "Custom\nSelling\n")
+			writeFile(t, filepath.Join(root, "other", SiteFile), "elsewhere")
+			if err := g.Run(ctx, root, "add", "-A"); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.Commit(ctx, root, "base"); err != nil {
+				t.Fatal(err)
+			}
+			rev := g.Head(ctx, root)
+			writeFile(t, filepath.Join(dir, ModulesFile), "local edit")
+
+			files, err := ReadCommittedPathsAt(ctx, g, dir, rev, ModulesFile, SiteFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := committedPaths(files); !slices.Equal(got, []string{ModulesFile}) {
+				t.Errorf("paths = %q, want only %s", got, ModulesFile)
+			}
+			if got := string(files[ModulesFile]); got != "Custom\nSelling\n" {
+				t.Errorf("content = %q, want the committed one", got)
+			}
+			if files, err := ReadCommittedPathsAt(ctx, g, dir, "", ModulesFile); err != nil || len(files) != 0 {
+				t.Errorf("empty rev: %v, %v; want nothing", files, err)
 			}
 		})
 	}
