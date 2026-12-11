@@ -92,13 +92,16 @@ func BenchmarkReplayWriters(b *testing.B) {
 			dir := copyTree(b, start)
 			head := gitRun(b, dir, "rev-parse", "HEAD")
 			b.StartTimer()
-			wr := git.FastImport(dir, head)
+			wr := git.FastImportRef(dir, "refs/heads/weg/site/bench", head, false)
 			for _, c := range commits {
 				if _, err := wr.Commit(b.Context(), c); err != nil {
 					b.Fatal(err)
 				}
 			}
-			if _, err := wr.Finish(b.Context()); err != nil {
+			if _, err := wr.End(b.Context()); err != nil {
+				b.Fatal(err)
+			}
+			if err := wr.Publish(b.Context()); err != nil {
 				b.Fatal(err)
 			}
 		}

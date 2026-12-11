@@ -229,6 +229,156 @@ func (d *Doc) RemoveSite(name string) error {
 	return d.apply(removeSpan(d.src, d.leadStart(i), d.blockEnd(i)), want)
 }
 
+// SetDefaultSite makes the site named name the default: it sets default =
+// true on that [[sites]] element and removes the key from the others.
+func (d *Doc) SetDefaultSite(name string) error {
+	n := d.siteIndex(name)
+	if n < 0 {
+		return d.usage("site %q is not in [[sites]]", name)
+	}
+	if d.inline(d.at("sites")) {
+		return d.inlineErr(name)
+	}
+	want := d.cloneConfig()
+	var edits []span
+	for i := range want.Sites {
+		head := d.findHeader(unstable.ArrayTable, d.at("sites"), i)
+		if head < 0 {
+			return d.inlineErr(name)
+		}
+		key := d.siteKey(head, "default")
+		switch {
+		case i == n && key >= 0 && d.cfg.Sites[i].DefaultSite:
+		case i == n && key >= 0:
+			e := d.entries[key]
+			edits = append(edits, span{e.value[0], e.value[1], "true"})
+		case i == n:
+			at := d.lastKeyEnd(head)
+			edits = append(edits, span{at, at, "default = true\n"})
+		case key >= 0:
+			e := d.entries[key]
+			edits = append(edits, span{e.start, e.end, ""})
+		}
+		want.Sites[i].DefaultSite = i == n
+	}
+	return d.apply(spliceAll(d.src, edits), want)
+}
+
+// SetSiteApps replaces the apps list of the [[sites]] element named name.
+// An empty list removes the key.
+func (d *Doc) SetSiteApps(name string, apps []string) error {
+	n := d.siteIndex(name)
+	if n < 0 {
+		return d.usage("site %q is not in [[sites]]", name)
+	}
+	if d.inline(d.at("sites")) {
+		return d.inlineErr(name)
+	}
+	head := d.findHeader(unstable.ArrayTable, d.at("sites"), n)
+	if head < 0 {
+		return d.inlineErr(name)
+	}
+	want := d.cloneConfig()
+	want.Sites[n].Apps = nil
+	if len(apps) > 0 {
+		want.Sites[n].Apps = slices.Clone(apps)
+	}
+	var edit span
+	key := d.siteKey(head, "apps")
+	switch {
+	case len(apps) == 0 && key < 0:
+		return d.apply(d.src, want)
+	case len(apps) == 0:
+		_, end := d.arrayValue(key)
+		edit = span{d.entries[key].start, lineEnd(d.src, end-1), ""}
+	default:
+		items := make([]string, len(apps))
+		for i, a := range apps {
+			q, err := quoteValue(a)
+			if err != nil {
+				return err
+			}
+			items[i] = q
+		}
+		list := "[" + strings.Join(items, ", ") + "]"
+		if key >= 0 {
+			from, to := d.arrayValue(key)
+			edit = span{from, to, list}
+		} else {
+			at := d.lastKeyEnd(head)
+			edit = span{at, at, "apps = " + list + "\n"}
+		}
+	}
+	return d.apply(spliceAll(d.src, []span{edit}), want)
+}
+
+// siteKey returns the index of the key/value named key that sits directly
+// under the [[sites]] header at index head, or -1.
+func (d *Doc) siteKey(head int, key string) int {
+	for j := head + 1; j < len(d.entries) && !isHeader(d.entries[j]); j++ {
+		if e := d.entries[j]; e.kind == unstable.KeyValue && len(e.path) > 0 && e.path[len(e.path)-1] == key &&
+			len(e.path) == len(d.entries[head].path)+1 {
+			return j
+		}
+	}
+	return -1
+}
+
+// arrayValue returns the byte span of the array value of key/value entry i.
+// The parser reports no range for an array, so the span is scanned from the
+// first '=' of the entry's line to the matching ']', skipping strings and
+// comments.
+func (d *Doc) arrayValue(i int) (from, to int) {
+	e := d.entries[i]
+	from = e.start + bytes.IndexByte(d.src[e.start:], '=') + 1
+	for d.src[from] == ' ' || d.src[from] == '\t' {
+		from++
+	}
+	depth, quote := 0, byte(0)
+	for to = from; to < len(d.src); to++ {
+		c := d.src[to]
+		switch {
+		case quote != 0:
+			if c == '\\' && quote == '"' {
+				to++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '#':
+			to = lineEnd(d.src, to) - 1
+		case c == '[':
+			depth++
+		case c == ']':
+			if depth--; depth == 0 {
+				return from, to + 1
+			}
+		}
+	}
+	return from, len(d.src)
+}
+
+// span replaces src[from:to] with text.
+type span struct {
+	from, to int
+	text     string
+}
+
+// spliceAll applies non-overlapping spans, in any order.
+func spliceAll(src []byte, spans []span) []byte {
+	sorted := slices.Clone(spans)
+	slices.SortFunc(sorted, func(a, b span) int { return b.from - a.from })
+	for _, s := range sorted {
+		text := s.text
+		if s.from == s.to && s.from > 0 && src[s.from-1] != '\n' {
+			text = "\n" + text
+		}
+		src = splice(src, s.from, s.to, text)
+	}
+	return src
+}
+
 // apply keeps src only when it decodes, validates and equals want.
 func (d *Doc) apply(src []byte, want Config) error {
 	next := &Doc{path: d.path, file: d.file, prefix: d.prefix}

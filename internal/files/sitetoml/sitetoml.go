@@ -21,6 +21,7 @@ import (
 // Config is the content of .weg/site.toml.
 type Config struct {
 	Site     Site                   `toml:"site"`
+	Scope    Scope                  `toml:"scope"`
 	Modules  map[string]Module      `toml:"modules"`
 	Sync     Sync                   `toml:"sync"`
 	Versions map[string]VersionInfo `toml:"versions"`
@@ -51,10 +52,15 @@ type App struct {
 	Version string `toml:"version"`
 }
 
+// Scope names the modules the export fetches and exports. None means
+// every module.
+type Scope struct {
+	Modules []string `toml:"modules"`
+}
+
 // Module maps a module to the app it is exported into.
 type Module struct {
-	App  string `toml:"app"`
-	Sync bool   `toml:"sync"`
+	App string `toml:"app"`
 }
 
 // Sync holds the sync settings and the time of the last sync.
@@ -81,31 +87,10 @@ type Entities struct {
 	NumberCard     bool `toml:"number_card"`
 	Dashboard      bool `toml:"dashboard"`
 	DashboardChart bool `toml:"dashboard_chart"`
-}
-
-// EntityType names an entity type by its key in [sync.entities].
-type EntityType string
-
-// Enabled reports whether the entity type et is synced. An unknown type is
-// not.
-func (e Entities) Enabled(et EntityType) bool {
-	return map[EntityType]bool{
-		"doctype":         e.DocType,
-		"custom_field":    e.CustomField,
-		"property_setter": e.PropertySetter,
-		"client_script":   e.ClientScript,
-		"server_script":   e.ServerScript,
-		"report":          e.Report,
-		"print_format":    e.PrintFormat,
-		"workflow":        e.Workflow,
-		"notification":    e.Notification,
-		"letter_head":     e.LetterHead,
-		"workspace":       e.Workspace,
-		"web_template":    e.WebTemplate,
-		"number_card":     e.NumberCard,
-		"dashboard":       e.Dashboard,
-		"dashboard_chart": e.DashboardChart,
-	}[et]
+	FlowAgent      bool `toml:"flow_agent"`
+	FlowTool       bool `toml:"flow_tool"`
+	FlowTrigger    bool `toml:"flow_trigger"`
+	FlowSkill      bool `toml:"flow_skill"`
 }
 
 // Exclude holds the patterns of paths left out of the sync.
@@ -134,6 +119,12 @@ func Load(dir string) (*Config, error) {
 	if err != nil {
 		return nil, errs.Failure(errs.CodeConfig, "read "+name, err)
 	}
+	return Decode(data)
+}
+
+// Decode parses the bytes of a .weg/site.toml, such as one committed at an
+// earlier commit, as Load does.
+func Decode(data []byte) (*Config, error) {
 	var c Config
 	md, err := toml.Decode(string(data), &c)
 	if err != nil {
@@ -149,14 +140,23 @@ func Load(dir string) (*Config, error) {
 	return &c, nil
 }
 
+// Encode returns the bytes Save writes for c.
+func (c *Config) Encode() ([]byte, error) {
+	var buf bytes.Buffer
+	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
+		return nil, errs.Failure(errs.CodeConfig, "encode "+name, err)
+	}
+	return buf.Bytes(), nil
+}
+
 // Save writes c atomically to the .weg/site.toml of the export at dir,
 // creating .weg when it is missing.
 func (c *Config) Save(dir string) error {
-	var buf bytes.Buffer
-	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
-		return errs.Failure(errs.CodeConfig, "encode "+name, err)
+	data, err := c.Encode()
+	if err != nil {
+		return err
 	}
-	if err := fsutil.AtomicWrite(path(dir), buf.Bytes(), 0o644); err != nil {
+	if err := fsutil.AtomicWrite(path(dir), data, 0o644); err != nil {
 		return errs.Failure(errs.CodeConfig, "write "+name, err)
 	}
 	return nil

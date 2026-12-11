@@ -23,8 +23,9 @@ func goldenSiteConfig() *SiteConfig {
 	c.Site.Frappe.Version = "15.48.1"
 	c.Site.Apps["frappe"] = AppInfo{Version: "15.48.1"}
 	c.Site.Apps["erpnext"] = AppInfo{Version: "15.40.0"}
-	c.Modules["Selling"] = ModuleInfo{App: "erpnext", Sync: true}
-	c.Modules["Stock"] = ModuleInfo{App: "erpnext", Sync: false}
+	c.Scope.Modules = []string{"Custom", "Selling"}
+	c.Modules["Selling"] = ModuleInfo{App: "erpnext"}
+	c.Modules["Stock"] = ModuleInfo{App: "erpnext"}
 	c.Sync.LastSync = time.Date(2026, 3, 15, 18, 4, 5, 0, zone)
 	c.Sync.Entities.ClientScript = false
 	c.Sync.Entities.Workspace = true

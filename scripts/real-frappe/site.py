@@ -8,7 +8,10 @@ usage:
   site.py insert <doctype> <json>
   site.py update <doctype> <name> <json>
   site.py get <doctype> <name>
+  site.py exists <doctype> <name>
   site.py versions <doctype> <name>
+  site.py delete <doctype> <name>
+  site.py meta <doctype>...
 
 setup logs in as Administrator and prints API tokens ("key:secret") for
 Administrator and for dev@example.com. The other commands authenticate with
@@ -27,7 +30,7 @@ DEV = "dev@example.com"
 
 
 def fail(response):
-	sys.exit(f"{response.request.method} {response.url}: {response.status_code} {response.text[:2000]}")
+	sys.exit(f"{response.request.method} {response.url}: {response.status_code} {response.text[:600]}")
 
 
 def checked(response):
@@ -79,6 +82,14 @@ def get(doctype, name):
 	return checked(token_session().get(f"{BASE}/api/resource/{doctype}/{name}"))["data"]
 
 
+def exists(doctype, name):
+	response = token_session().get(f"{BASE}/api/resource/{doctype}/{name}")
+	if response.status_code == 404:
+		return False
+	checked(response)
+	return True
+
+
 def versions(doctype, name):
 	filters = json.dumps({"ref_doctype": doctype, "docname": name})
 	reply = checked(token_session().get(
@@ -87,7 +98,25 @@ def versions(doctype, name):
 	return reply["message"]
 
 
-COMMANDS = {"setup": setup, "insert": insert, "update": update, "get": get, "versions": versions}
+def delete(doctype, name):
+	return checked(token_session().delete(f"{BASE}/api/resource/{doctype}/{name}"))
+
+
+def meta(*doctypes):
+	"""The fields of each DocType as the live site declares them, as the
+	fixture internal/remote/site/testdata/flow_fields.json lists them."""
+	session = token_session()
+	out = {}
+	for doctype in doctypes:
+		fields = checked(session.get(f"{BASE}/api/resource/DocType/{doctype}"))["data"]["fields"]
+		out[doctype] = [{"fieldname": f["fieldname"], "fieldtype": f["fieldtype"]} for f in fields]
+	return out
+
+
+COMMANDS = {
+	"setup": setup, "insert": insert, "update": update, "get": get, "exists": exists, "versions": versions,
+	"delete": delete, "meta": meta,
+}
 
 
 def main():

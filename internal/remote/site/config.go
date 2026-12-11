@@ -53,9 +53,11 @@ func NewSiteConfig(url, name string) *SiteConfig {
 			},
 			Apps: make(map[string]AppInfo),
 		},
+		// An empty scope is every module.
+		Scope: sitetoml.Scope{Modules: []string{}},
 		Modules: map[string]ModuleInfo{
-			"Custom": {App: "_site", Sync: true},
-			"_":      {App: "_site", Sync: true}, // Catch-all
+			"Custom": {App: "_site"},
+			"_":      {App: "_site"}, // Catch-all
 		},
 		Sync: SyncSettings{
 			Entities: EntitySyncSettings{
@@ -74,6 +76,11 @@ func NewSiteConfig(url, name string) *SiteConfig {
 				NumberCard:     false,
 				Dashboard:      false,
 				DashboardChart: false,
+				// A site without Flow skips these types without a message.
+				FlowAgent:   true,
+				FlowTool:    true,
+				FlowTrigger: true,
+				FlowSkill:   true,
 			},
 			Exclude: ExcludeSettings{
 				Patterns: []string{},
@@ -86,6 +93,12 @@ func NewSiteConfig(url, name string) *SiteConfig {
 // LoadSiteConfig loads configuration from .weg/site.toml
 func LoadSiteConfig(dir string) (*SiteConfig, error) {
 	return sitetoml.Load(dir)
+}
+
+// DecodeSiteConfig parses the bytes of a .weg/site.toml, such as one
+// committed at the site branch's start.
+func DecodeSiteConfig(data []byte) (*SiteConfig, error) {
+	return sitetoml.Decode(data)
 }
 
 // ExtractHost extracts hostname from a URL

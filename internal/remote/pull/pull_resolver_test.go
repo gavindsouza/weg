@@ -41,8 +41,9 @@ func TestPullFromASubdirectory(t *testing.T) {
 			rootRun := pullFrom(t, atRoot, atRoot, tc.opts)
 			subRun := pullFrom(t, inSub, filepath.Join(inSub, filepath.Dir(script)), tc.opts)
 
-			if got := gitRun(t, inSub, "show", "HEAD:"+script); !strings.Contains(got, `"x = 3"`) {
-				t.Fatalf("the pull from the subdirectory committed %s as:\n%s", script, got)
+			code := strings.TrimSuffix(script, ".json") + ".py"
+			if got := gitRun(t, inSub, "show", "HEAD:"+code); got != "x = 3" {
+				t.Fatalf("the pull from the subdirectory committed %s as:\n%s", code, got)
 			}
 			for _, args := range [][]string{
 				{"log", "--format=%H %an <%ae> %ad %s", cloneHead + "..HEAD^"},

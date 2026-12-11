@@ -9,6 +9,8 @@ package history
 import (
 	"context"
 	"fmt"
+	"maps"
+	"strings"
 
 	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/site"
@@ -23,6 +25,26 @@ type Fetcher struct {
 	// moduleLookupFailed names the DocTypes whose module could not be read;
 	// what belongs to them was placed under the catch-all module.
 	moduleLookupFailed []string
+	// lists says, per DocType, whether the API user can list it: the 404
+	// rule's evidence, shared by the fetch and PlanStale.
+	lists *listCheck
+	// deletedDuringFetch names the documents listed and then answering 404
+	// while their DocType lists: deleted while the fetch ran.
+	deletedDuringFetch []string
+
+	// meta holds the doctype metas a replay has read (fieldTypes);
+	// metaFailed and metaUnread the doctypes whose meta could not be read,
+	// metaUnread with the reason, in the order they were met.
+	meta       map[string]site.Meta
+	metaFailed map[string]bool
+	metaUnread []string
+
+	// presenceChecked says checkPresence has run; absent names the
+	// doctypes of enabled types the site does not have, and presenceErr
+	// why the site could not be asked.
+	presenceChecked bool
+	absent          map[string]bool
+	presenceErr     error
 }
 
 // skip records a document the fetch listed but could not read: the fetch of
@@ -34,6 +56,14 @@ func (f *Fetcher) skip(et site.EntityType, name string, err error) {
 	f.incomplete[et] = append(f.incomplete[et], fmt.Sprintf("%s (%v)", name, err))
 }
 
+// listing returns the fetcher's DocType list check, made on first use.
+func (f *Fetcher) listing() *listCheck {
+	if f.lists == nil {
+		f.lists = newListCheck(f.Client)
+	}
+	return f.lists
+}
+
 // NewFetcher creates a new entity fetcher
 func NewFetcher(client *site.Client, config *site.SiteConfig) *Fetcher {
 	return &Fetcher{
@@ -41,6 +71,12 @@ func NewFetcher(client *site.Client, config *site.SiteConfig) *Fetcher {
 		Config:         config,
 		docTypeModules: make(map[string]string),
 	}
+}
+
+// Meta returns the site's meta of doctype, read once per Fetcher with its
+// child tables' metas, and false when the site would not serve it.
+func (f *Fetcher) Meta(ctx context.Context, doctype string) (site.Meta, bool) {
+	return f.fieldTypes(ctx, doctype)
 }
 
 // getDocTypeModule returns the module for a given doctype, fetching if needed
@@ -95,21 +131,31 @@ func (f *Fetcher) FetchAll(ctx context.Context) (*site.FetchResult, error) {
 		Apps:     make(map[string]site.AppInfo),
 	}
 
-	f.incomplete, f.moduleLookupFailed = nil, nil
+	f.incomplete, f.moduleLookupFailed, f.deletedDuringFetch = nil, nil, nil
+	f.checkPresence(ctx)
+	if f.presenceErr != nil {
+		for _, def := range site.Entities() {
+			if def.Presence == site.PresenceDocTypeListed && site.Enabled(f.Config, def.Type) {
+				f.skip(def.Type, "every "+def.Doctype, f.presenceErr)
+			}
+		}
+	}
 
 	result.FrappeVer = f.frappeVersion(ctx)
 	f.discoverModules(ctx, result)
 	f.discoverApps(ctx, result)
 
-	for _, step := range f.entityFetches() {
-		if !step.enabled {
+	result.Secrets = make(map[site.EntityType]site.Secrets)
+	for _, def := range f.entityFetches() {
+		entities, err := f.fetchType(ctx, def)
+		if err != nil {
+			return nil, fmt.Errorf("failed to fetch %s: %w", strings.ToLower(def.Label), err)
+		}
+		if !f.present(def) {
 			continue
 		}
-		entities, err := step.fetch(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch %s: %w", step.what, err)
-		}
 		result.Entities = append(result.Entities, entities...)
+		result.Secrets[def.Type] = f.secrets(ctx, def)
 	}
 
 	// Paths come from site-controlled names: refuse the whole fetch rather
@@ -119,6 +165,7 @@ func (f *Fetcher) FetchAll(ctx context.Context) (*site.FetchResult, error) {
 	}
 	result.Incomplete = f.incomplete
 	result.ModuleLookupFailed = f.moduleLookupFailed
+	result.DeletedDuringFetch = f.deletedDuringFetch
 
 	return result, nil
 }
@@ -133,8 +180,8 @@ func (f *Fetcher) frappeVersion(ctx context.Context) string {
 	return version
 }
 
-// discoverModules records the site's modules and whether each is synced.
-// A failed lookup leaves them out.
+// discoverModules records the site's modules and their apps. A failed
+// lookup leaves them out.
 func (f *Fetcher) discoverModules(ctx context.Context, result *site.FetchResult) {
 	modules, err := f.Client.GetModules(ctx)
 	if err != nil {
@@ -143,10 +190,7 @@ func (f *Fetcher) discoverModules(ctx context.Context, result *site.FetchResult)
 	for _, mod := range modules {
 		name := getString(mod, "name")
 		if name != "" {
-			result.Modules[name] = site.ModuleInfo{
-				App:  getString(mod, "app_name"),
-				Sync: f.shouldSyncModule(name),
-			}
+			result.Modules[name] = site.ModuleInfo{App: getString(mod, "app_name")}
 		}
 	}
 }
@@ -166,506 +210,191 @@ func (f *Fetcher) discoverApps(ctx context.Context, result *site.FetchResult) {
 	}
 }
 
-// entityFetch is the fetch of one entity type.
-type entityFetch struct {
-	enabled bool
-	what    string
-	fetch   func(context.Context) ([]site.Entity, error)
-}
-
-// entityFetches lists the fetch of every entity type, in the order the
-// fetch runs them.
-func (f *Fetcher) entityFetches() []entityFetch {
-	on := f.Config.Sync.Entities
-	return []entityFetch{
-		{on.DocType, "custom doctypes", f.fetchCustomDocTypes},
-		{on.CustomField, "custom fields", f.fetchCustomFields},
-		{on.PropertySetter, "property setters", f.fetchPropertySetters},
-		{on.ClientScript, "client scripts", f.fetchClientScripts},
-		{on.ServerScript, "server scripts", f.fetchServerScripts},
-		{on.Report, "reports", f.fetchReports},
-		{on.PrintFormat, "print formats", f.fetchPrintFormats},
-		{on.Workflow, "workflows", f.fetchWorkflows},
-		{on.Notification, "notifications", f.fetchNotifications},
-		{on.LetterHead, "letter heads", f.fetchLetterHeads},
+// entityFetches returns the entity types the fetch runs, in registry
+// order: every shipped type the site config turns on and the site has.
+func (f *Fetcher) entityFetches() []site.EntityDef {
+	var defs []site.EntityDef
+	for _, def := range site.Entities() {
+		if def.Shipped && site.Enabled(f.Config, def.Type) && f.present(def) {
+			defs = append(defs, def)
+		}
 	}
+	return defs
 }
 
-// fetchCustomDocTypes fetches custom DocTypes (custom=1)
-func (f *Fetcher) fetchCustomDocTypes(ctx context.Context) ([]site.Entity, error) {
-	docs, err := f.Client.GetAll(ctx, "DocType", map[string]any{
-		"custom": 1,
-	}, []string{"name", "module"})
+// fetchType fetches every exported document of one entity type: it lists
+// them with the registry's filter, reads each one inside [scope] modules in
+// full and files it under the module the registry's placement gives. A type
+// exported as rows of one file per DocType is fetched by fetchRows.
+func (f *Fetcher) fetchType(ctx context.Context, def site.EntityDef) ([]site.Entity, error) {
+	if def.RowsKey != "" {
+		return f.fetchRows(ctx, def)
+	}
+	docs, err := f.Client.GetAll(ctx, def.Doctype, def.ListFilters, append([]string{"name"}, def.PlaceFields...))
+	if site.IsNotFound(err) && def.Presence == site.PresenceDocTypeListed {
+		f.markAbsent(def)
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
+	f.listing().listed(def.Doctype)
+
+	var refs []string
+	for _, doc := range docs {
+		if _, ref := def.Place(doc); ref != "" {
+			refs = append(refs, ref)
+		}
+	}
+	f.prefetchDocTypeModules(ctx, refs)
 
 	var entities []site.Entity
 	for _, doc := range docs {
-		name := getString(doc, "name")
-		if name == "" {
-			continue
+		if name := getString(doc, "name"); name != "" && f.listedInScope(ctx, def, doc) {
+			if e, ok := f.fetchDoc(ctx, def, name); ok {
+				entities = append(entities, e)
+			}
 		}
-
-		// Get full document
-		fullDoc, err := f.Client.GetDoc(ctx, "DocType", name)
-		if err != nil {
-			f.skip(site.EntityDocType, name, err)
-			continue // Skip on error
-		}
-
-		module := getString(fullDoc, "module")
-		if module == "" {
-			module = "_" // Catch-all
-		}
-
-		entities = append(entities, site.Entity{
-			Type:     site.EntityDocType,
-			Name:     name,
-			Module:   module,
-			Data:     fullDoc,
-			FilePath: export.FilePath(site.EntityDocType, name, module),
-		})
 	}
-
 	return entities, nil
 }
 
-// fetchCustomFields fetches Custom Fields (is_system_generated=0)
-func (f *Fetcher) fetchCustomFields(ctx context.Context) ([]site.Entity, error) {
-	docs, err := f.Client.GetAll(ctx, "Custom Field", map[string]any{
-		"is_system_generated": 0,
-	}, []string{"*"})
+// fetchDoc reads one listed document in full and files it. It reports
+// false for a document deleted since it was listed, one it could not read
+// (recorded with skip) and one its full copy files outside [scope] modules.
+func (f *Fetcher) fetchDoc(ctx context.Context, def site.EntityDef, name string) (site.Entity, bool) {
+	e, ok, err := f.readDoc(ctx, def, name)
+	if site.IsNotFound(err) && f.listing().canList(ctx, def.Doctype).kind == listable {
+		f.deletedDuringFetch = append(f.deletedDuringFetch, fmt.Sprintf("%s %q", def.Doctype, name))
+		return site.Entity{}, false
+	}
 	if err != nil {
-		return nil, err
+		f.skip(def.Type, name, err)
+		return site.Entity{}, false
 	}
-
-	// Collect target doctypes and prefetch their modules
-	var targetDocTypes []string
-	for _, doc := range docs {
-		if dt := getString(doc, "dt"); dt != "" {
-			targetDocTypes = append(targetDocTypes, dt)
-		}
-	}
-	f.prefetchDocTypeModules(ctx, targetDocTypes)
-
-	// Group by target doctype
-	byDocType := make(map[string][]map[string]any)
-
-	for _, doc := range docs {
-		dt := getString(doc, "dt")
-		if dt == "" {
-			continue
-		}
-		byDocType[dt] = append(byDocType[dt], doc)
-	}
-
-	var entities []site.Entity
-	for dt, fields := range byDocType {
-		// Use the target DocType's module
-		module := f.getDocTypeModule(ctx, dt)
-
-		// Create combined document
-		combined := map[string]any{
-			"doctype":       dt,
-			"custom_fields": fields,
-		}
-
-		entities = append(entities, site.Entity{
-			Type:     site.EntityCustomField,
-			Name:     dt,
-			Module:   module,
-			Data:     combined,
-			FilePath: export.FilePath(site.EntityCustomField, dt, module),
-		})
-	}
-
-	return entities, nil
+	return e, ok
 }
 
-// fetchPropertySetters fetches Property Setters
-func (f *Fetcher) fetchPropertySetters(ctx context.Context) ([]site.Entity, error) {
-	docs, err := f.Client.GetAll(ctx, "Property Setter", nil, []string{"*"})
+// FetchDocument reads the document name of def in full and files it as a
+// fetch does. It reports false, with no error, for a document the site
+// does not have and one its copy files outside [scope] modules; any other
+// failure to read it is the error.
+func (f *Fetcher) FetchDocument(ctx context.Context, def site.EntityDef, name string) (site.Entity, bool, error) {
+	e, ok, err := f.readDoc(ctx, def, name)
+	if site.IsNotFound(err) {
+		return site.Entity{}, false, nil
+	}
+	return e, ok, err
+}
+
+// readDoc reads one document in full and files it, reporting false for
+// one its copy files outside [scope] modules.
+func (f *Fetcher) readDoc(ctx context.Context, def site.EntityDef, name string) (site.Entity, bool, error) {
+	fullDoc, err := f.Client.GetDoc(ctx, def.Doctype, name)
 	if err != nil {
-		return nil, err
+		return site.Entity{}, false, err
 	}
-
-	// Collect target doctypes and prefetch their modules
-	var targetDocTypes []string
-	for _, doc := range docs {
-		if dt := getString(doc, "doc_type"); dt != "" {
-			targetDocTypes = append(targetDocTypes, dt)
-		}
+	module := f.placeModule(ctx, def, fullDoc)
+	if !f.scope().has(module) {
+		return site.Entity{}, false, nil
 	}
-	f.prefetchDocTypeModules(ctx, targetDocTypes)
-
-	// Group by target doctype
-	byDocType := make(map[string][]map[string]any)
-
-	for _, doc := range docs {
-		dt := getString(doc, "doc_type")
-		if dt == "" {
-			continue
-		}
-		byDocType[dt] = append(byDocType[dt], doc)
-	}
-
-	var entities []site.Entity
-	for dt, setters := range byDocType {
-		// Use the target DocType's module
-		module := f.getDocTypeModule(ctx, dt)
-
-		combined := map[string]any{
-			"doctype":          dt,
-			"property_setters": setters,
-		}
-
-		entities = append(entities, site.Entity{
-			Type:     site.EntityPropertySetter,
-			Name:     dt,
-			Module:   module,
-			Data:     combined,
-			FilePath: export.FilePath(site.EntityPropertySetter, dt, module),
-		})
-	}
-
-	return entities, nil
+	return site.Entity{
+		Type:     def.Type,
+		Name:     name,
+		Module:   module,
+		Data:     fullDoc,
+		FilePath: export.FilePath(def.Type, name, module),
+	}, true, nil
 }
 
-// fetchClientScripts fetches Client Scripts
-func (f *Fetcher) fetchClientScripts(ctx context.Context) ([]site.Entity, error) {
-	docs, err := f.Client.GetAll(ctx, "Client Script", nil, []string{"*"})
-	if err != nil {
-		return nil, err
-	}
-
-	// Collect target doctypes (dt field) and prefetch their modules
-	var targetDocTypes []string
-	for _, doc := range docs {
-		if dt := getString(doc, "dt"); dt != "" {
-			targetDocTypes = append(targetDocTypes, dt)
-		}
-	}
-	f.prefetchDocTypeModules(ctx, targetDocTypes)
-
-	var entities []site.Entity
-	for _, doc := range docs {
-		name := getString(doc, "name")
-		if name == "" {
-			continue
-		}
-
-		// Get full document
-		fullDoc, err := f.Client.GetDoc(ctx, "Client Script", name)
-		if err != nil {
-			f.skip(site.EntityClientScript, name, err)
-			continue
-		}
-
-		// Use the target DocType's module (from dt field)
-		targetDocType := getString(fullDoc, "dt")
-		module := f.getDocTypeModule(ctx, targetDocType)
-
-		entities = append(entities, site.Entity{
-			Type:     site.EntityClientScript,
-			Name:     name,
-			Module:   module,
-			Data:     fullDoc,
-			FilePath: export.FilePath(site.EntityClientScript, name, module),
-		})
-	}
-
-	return entities, nil
-}
-
-// fetchServerScripts fetches Server Scripts
-func (f *Fetcher) fetchServerScripts(ctx context.Context) ([]site.Entity, error) {
-	docs, err := f.Client.GetAll(ctx, "Server Script", nil, []string{"*"})
-	if err != nil {
-		return nil, err
-	}
-
-	f.prefetchDocTypeModules(ctx, eventScriptTargets(docs))
-
-	var entities []site.Entity
-	for _, doc := range docs {
-		name := getString(doc, "name")
-		if name == "" {
-			continue
-		}
-
-		fullDoc, err := f.Client.GetDoc(ctx, "Server Script", name)
-		if err != nil {
-			f.skip(site.EntityServerScript, name, err)
-			continue
-		}
-
-		module := f.serverScriptModule(ctx, fullDoc)
-
-		entities = append(entities, site.Entity{
-			Type:     site.EntityServerScript,
-			Name:     name,
-			Module:   module,
-			Data:     fullDoc,
-			FilePath: export.FilePath(site.EntityServerScript, name, module),
-		})
-	}
-
-	return entities, nil
-}
-
-// eventScriptTargets returns the reference doctypes of the DocType Event
-// scripts in docs.
-func eventScriptTargets(docs []map[string]any) []string {
-	var targets []string
-	for _, doc := range docs {
-		if getString(doc, "script_type") != "DocType Event" {
-			continue
-		}
-		if dt := getString(doc, "reference_doctype"); dt != "" {
-			targets = append(targets, dt)
-		}
-	}
-	return targets
-}
-
-// serverScriptModule is the module a Server Script is exported under: a
-// DocType Event script takes its reference doctype's module, any other
-// (Scheduler Event, API, Permission Query) its own, or the catch-all.
-func (f *Fetcher) serverScriptModule(ctx context.Context, doc map[string]any) string {
-	if getString(doc, "script_type") == "DocType Event" {
-		return f.getDocTypeModule(ctx, getString(doc, "reference_doctype"))
-	}
-	if module := getString(doc, "module"); module != "" {
+// placeModule is the module a document is filed under, as the registry's
+// Place gives it: its own module, else its reference DocType's module, else
+// the catch-all "_".
+func (f *Fetcher) placeModule(ctx context.Context, def site.EntityDef, doc map[string]any) string {
+	module, ref := def.Place(doc)
+	switch {
+	case ref != "":
+		return f.getDocTypeModule(ctx, ref)
+	case module != "":
 		return module
 	}
 	return "_"
 }
 
-// fetchReports fetches custom Reports (is_standard="No")
-func (f *Fetcher) fetchReports(ctx context.Context) ([]site.Entity, error) {
-	docs, err := f.Client.GetAll(ctx, "Report", map[string]any{
-		"is_standard": "No",
-	}, []string{"name", "module", "ref_doctype"})
+// fetchRows fetches a type exported as rows of one file per DocType (Custom
+// Fields, Property Setters): one entity per target DocType inside [scope]
+// modules, named after it, holding its rows under def.RowsKey and filed
+// under its module.
+func (f *Fetcher) fetchRows(ctx context.Context, def site.EntityDef) ([]site.Entity, error) {
+	return f.fetchRowsMatching(ctx, def, def.ListFilters)
+}
+
+// FetchRowsOf fetches the per-DocType file of a type exported as rows for
+// the DocType target, as a fetch builds it: the site's rows of target
+// under def.RowsKey, filed under target's module. A target the site has no
+// rows of, or whose module lies outside [scope] modules, gives the entity
+// without rows.
+func (f *Fetcher) FetchRowsOf(ctx context.Context, def site.EntityDef, target string) (site.Entity, error) {
+	filters := maps.Clone(def.ListFilters)
+	if filters == nil {
+		filters = map[string]any{}
+	}
+	filters[def.RowTarget] = target
+	entities, err := f.fetchRowsMatching(ctx, def, filters)
+	if err != nil {
+		return site.Entity{}, err
+	}
+	for _, e := range entities {
+		if e.Name == target {
+			return e, nil
+		}
+	}
+	module := f.getDocTypeModule(ctx, target)
+	return site.Entity{
+		Type: def.Type, Name: target, Module: module,
+		Data:     map[string]any{"doctype": target, def.RowsKey: []map[string]any{}},
+		FilePath: export.FilePath(def.Type, target, module),
+	}, nil
+}
+
+// fetchRowsMatching is fetchRows over the rows filters match.
+func (f *Fetcher) fetchRowsMatching(
+	ctx context.Context, def site.EntityDef, filters map[string]any,
+) ([]site.Entity, error) {
+	docs, err := f.Client.GetAll(ctx, def.Doctype, filters, []string{"*"})
 	if err != nil {
 		return nil, err
 	}
+	f.listing().listed(def.Doctype)
 
-	// Collect target doctypes and prefetch their modules
-	var targetDocTypes []string
+	var refs, targets []string
+	byTarget := make(map[string][]map[string]any)
 	for _, doc := range docs {
-		if dt := getString(doc, "ref_doctype"); dt != "" {
-			targetDocTypes = append(targetDocTypes, dt)
+		dt := getString(doc, def.RowTarget)
+		if dt == "" {
+			continue
 		}
+		refs = append(refs, dt)
+		if _, seen := byTarget[dt]; !seen {
+			targets = append(targets, dt)
+		}
+		byTarget[dt] = append(byTarget[dt], doc)
 	}
-	f.prefetchDocTypeModules(ctx, targetDocTypes)
+	f.prefetchDocTypeModules(ctx, refs)
 
-	var entities []site.Entity
-	for _, doc := range docs {
-		name := getString(doc, "name")
-		if name == "" {
+	entities := make([]site.Entity, 0, len(targets))
+	for _, dt := range targets {
+		module := f.getDocTypeModule(ctx, dt)
+		if !f.scope().has(module) {
 			continue
 		}
-
-		fullDoc, err := f.Client.GetDoc(ctx, "Report", name)
-		if err != nil {
-			f.skip(site.EntityReport, name, err)
-			continue
-		}
-
-		// Use the target DocType's module (ref_doctype field)
-		targetDocType := getString(fullDoc, "ref_doctype")
-		module := f.getDocTypeModule(ctx, targetDocType)
-
 		entities = append(entities, site.Entity{
-			Type:     site.EntityReport,
-			Name:     name,
+			Type:     def.Type,
+			Name:     dt,
 			Module:   module,
-			Data:     fullDoc,
-			FilePath: export.FilePath(site.EntityReport, name, module),
+			Data:     map[string]any{"doctype": dt, def.RowsKey: byTarget[dt]},
+			FilePath: export.FilePath(def.Type, dt, module),
 		})
 	}
-
 	return entities, nil
-}
-
-// fetchPrintFormats fetches custom Print Formats (standard="No")
-func (f *Fetcher) fetchPrintFormats(ctx context.Context) ([]site.Entity, error) {
-	docs, err := f.Client.GetAll(ctx, "Print Format", map[string]any{
-		"standard": "No",
-	}, []string{"name", "module", "doc_type"})
-	if err != nil {
-		return nil, err
-	}
-
-	// Collect target doctypes and prefetch their modules
-	var targetDocTypes []string
-	for _, doc := range docs {
-		if dt := getString(doc, "doc_type"); dt != "" {
-			targetDocTypes = append(targetDocTypes, dt)
-		}
-	}
-	f.prefetchDocTypeModules(ctx, targetDocTypes)
-
-	var entities []site.Entity
-	for _, doc := range docs {
-		name := getString(doc, "name")
-		if name == "" {
-			continue
-		}
-
-		fullDoc, err := f.Client.GetDoc(ctx, "Print Format", name)
-		if err != nil {
-			f.skip(site.EntityPrintFormat, name, err)
-			continue
-		}
-
-		// Use the target DocType's module
-		targetDocType := getString(fullDoc, "doc_type")
-		module := f.getDocTypeModule(ctx, targetDocType)
-
-		entities = append(entities, site.Entity{
-			Type:     site.EntityPrintFormat,
-			Name:     name,
-			Module:   module,
-			Data:     fullDoc,
-			FilePath: export.FilePath(site.EntityPrintFormat, name, module),
-		})
-	}
-
-	return entities, nil
-}
-
-// fetchWorkflows fetches Workflows
-func (f *Fetcher) fetchWorkflows(ctx context.Context) ([]site.Entity, error) {
-	docs, err := f.Client.GetAll(ctx, "Workflow", nil, []string{"name", "document_type"})
-	if err != nil {
-		return nil, err
-	}
-
-	// Collect target doctypes and prefetch their modules
-	var targetDocTypes []string
-	for _, doc := range docs {
-		if dt := getString(doc, "document_type"); dt != "" {
-			targetDocTypes = append(targetDocTypes, dt)
-		}
-	}
-	f.prefetchDocTypeModules(ctx, targetDocTypes)
-
-	var entities []site.Entity
-	for _, doc := range docs {
-		name := getString(doc, "name")
-		if name == "" {
-			continue
-		}
-
-		fullDoc, err := f.Client.GetDoc(ctx, "Workflow", name)
-		if err != nil {
-			f.skip(site.EntityWorkflow, name, err)
-			continue
-		}
-
-		// Use the target DocType's module
-		targetDocType := getString(fullDoc, "document_type")
-		module := f.getDocTypeModule(ctx, targetDocType)
-
-		entities = append(entities, site.Entity{
-			Type:     site.EntityWorkflow,
-			Name:     name,
-			Module:   module,
-			Data:     fullDoc,
-			FilePath: export.FilePath(site.EntityWorkflow, name, module),
-		})
-	}
-
-	return entities, nil
-}
-
-// fetchNotifications fetches Notifications
-func (f *Fetcher) fetchNotifications(ctx context.Context) ([]site.Entity, error) {
-	docs, err := f.Client.GetAll(ctx, "Notification", nil, []string{"name", "document_type"})
-	if err != nil {
-		return nil, err
-	}
-
-	// Collect target doctypes and prefetch their modules
-	var targetDocTypes []string
-	for _, doc := range docs {
-		if dt := getString(doc, "document_type"); dt != "" {
-			targetDocTypes = append(targetDocTypes, dt)
-		}
-	}
-	f.prefetchDocTypeModules(ctx, targetDocTypes)
-
-	var entities []site.Entity
-	for _, doc := range docs {
-		name := getString(doc, "name")
-		if name == "" {
-			continue
-		}
-
-		fullDoc, err := f.Client.GetDoc(ctx, "Notification", name)
-		if err != nil {
-			f.skip(site.EntityNotification, name, err)
-			continue
-		}
-
-		// Use the target DocType's module
-		targetDocType := getString(fullDoc, "document_type")
-		module := f.getDocTypeModule(ctx, targetDocType)
-
-		entities = append(entities, site.Entity{
-			Type:     site.EntityNotification,
-			Name:     name,
-			Module:   module,
-			Data:     fullDoc,
-			FilePath: export.FilePath(site.EntityNotification, name, module),
-		})
-	}
-
-	return entities, nil
-}
-
-// fetchLetterHeads fetches Letter Heads
-func (f *Fetcher) fetchLetterHeads(ctx context.Context) ([]site.Entity, error) {
-	docs, err := f.Client.GetAll(ctx, "Letter Head", nil, []string{"name"})
-	if err != nil {
-		return nil, err
-	}
-
-	var entities []site.Entity
-	for _, doc := range docs {
-		name := getString(doc, "name")
-		if name == "" {
-			continue
-		}
-
-		fullDoc, err := f.Client.GetDoc(ctx, "Letter Head", name)
-		if err != nil {
-			f.skip(site.EntityLetterHead, name, err)
-			continue
-		}
-
-		// Letter Heads don't have module, use Custom
-		module := "Custom"
-
-		entities = append(entities, site.Entity{
-			Type:     site.EntityLetterHead,
-			Name:     name,
-			Module:   module,
-			Data:     fullDoc,
-			FilePath: export.FilePath(site.EntityLetterHead, name, module),
-		})
-	}
-
-	return entities, nil
-}
-
-// shouldSyncModule checks if a module should be synced
-func (f *Fetcher) shouldSyncModule(module string) bool {
-	if info, exists := f.Config.Modules[module]; exists {
-		return info.Sync
-	}
-	// Default: sync if it's Custom or catch-all
-	return module == "Custom" || module == "_"
 }

@@ -1,0 +1,80 @@
+# The shell commands work in the app layout: doc, call, db query, py, exec
+# and bench run in the bench under .weg/bench with the project's site. The
+# bench's Python answers on descriptor 3 for the helper verbs and records
+# the request.
+chmod 755 app/.weg/bench/env/bin/python
+cd app
+
+exits 0 weg doc get ToDo x --json
+stdout '"description": "Write the tests"'
+! stderr .
+grep '"verb":"get"' $CALLS/doc.json
+grep '"site":"my-app.localhost"' $CALLS/doc.json
+
+exits 0 weg call frappe.client.get doctype=ToDo name=x --json
+stdout-json name status
+grep '"verb":"call"' $CALLS/call.json
+grep '"method":"frappe.client.get"' $CALLS/call.json
+
+exits 0 weg db query 'SELECT name, enabled FROM tabUser'
+stdout '^Administrator\t1$'
+! stderr .
+grep '"sql":"SELECT name, enabled FROM tabUser"' $CALLS/db.json
+
+exits 0 weg py -c 'print(frappe.local.site)'
+stdout '^my-app\.localhost$'
+grep 'print\(frappe\.local\.site\)' $CALLS/py.json
+
+exits 0 weg exec -- pwd
+stdout '/app$'
+exits 3 weg exec -- sh -c 'exit 3'
+
+exits 0 weg bench --version
+stdout '^5\.25\.0$'
+grep '"frappe","--version"\]$' $CALLS/argv.json
+
+-- app/pyproject.toml --
+[project]
+name = "my-app"
+version = "0.1.0"
+
+[tool.weg.frappe]
+version = "15"
+database = "mariadb"
+
+[tool.weg.apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[tool.weg.sites]]
+name = "my-app.localhost"
+default = true
+apps = ["frappe", "my_app"]
+-- app/my_app/__init__.py --
+__version__ = "0.1.0"
+-- app/.weg/bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- app/.weg/bench/sites/my-app.localhost/site_config.json --
+{"db_name": "site1"}
+-- app/.weg/bench/sites/assets/.keep --
+-- app/.weg/bench/env/bin/python --
+#!/bin/sh
+case "$WEG_FRAPPE_ARGV" in
+*--version*) printf '%s\n' "$WEG_FRAPPE_ARGV" >"$CALLS/argv.json"; echo 5.25.0; exit 0 ;;
+esac
+req=$(cat)
+case "$req" in
+*'"verb":"get"'*)
+  printf '%s' "$req" >"$CALLS/doc.json"
+  printf '%s\n' '{"ok":true,"channel":"fd3","data":{"doctype":"ToDo","name":"x","status":"Open","description":"Write the tests"}}' >&3 ;;
+*'"verb":"call"'*)
+  printf '%s' "$req" >"$CALLS/call.json"
+  printf '%s\n' '{"ok":true,"channel":"fd3","data":{"doctype":"ToDo","name":"x","status":"Open"}}' >&3 ;;
+*'"verb":"query"'*)
+  printf '%s' "$req" >"$CALLS/db.json"
+  printf '%s\n' '{"ok":true,"channel":"fd3","data":{"columns":["name","enabled"],"rows":[["Administrator",1],["Guest",0]]}}' >&3 ;;
+*)
+  printf '%s' "$req" >"$CALLS/py.json"
+  echo my-app.localhost
+  printf '%s\n' '{"ok":true,"channel":"fd3","data":null}' >&3 ;;
+esac

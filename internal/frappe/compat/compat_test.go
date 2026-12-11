@@ -40,6 +40,15 @@ func TestLookupValues(t *testing.T) {
 	}
 }
 
+func TestMariaDBSupported(t *testing.T) {
+	if got := MariaDBSupported(16); got != ">=10.6,<11.9" {
+		t.Errorf("MariaDBSupported(16) = %q", got)
+	}
+	if got := MariaDBSupported(15); got != "" {
+		t.Errorf("MariaDBSupported(15) = %q, want none recorded", got)
+	}
+}
+
 func TestLookupUnsupported(t *testing.T) {
 	for _, major := range []int{14, 17, 0} {
 		_, err := Lookup(major)
@@ -88,6 +97,25 @@ func TestParseMajor(t *testing.T) {
 		}
 		if got != tt.want {
 			t.Errorf("ParseMajor(%q) = %d, want %d", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestIsVersionBranch(t *testing.T) {
+	for in, want := range map[string]bool{
+		"version-15":    true,
+		"version-16":    true,
+		"version-14":    true,
+		"develop":       false,
+		"main":          false,
+		"version-":      false,
+		"version-15-x":  false,
+		"v15":           false,
+		"15":            false,
+		"my-version-15": false,
+	} {
+		if got := IsVersionBranch(in); got != want {
+			t.Errorf("IsVersionBranch(%q) = %v, want %v", in, got, want)
 		}
 	}
 }
@@ -177,5 +205,59 @@ func TestDevboxPackagesGolden(t *testing.T) {
 	}
 	if string(want) != b.String() {
 		t.Errorf("devbox packages differ from %s (run with -update):\n%s", path, b.String())
+	}
+}
+
+// Flow's minimum is the first v16 tag with the Flow doctypes (ADR 0013); an
+// unknown feature is an error, never an empty minimum.
+func TestFeatureMinimum(t *testing.T) {
+	if got, err := FeatureMinimum("flow"); err != nil || got != "16.60.0" {
+		t.Errorf(`FeatureMinimum("flow") = %q, %v; want "16.60.0"`, got, err)
+	}
+	if got, err := FeatureMinimum("nope"); err == nil || got != "" {
+		t.Errorf(`FeatureMinimum("nope") = %q, %v; want an error`, got, err)
+	}
+}
+
+// ADR 0016 tested process-compose 1.124.0; the pin is a version, never empty.
+func TestProcessComposePin(t *testing.T) {
+	if got := ProcessComposePin(); got != "1.124.0" {
+		t.Errorf("ProcessComposePin() = %q, want 1.124.0", got)
+	}
+}
+
+// Node 20 builds after 20.20.1 are marked end of life in nixpkgs and are not
+// in the binary cache, so nodejs@20 compiles Node from source. The v15
+// bench pins the last cached release while the profile still says Node 20.
+func TestDevboxNodeSpec(t *testing.T) {
+	for major, want := range map[int]string{15: "nodejs@20.20.1", 16: "nodejs@24"} {
+		p, err := Lookup(major)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := DevboxPackages(p)[1]; got != want {
+			t.Errorf("DevboxPackages(v%d) node = %q, want %q", major, got, want)
+		}
+	}
+	if p, _ := Lookup(15); p.Node != "20" {
+		t.Errorf("v15 Node = %q, want the major 20", p.Node)
+	}
+}
+
+// Frappe 16's mysqlclient builds against MariaDB Connector/C, so its
+// bench gets pkg-config and the connector's dev output; Frappe 15 builds
+// nothing.
+func TestPythonBuildPackages(t *testing.T) {
+	p15, _ := Lookup(15)
+	if got := PythonBuildPackages(p15); len(got) != 0 {
+		t.Errorf("PythonBuildPackages(v15) = %+v, want none", got)
+	}
+	p16, _ := Lookup(16)
+	want := []BuildPackage{
+		{Name: "pkg-config", Version: "latest"},
+		{Name: "libmysqlclient", Version: "latest", Outputs: []string{"out", "dev"}},
+	}
+	if got := PythonBuildPackages(p16); !reflect.DeepEqual(got, want) {
+		t.Errorf("PythonBuildPackages(v16) = %+v, want %+v", got, want)
 	}
 }

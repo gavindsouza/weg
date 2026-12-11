@@ -6,6 +6,10 @@ stdout-json checks issues
 exits 1 weg doctor
 ! stdout '^\{'
 stdout 'Services'
+# The toolchain rows find the shims, never the host's tools.
+stdout '✓ nix: '
+stdout '✓ devbox: '
+stdout '✓ uv: '
 
 -- bench/weg.toml --
 [bench]

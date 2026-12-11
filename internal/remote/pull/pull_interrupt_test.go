@@ -190,7 +190,8 @@ func requireNoReplayLeft(t *testing.T, root string, crashAllowed bool) {
 // An interrupt after any number of the fixture's five replayed commits
 // leaves the branch, the index, the working tree and the user's own work
 // exactly as they were, and a rerun then reaches the pinned tip, the one a
-// pull of the same export that was never interrupted reaches.
+// pull of the same export that was never interrupted reaches. The rerun
+// runs once the unstaged edit of a file the pull changes is undone.
 func TestReplayInterruptAfterEachCommit(t *testing.T) {
 	for n := 1; n <= 4; n++ {
 		t.Run("n="+strconv.Itoa(n), func(t *testing.T) {
@@ -214,6 +215,9 @@ func TestReplayInterruptAfterEachCommit(t *testing.T) {
 			requireNoReplayLeft(t, repo.root, false)
 			t.Logf("interrupted after %d of 5 commits: branch, index and working tree unchanged", n)
 
+			// The unstaged edit is to a file the pull changes, which a pull
+			// now refuses to overwrite; the rest of the local work stays.
+			gitRun(t, repo.dir, "checkout", "--", fx.scriptPath)
 			repo.eng.git = gitx.New(run.Exec{})
 			if err := repo.pull(fx.until, fx.current); err != nil {
 				t.Fatalf("rerun: %v", err)
@@ -237,8 +241,9 @@ func TestReplayMalformedStreamLeavesExportUnchanged(t *testing.T) {
 
 			repo.eng.git = gitx.New(corruptBeforeCommit{Runner: run.Exec{}, k: k})
 			err := repo.pullContext(t.Context(), fx.until, &remote.FetchResult{Entities: fx.current})
-			if err == nil || !strings.Contains(err.Error(), "fast-import") {
-				t.Fatalf("pull error = %v, want a fast-import failure", err)
+			if err == nil || !strings.Contains(err.Error(), "fast-import") ||
+				!strings.Contains(err.Error(), "commits; none were kept") {
+				t.Fatalf("pull error = %v, want a fast-import failure that says no streamed commit was kept", err)
 			}
 			t.Logf("pull: %v", err)
 			requireSameState(t, before, exportState(t, repo.root))

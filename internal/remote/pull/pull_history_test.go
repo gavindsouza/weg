@@ -6,6 +6,7 @@ package pull
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -51,9 +52,29 @@ type fakeHistorySite struct {
 	docs map[string]map[string]any
 	// docStatus, keyed like docs, is the status a document read answers
 	// with instead (403: the API user may not read it; 5xx: a failure).
-	docStatus    map[string]int
+	docStatus map[string]int
+	// listed are the doctypes a list request (GET /api/resource/<doctype>)
+	// answers 200 for, with the names of the docs of that doctype; a list
+	// request for any other doctype is unexpected.
+	listed map[string]bool
+	// listStatus, by doctype, is the status the one-row list probe
+	// (fields ["name"], limit_page_length 1) answers with: 403 when the
+	// API user may not list it, 404 when the site has no such DocType.
+	// Unset, the probe answers 200 with one row.
+	listStatus   map[string]int
 	versionCalls atomic.Int32 // Version requests come in parallel
-	server       *httptest.Server
+	// metaStatus, by doctype, is the status a field meta read
+	// (frappe.desk.form.load.getdoctype) answers with instead of siteMeta.
+	metaStatus map[string]int
+	metaCalls  atomic.Int32
+	// meta, when set, is field meta the site serves besides siteMeta's, in
+	// its form.
+	meta map[string][]string
+	// beforeVersions, when set, is called with each Version list request's
+	// query before it is answered, so a test can change the rows between
+	// pages.
+	beforeVersions func(q url.Values)
+	server         *httptest.Server
 }
 
 func newFakeHistorySite(t *testing.T) *fakeHistorySite {
@@ -81,6 +102,9 @@ func (s *fakeHistorySite) handle(w http.ResponseWriter, r *http.Request) {
 	case "/api/resource/Version":
 		s.serveVersions(w, q)
 
+	case "/api/method/frappe.desk.form.load.getdoctype":
+		s.serveMeta(w, q.Get("doctype"))
+
 	case "/api/resource/User":
 		var data []map[string]any
 		for email, name := range s.users {
@@ -93,6 +117,13 @@ func (s *fakeHistorySite) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.reply(w, map[string]any{"data": s.deletedRows(q)})
+
+	case "/api/resource/DocType":
+		if !s.listed["DocType"] && r.Method == http.MethodGet && !isListProbe(q) {
+			s.reply(w, map[string]any{"data": s.listedDocTypes(q)})
+			return
+		}
+		s.serveDocument(w, r)
 
 	default:
 		s.serveDocument(w, r)
@@ -117,39 +148,78 @@ func (s *fakeHistorySite) failWith(w http.ResponseWriter, status int) bool {
 
 func (s *fakeHistorySite) serveVersions(w http.ResponseWriter, q url.Values) {
 	s.versionCalls.Add(1)
+	if s.beforeVersions != nil {
+		s.beforeVersions(q)
+	}
 	if s.failVersion {
 		w.WriteHeader(http.StatusInternalServerError)
 		s.reply(w, map[string]any{"exc": "boom"})
 		return
 	}
-	var filters [][]any
-	if err := json.Unmarshal([]byte(q.Get("filters")), &filters); err != nil {
+	var list [][]any
+	if err := json.Unmarshal([]byte(q.Get("filters")), &list); err != nil {
 		s.t.Errorf("Version filters are not a filter list: %v", err)
 	}
-	var rows []remote.VersionRecord
+	filters := requestFilters(s.t, q)
+	byName := map[string]remote.VersionRecord{}
+	var rows []map[string]any
 	for _, v := range s.versions {
-		if matchesFilters(v, filters) {
-			rows = append(rows, v)
+		row := map[string]any{
+			"name": v.Name, "ref_doctype": v.RefDoctype, "docname": v.Docname, "creation": v.Creation,
+		}
+		if filters.match(row) {
+			byName[v.Name] = v
+			rows = append(rows, row)
 		}
 	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i].Creation != rows[j].Creation {
-			return rows[i].Creation < rows[j].Creation
-		}
-		return rows[i].Name < rows[j].Name
-	})
+	page := pageRows(rows, q)
+	data := make([]remote.VersionRecord, 0, len(page))
+	for _, row := range page {
+		data = append(data, byName[mustString(row["name"])])
+	}
+	s.reply(w, map[string]any{"data": data})
+}
+
+// requestFilters parses a list request's filters; a malformed one fails
+// the test.
+func requestFilters(t *testing.T, q url.Values) siteFilters {
+	t.Helper()
+	filters, err := parseSiteFilters(q.Get("filters"))
+	if err != nil {
+		t.Errorf("filters: %v", err)
+	}
+	return filters
+}
+
+// pageRows orders rows as order_by asks (creation, then name, when it does
+// not say) and returns the page limit_start and limit_page_length select.
+func pageRows(rows []map[string]any, q url.Values) []map[string]any {
+	orderBy := q.Get("order_by")
+	if orderBy == "" {
+		orderBy = "creation asc"
+	}
+	sortSiteRows(rows, orderBy)
 	start, _ := strconv.Atoi(q.Get("limit_start"))
-	size, _ := strconv.Atoi(q.Get("limit_page_length"))
-	if start > len(rows) {
-		start = len(rows)
+	start = min(max(start, 0), len(rows))
+	end := len(rows)
+	if size, err := strconv.Atoi(q.Get("limit_page_length")); err == nil && size > 0 {
+		end = min(start+size, len(rows))
 	}
-	end := min(start+size, len(rows))
-	s.reply(w, map[string]any{"data": rows[start:end]})
+	return rows[start:end]
 }
 
 func (s *fakeHistorySite) serveDocument(w http.ResponseWriter, r *http.Request) {
 	rest, ok := strings.CutPrefix(r.URL.Path, "/api/resource/")
-	if doctype, name, isDoc := strings.Cut(rest, "/"); ok && isDoc && r.Method == http.MethodGet {
+	doctype, name, isDoc := strings.Cut(rest, "/")
+	if ok && !isDoc && r.Method == http.MethodGet && isListProbe(r.URL.Query()) {
+		s.serveListProbe(w, doctype)
+		return
+	}
+	if ok && !isDoc && r.Method == http.MethodGet && s.listed[doctype] {
+		s.reply(w, map[string]any{"data": s.names(doctype)})
+		return
+	}
+	if ok && isDoc && r.Method == http.MethodGet {
 		if s.failWith(w, s.docStatus[doctype+"/"+name]) {
 			return
 		}
@@ -165,99 +235,95 @@ func (s *fakeHistorySite) serveDocument(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNotFound)
 }
 
-// deletedRows answers a Deleted Document list request: a filter list (the
-// replay: deleted_doctype "in", creation bounds; ordered and paged) or a
-// filter dict (the custom DocType check: deleted_doctype only).
-func (s *fakeHistorySite) deletedRows(q url.Values) []map[string]string {
-	var list [][]any
-	var dict map[string]any
-	if err := json.Unmarshal([]byte(q.Get("filters")), &list); err != nil {
-		if err := json.Unmarshal([]byte(q.Get("filters")), &dict); err != nil {
-			s.t.Errorf("Deleted Document filters: %v", err)
-		}
-		var rows []map[string]string
-		for _, d := range s.deleted {
-			if dict["deleted_doctype"] == nil || d["deleted_doctype"] == dict["deleted_doctype"] {
-				rows = append(rows, d)
-			}
-		}
-		return rows
+// listedDocTypes answers the DocType list a fetch asks which of some
+// doctypes the site has ([["name", "in", [...]]]) with the DocType
+// documents the site holds of them.
+func (s *fakeHistorySite) listedDocTypes(q url.Values) []map[string]any {
+	var filters [][]any
+	if err := json.Unmarshal([]byte(q.Get("filters")), &filters); err != nil || len(filters) != 1 ||
+		len(filters[0]) != 3 || filters[0][0] != "name" || filters[0][1] != "in" {
+		s.t.Errorf("unexpected DocType list filters %s", q.Get("filters"))
+		return nil
 	}
-	var rows []map[string]string
-	for _, d := range s.deleted {
-		if s.matchesDeletedFilters(d, list) {
-			rows = append(rows, d)
+	names, _ := filters[0][2].([]any)
+	rows := []map[string]any{}
+	for _, n := range names {
+		if name, _ := n.(string); s.docs["DocType/"+name] != nil {
+			rows = append(rows, map[string]any{"name": name})
 		}
 	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i]["creation"] != rows[j]["creation"] {
-			return rows[i]["creation"] < rows[j]["creation"]
-		}
-		return rows[i]["name"] < rows[j]["name"]
-	})
-	start, _ := strconv.Atoi(q.Get("limit_start"))
-	size, _ := strconv.Atoi(q.Get("limit_page_length"))
-	if start > len(rows) {
-		start = len(rows)
-	}
-	return rows[start:min(start+size, len(rows))]
+	return rows
 }
 
-// mustString and mustList read a filter value; a fixture with the wrong shape
-// is a bug in the test, so they panic.
+// isListProbe reports whether a list request is the probe a pull makes
+// to learn whether the API user can list a DocType: one row, its name.
+func isListProbe(q url.Values) bool {
+	return q.Get("fields") == `["name"]` && q.Get("limit_page_length") == "1"
+}
+
+// serveListProbe answers the list probe for doctype with its listStatus:
+// 403 as a PermissionError, 404 as a DoesNotExistError, unset as 200 with
+// one row.
+func (s *fakeHistorySite) serveListProbe(w http.ResponseWriter, doctype string) {
+	switch status := s.listStatus[doctype]; status {
+	case 0, http.StatusOK:
+		s.reply(w, map[string]any{"data": []map[string]any{{"name": "any"}}})
+	case http.StatusNotFound:
+		w.WriteHeader(status)
+		s.reply(w, map[string]any{"exc_type": "DoesNotExistError"})
+	default:
+		s.failWith(w, status)
+	}
+}
+
+// names lists the names of the site's documents of doctype, sorted, as a
+// list request returns them.
+func (s *fakeHistorySite) names(doctype string) []map[string]any {
+	var names []string
+	for key := range s.docs {
+		if dt, name, _ := strings.Cut(key, "/"); dt == doctype {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	rows := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		rows = append(rows, map[string]any{"name": name})
+	}
+	return rows
+}
+
+// deletedRows answers a Deleted Document list request: its filter list
+// (deleted_doctype, creation bounds, or a name cursor), order and page.
+func (s *fakeHistorySite) deletedRows(q url.Values) []map[string]string {
+	filters := requestFilters(s.t, q)
+	byName := map[string]map[string]string{}
+	var rows []map[string]any
+	for _, d := range s.deleted {
+		row := map[string]any{}
+		for k, v := range d {
+			row[k] = v
+		}
+		if filters.match(row) {
+			byName[d["name"]] = d
+			rows = append(rows, row)
+		}
+	}
+	var out []map[string]string
+	for _, row := range pageRows(rows, q) {
+		out = append(out, byName[mustString(row["name"])])
+	}
+	return out
+}
+
+// mustString reads a fixture value; one with the wrong shape is a bug in
+// the test, so it panics.
 func mustString(v any) string {
 	s, ok := v.(string)
 	if !ok {
 		panic(fmt.Sprintf("filter value %v is not a string", v))
 	}
 	return s
-}
-
-func mustList(v any) []any {
-	l, ok := v.([]any)
-	if !ok {
-		panic(fmt.Sprintf("filter value %v is not a list", v))
-	}
-	return l
-}
-
-// matchesDeletedFilters applies the replay's Deleted Document filter list to
-// one row.
-func (s *fakeHistorySite) matchesDeletedFilters(d map[string]string, list [][]any) bool {
-	ok := true
-	for _, f := range list {
-		field, op := mustString(f[1]), mustString(f[2])
-		got := d[field]
-		switch op {
-		case "in":
-			in := false
-			for _, v := range mustList(f[3]) {
-				in = in || v == got
-			}
-			ok = ok && in
-		case ">":
-			ok = ok && got > mustString(f[3])
-		case "<=":
-			ok = ok && got <= mustString(f[3])
-		default:
-			s.t.Errorf("unexpected Deleted Document filter %v", f)
-		}
-	}
-	return ok
-}
-
-// matchesFilters applies [doctype, field, op, value] filters the way the
-// site would; creation values compare as fixed-width datetime strings.
-func matchesFilters(v remote.VersionRecord, filters [][]any) bool {
-	for _, f := range filters {
-		field, op, value := mustString(f[1]), mustString(f[2]), mustString(f[3])
-		got := map[string]string{"ref_doctype": v.RefDoctype, "creation": v.Creation}[field]
-		ok := map[string]bool{"=": got == value, ">": got > value, "<=": got <= value}[op]
-		if !ok {
-			return false
-		}
-	}
-	return true
 }
 
 // historyRepo is a weg remote clone directory with one committed export.
@@ -307,9 +373,7 @@ func newHistoryRepoIn(t *testing.T, site *fakeHistorySite, lastSync time.Time, b
 		t.Fatal(err)
 	}
 	eng := newTestEngine(t)
-	if err := eng.writeAllEntities(dir, base, filepath.Join(dir, "modules.txt")); err != nil {
-		t.Fatal(err)
-	}
+	writeEntities(t, dir, base)
 	gitRun(t, dir, "add", "-A")
 	gitRun(t, dir, "commit", "-q", "-m", "chore(sync): scheduled export")
 	return &historyRepo{t: t, root: root, dir: dir, site: site, config: cfg, eng: eng}
@@ -322,34 +386,75 @@ func (r *historyRepo) pull(until time.Time, current []remote.Entity) error {
 }
 
 // pullContext runs the history pipeline once, under ctx, with the
-// repository's own writer only.
+// repository's own writer only, onto the export's site branch. The config's
+// last_sync then follows site.toml, where only a pull that lands moves it.
 func (r *historyRepo) pullContext(ctx context.Context, until time.Time, result *remote.FetchResult) error {
 	r.t.Helper()
 	client := remote.NewClient(r.site.server.URL, "key", "secret")
 	cfg := r.config
-	return r.eng.reconstructHistory(ctx, historyRun{
+	site, err := r.eng.openSiteRef(ctx, r.dir, cfg)
+	if err != nil {
+		return err
+	}
+	fetcher := history.NewFetcher(client, cfg)
+	loc, _, err := r.eng.siteLocation(ctx, fetcher, cfg.Sync.LastSync)
+	if err != nil {
+		return err
+	}
+	err = r.eng.reconstructHistory(ctx, historyRun{
 		dir:           r.dir,
 		siteURL:       cfg.Site.URL,
-		modulesFile:   filepath.Join(r.dir, "modules.txt"),
-		fetcher:       history.NewFetcher(client, cfg),
+		config:        cfg,
+		site:          site,
+		fetcher:       fetcher,
 		result:        result,
+		location:      loc,
 		since:         cfg.Sync.LastSync,
 		until:         until,
 		fromCommitted: true,
-		recordSync: func() (func(), error) {
-			prev := cfg.Sync.LastSync
-			cfg.Sync.LastSync = until
-			restore := func() {
-				cfg.Sync.LastSync = prev
-				if err := cfg.Save(r.dir); err != nil {
-					r.t.Errorf("restore last_sync: %v", err)
-				}
-			}
-			return restore, cfg.Save(r.dir)
-		},
 	})
+	if saved, loadErr := remote.LoadSiteConfig(r.dir); loadErr == nil {
+		cfg.Sync.LastSync = saved.Sync.LastSync
+	}
+	return err
 }
 
+// snapshotPull runs a snapshot pull (--no-history) of result at until in
+// the export, as the command does from inside it.
+func (r *historyRepo) snapshotPull(until time.Time, result *remote.FetchResult) error {
+	r.t.Helper()
+	r.t.Chdir(r.dir)
+	eng := newTestEngine(r.t)
+	site, err := eng.openSiteRef(r.t.Context(), ".", r.config)
+	if err != nil {
+		return err
+	}
+	fetcher := history.NewFetcher(remote.NewClient(r.site.server.URL, "key", "secret"), r.config)
+	return eng.pullSnapshot(r.t.Context(), ".", r.config, site,
+		&fetched{fetcher: fetcher, result: result, syncedAt: until}, "")
+}
+
+// writeEntities writes entities and their modules.txt into the export at
+// dir, as a pull leaves them.
+func writeEntities(t *testing.T, dir string, entities []remote.Entity) {
+	t.Helper()
+	mods := make(map[string]bool)
+	for _, ent := range entities {
+		if err := export.WriteEntity(dir, ent); err != nil {
+			t.Fatal(err)
+		}
+		mods[ent.Module] = true
+	}
+	if len(entities) > 0 {
+		if err := export.WriteModules(filepath.Join(dir, export.ModulesFile), mods); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// loggedCommit is a commit as a scenario reads it. files are the files it
+// changes, a sibling file counted as its document's JSON: they name the
+// documents a commit changes. sibling_test.go checks the sibling files.
 type loggedCommit struct {
 	sha, author, authorDate, committerDate, subject string
 	files                                           []string
@@ -362,8 +467,26 @@ func (r *historyRepo) log(since string) []loggedCommit {
 		meta := strings.Split(gitRun(r.t, r.dir, "log", "-1", "--format=%an%x00%aI%x00%cI%x00%s", sha), "\x00")
 		files := strings.Fields(gitRun(r.t, r.dir, "diff-tree", "-r", "--relative", "--no-commit-id", "--name-only", sha+"^",
 			sha))
-		out = append(out, loggedCommit{sha, meta[0], meta[1], meta[2], meta[3], files})
+		out = append(out, loggedCommit{sha, meta[0], meta[1], meta[2], meta[3], documentsOf(files)})
 	}
+	return out
+}
+
+// documentsOf returns files, sorted, with each sibling file replaced by its
+// document's JSON path, once.
+func documentsOf(files []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, f := range files {
+		if doc, ok := export.EntityOfSibling(f); ok {
+			f = doc
+		}
+		if !seen[f] {
+			seen[f] = true
+			out = append(out, f)
+		}
+	}
+	sort.Strings(out)
 	return out
 }
 
@@ -570,19 +693,20 @@ func checkReconstructLog(t *testing.T, got []loggedCommit, fx *reconstructFixtur
 func checkReconstructDocuments(t *testing.T, got []loggedCommit, fx *reconstructFixture) {
 	t.Helper()
 	repo := fx.repo
-	if s := repo.show(got[0].sha, fx.scriptPath); s != marshalExport(t, copyDoc(fx.script, "script", "x = 2\ny = 2\n")) {
+	first := copyDoc(fx.script, "script", "x = 2\ny = 2\n")
+	if s := repo.showDoc(got[0].sha, fx.scriptPath); s != exportedJSON(t, fx.scriptPath, first) {
 		t.Errorf("first script commit is not the whole document:\n%s", s)
 	}
-	if s := repo.show(got[3].sha, fx.scriptPath); s != marshalExport(t, fx.scriptNow) {
+	if s := repo.showDoc(got[3].sha, fx.scriptPath); s != exportedJSON(t, fx.scriptPath, fx.scriptNow) {
 		t.Errorf("last script commit is not the current document:\n%s", s)
 	}
-	if s := repo.show(got[1].sha, fx.cfPath); s != marshalExport(t, fx.cfNow) {
+	if s := repo.showDoc(got[1].sha, fx.cfPath); s != exportedJSON(t, fx.cfPath, fx.cfNow) {
 		t.Errorf("custom field commit:\n%s", s)
 	}
-	if s := repo.show(got[2].sha, fx.psPath); s != marshalExport(t, fx.psNow) {
+	if s := repo.showDoc(got[2].sha, fx.psPath); s != exportedJSON(t, fx.psPath, fx.psNow) {
 		t.Errorf("property setter commit:\n%s", s)
 	}
-	if s := repo.show(got[4].sha, fx.csPath); s != marshalExport(t, fx.cs) {
+	if s := repo.showDoc(got[4].sha, fx.csPath); s != exportedJSON(t, fx.csPath, fx.cs) {
 		t.Errorf("creation commit:\n%s", s)
 	}
 }
@@ -610,7 +734,7 @@ func TestReconstructHistoryPullFetchFailure(t *testing.T) {
 	if len(log) != 1 || !strings.HasPrefix(log[0].subject, "chore(sync): snapshot pull") {
 		t.Fatalf("want one snapshot commit, got %+v", log)
 	}
-	if s := repo.show("HEAD", path); s != marshalExport(t, now[0].Data) {
+	if s := repo.showDoc("HEAD", path); s != exportedJSON(t, path, now[0].Data) {
 		t.Errorf("snapshot does not hold the current state:\n%s", s)
 	}
 }
@@ -659,8 +783,11 @@ func TestReconstructHistoryPullUnknownTimeZone(t *testing.T) {
 	}
 }
 
-// A git failure while replaying stops the pull before the reconcile commit
-// and before last_sync is written, instead of being ignored.
+// A git failure is not ignored. The replay goes to the site branch and
+// never touches the index, so a stale index lock first stops the merge
+// that brings the site branch in: the pull fails, HEAD and the working
+// tree's site.toml are as they were, and the site branch holds the pulled
+// commits, as after a git fetch.
 func TestReconstructHistoryPullGitFailure(t *testing.T) {
 	site := newFakeHistorySite(t)
 	script := map[string]any{"doctype": "Server Script", "name": "Calc", "script": "x = 1"}
@@ -686,8 +813,15 @@ func TestReconstructHistoryPullGitFailure(t *testing.T) {
 		t.Fatalf("pull error = %v, want the git failure", err)
 	}
 	removeAll(t, filepath.Join(repo.dir, ".git", "index.lock"))
+	e, ok := errors.AsType[*errs.Error](err)
+	if !ok || e.Code != errs.CodeGit || !strings.Contains(e.Message, "git merge") {
+		t.Errorf("pull error = %v, want a git failure saying how to merge the site branch", err)
+	}
 	if head := gitRun(t, repo.dir, "rev-parse", "HEAD"); head != baseSHA {
 		t.Errorf("HEAD moved to %s despite the failure", head)
+	}
+	if n := gitRun(t, repo.dir, "rev-list", "--count", baseSHA+"..weg/site/test"); n != "2" {
+		t.Errorf("the site branch holds %s commits past the start, want the replayed one and the reconcile", n)
 	}
 	if after, _ := os.ReadFile(filepath.Join(repo.dir, ".weg", "site.toml")); string(after) != string(siteToml) {
 		t.Errorf("last_sync was written despite the failure")
@@ -712,7 +846,6 @@ func TestReadCommittedFiles(t *testing.T) {
 	write("custom/doctype/g/g.json", "{}")
 	write(".weg/site.toml", "x")
 	write(".weg/cache.json", "{}")
-	write("weg_workspace/a.json", "{}")
 	write("notes.txt", "x")
 	gitRun(t, dir, "add", "-A")
 	gitRun(t, dir, "commit", "-q", "-m", "base")
@@ -753,10 +886,12 @@ func TestFormatGitDate(t *testing.T) {
 	}
 }
 
-// A failure partway through the replay rolls the commits it made back, so
-// a rerun starts from the same committed export and replays the window once,
-// instead of replaying it again on top of its own partial result.
-func TestReconstructHistoryPullRollsBackPartialReplay(t *testing.T) {
+// A pull that fails leaves the export as it was, so a rerun starts from
+// the same committed export and replays the window once, instead of
+// replaying it again on top of a partial result. Here an untracked file in
+// a directory where the site adds a document stops the pull (exit 3)
+// after the whole window was streamed; nothing of it is kept.
+func TestReconstructHistoryPullFailedPullLeavesExportUnchanged(t *testing.T) {
 	site := newFakeHistorySite(t)
 	calc := map[string]any{"doctype": "Server Script", "name": "Calc", "script": "x = 1"}
 	calcPath := "projects/server_script/calc.json"
@@ -784,13 +919,18 @@ func TestReconstructHistoryPullRollsBackPartialReplay(t *testing.T) {
 
 	// Something in the way of the second commit's file.
 	blocker := filepath.Join(repo.dir, newPath)
-	mkdirAll(t, filepath.Join(blocker, "x"))
+	mkdirAll(t, blocker)
+	writeFile(t, filepath.Join(blocker, "x"), []byte("mine\n"))
 	until := time.Date(2026, 10, 21, 5, 0, 0, 0, time.UTC)
-	if err := repo.pull(until, now); err == nil {
-		t.Fatal("pull succeeded despite the blocked path")
+	err := repo.pull(until, now)
+	if errs.ExitCode(err) != errs.ExitRefused {
+		t.Fatalf("pull error = %v, want a refusal for the blocked path", err)
 	}
 	if head := gitRun(t, repo.dir, "rev-parse", "HEAD"); head != baseSHA {
-		t.Fatalf("HEAD = %s, want the replay rolled back to %s", head, baseSHA)
+		t.Fatalf("HEAD = %s, want it left at %s", head, baseSHA)
+	}
+	if refs := gitRun(t, repo.dir, "for-each-ref", "refs/heads/weg", "refs/weg"); refs != "" {
+		t.Fatalf("the failed pull left refs behind:\n%s", refs)
 	}
 	// The export is back as committed: no replayed content left in the
 	// working tree or the index, last_sync unchanged.
@@ -840,24 +980,11 @@ func TestReconstructHistoryPullKeepsStagedWorkOutOfReplay(t *testing.T) {
 	if len(log) == 0 || log[0].author != "A" || strings.Join(log[0].files, ",") != path {
 		t.Fatalf("replayed commit = %+v, want only %s", log, path)
 	}
-}
-
-// commitFinal puts the previous sync state back when the final commit fails,
-// so the next run covers the same window.
-func TestCommitFinalRestoresSyncOnFailure(t *testing.T) {
-	dir := t.TempDir()
-	gitRun(t, dir, "init", "-q")
-	writeFile(t, filepath.Join(dir, "a.txt"), []byte("a"))
-	writeFile(t, filepath.Join(dir, ".git", "index.lock"), nil)
-
-	restored := false
-	run := historyRun{dir: dir, recordSync: func() (func(), error) {
-		return func() { restored = true }, nil
-	}}
-	if err := commitFinal(t.Context(), newTestEngine(t).git, run, "", "msg"); err == nil {
-		t.Fatal("commitFinal succeeded with a locked index")
+	// Nor does the reconcile commit take it in: it stays staged.
+	if repo.inHead("HEAD", "notes.txt") {
+		t.Error("notes.txt was committed by the pull")
 	}
-	if !restored {
-		t.Fatal("sync state was not restored")
+	if st := gitRun(t, repo.dir, "status", "--porcelain", "--", "notes.txt"); st != "A  notes.txt" {
+		t.Errorf("status of notes.txt = %q, want it still staged", st)
 	}
 }

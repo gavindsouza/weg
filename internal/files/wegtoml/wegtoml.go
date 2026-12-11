@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -29,6 +30,19 @@ type Config struct {
 	Apps     map[string]AppSettings `toml:"apps"`
 	Sites    []SiteConfig           `toml:"sites"`
 	Services ServicesConfig         `toml:"services"`
+
+	// project is the app layout's own app, read from pyproject.toml; see
+	// ProjectApp.
+	project string
+}
+
+// ProjectApp returns the project's own app in an app layout: the [project]
+// name of the pyproject.toml that holds [tool.weg], as a module, in lower
+// case with "-" as "_" ("My-App" is my_app). A site may name it without an
+// [apps] table for it. It is empty for weg.toml and for a pyproject.toml
+// without [tool.weg] or without a name.
+func (c Config) ProjectApp() string {
+	return c.project
 }
 
 // FrappeSettings contains Frappe framework configuration.
@@ -87,6 +101,9 @@ type WebConfig struct {
 }
 
 type pyproject struct {
+	Project struct {
+		Name string `toml:"name"`
+	} `toml:"project"`
 	Tool struct {
 		Weg Config `toml:"weg"`
 	} `toml:"tool"`
@@ -114,14 +131,33 @@ func Decode(name string, src []byte) (Config, error) {
 	if err != nil {
 		return Config{}, parseError(file, err)
 	}
+	if prefix != "" && md.IsDefined("tool", "weg") {
+		cfg.project = strings.ReplaceAll(strings.ToLower(pyp.Project.Name), "-", "_")
+	}
 	for _, key := range md.Undecoded() {
 		dotted := key.String()
 		if prefix != "" && dotted != prefix && !strings.HasPrefix(dotted, prefix+".") {
 			continue
 		}
+		if legacyKey(dotted, prefix) {
+			continue
+		}
 		return Config{}, errs.Usage(errs.CodeConfig, fmt.Sprintf("%s: unknown key %s", file, dotted))
 	}
 	return cfg, nil
+}
+
+// legacyKey reports whether dotted, a key outside the schema, belongs to the
+// [bench] table that weg init, weg convert and the new-app template write.
+// It is the one rule for that table: every reader that decodes the whole
+// file skips these keys, in weg.toml at the top level and in a pyproject
+// under prefix. Keys such as benchx are not covered.
+func legacyKey(dotted, prefix string) bool {
+	table := "bench"
+	if prefix != "" {
+		table = prefix + "." + table
+	}
+	return dotted == table || strings.HasPrefix(dotted, table+".")
 }
 
 func parseError(file string, err error) error {
@@ -147,6 +183,78 @@ func Load(path string) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// LoadSites reads only the [[sites]] entries of the file at path. Unlike Load
+// it ignores every other table, so a weg.toml that still carries the legacy
+// [bench] table, which weg init and weg convert write, can still name its
+// sites. Unknown keys inside an entry are still errors. The [bench] rule
+// itself lives in legacyKey.
+func LoadSites(path string) ([]SiteConfig, error) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errs.Failure(errs.CodeConfig, "read "+filepath.Base(path), err)
+	}
+	file := filepath.Base(path)
+	var (
+		sites struct {
+			Sites []SiteConfig `toml:"sites"`
+		}
+		pyp struct {
+			Tool struct {
+				Weg struct {
+					Sites []SiteConfig `toml:"sites"`
+				} `toml:"weg"`
+			} `toml:"tool"`
+		}
+		md     toml.MetaData
+		prefix = "sites"
+	)
+	if file == pyprojectFile {
+		md, err = toml.NewDecoder(bytes.NewReader(src)).Decode(&pyp)
+		sites.Sites = pyp.Tool.Weg.Sites
+		prefix = "tool.weg.sites"
+	} else {
+		md, err = toml.NewDecoder(bytes.NewReader(src)).Decode(&sites)
+	}
+	if err != nil {
+		return nil, parseError(file, err)
+	}
+	for _, key := range md.Undecoded() {
+		if dotted := key.String(); strings.HasPrefix(dotted, prefix+".") {
+			return nil, errs.Usage(errs.CodeConfig, fmt.Sprintf("%s: unknown key %s", file, dotted))
+		}
+	}
+	return sites.Sites, nil
+}
+
+// AppOrder returns the names under [apps] in the order the file at path
+// lists them. Config.Apps is a map, so this is the one place that order
+// survives; apps.txt and the install order follow it. It checks no values.
+func AppOrder(path string) ([]string, error) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errs.Failure(errs.CodeConfig, "read "+filepath.Base(path), err)
+	}
+	file := filepath.Base(path)
+	prefix := []string{"apps"}
+	if file == pyprojectFile {
+		prefix = []string{"tool", "weg", "apps"}
+	}
+	var doc map[string]any
+	md, err := toml.NewDecoder(bytes.NewReader(src)).Decode(&doc)
+	if err != nil {
+		return nil, parseError(file, err)
+	}
+	// An app written with dotted keys (erpnext.url = ...) has no key of
+	// its own, only its fields', so every key below the prefix names one.
+	var names []string
+	for _, key := range md.Keys() {
+		if len(key) > len(prefix) && slices.Equal(key[:len(prefix)], prefix) && !slices.Contains(names, key[len(prefix)]) {
+			names = append(names, key[len(prefix)])
+		}
+	}
+	return names, nil
 }
 
 // Encode renders cfg as a fresh weg.toml. It does not keep comments; edits to

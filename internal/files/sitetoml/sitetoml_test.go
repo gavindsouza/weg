@@ -27,9 +27,10 @@ func newSample() *Config {
 			Frappe:   Frappe{Version: "16.0.0"},
 			Apps:     map[string]App{"erpnext": {Version: "16.0.0"}},
 		},
+		Scope: Scope{Modules: []string{"Custom", "Selling"}},
 		Modules: map[string]Module{
-			"Selling": {App: "erpnext", Sync: true},
-			"_":       {App: "_site", Sync: true},
+			"Selling": {App: "erpnext"},
+			"_":       {App: "_site"},
 		},
 		Sync: Sync{
 			LastSync: time.Date(2026, 1, 3, 4, 5, 6, 0, zone),
@@ -99,6 +100,9 @@ func TestSaveMatchesEncoder(t *testing.T) {
 	if !bytes.Equal(got, want.Bytes()) {
 		t.Errorf("Save wrote\n%s\nwant\n%s", got, want.Bytes())
 	}
+	if encoded, encErr := c.Encode(); encErr != nil || !bytes.Equal(encoded, got) {
+		t.Errorf("Encode = %q, %v; want the bytes Save wrote", encoded, encErr)
+	}
 	if !bytes.Contains(got, []byte("cloned_at = 2026-01-02T03:04:05+01:00\n")) {
 		t.Errorf("cloned_at is not a TOML datetime:\n%s", got)
 	}
@@ -145,6 +149,8 @@ func TestLoadRejectsUnknownKeys(t *testing.T) {
 		{"nested", "[sync.entities]\ndoctype = true\ndoctypes = true\n", "sync.entities.doctypes"},
 		{"in a map entry", "[modules.Selling]\napp = \"erpnext\"\nsynced = true\n", "modules.Selling.synced"},
 		{"unknown table", "[sync.include]\npatterns = []\n", "sync.include"},
+		// The per-module sync flag is gone: [scope] modules replaces it.
+		{"dropped module sync", "[modules.Selling]\napp = \"erpnext\"\nsync = false\n", "modules.Selling.sync"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -171,10 +177,28 @@ func TestLoadRejectsUnknownKeys(t *testing.T) {
 	}
 }
 
-func TestEnabled(t *testing.T) {
-	e := Entities{Report: true}
-	if !e.Enabled("report") || e.Enabled("doctype") || e.Enabled("unknown") {
-		t.Errorf("Enabled with only report on: report=%v doctype=%v unknown=%v",
-			e.Enabled("report"), e.Enabled("doctype"), e.Enabled("unknown"))
+// last_sync is where the next pull's window starts, and a site's Version
+// times carry microseconds: Encode and Load keep them, so a Version at the
+// last window's end is not fetched again nor one just after it skipped.
+func TestLastSyncKeepsMicroseconds(t *testing.T) {
+	dir := t.TempDir()
+	c := newSample()
+	c.Sync.LastSync = time.Date(2026, 10, 20, 7, 30, 35, 288949000, time.FixedZone("CEST", 2*3600))
+	if err := c.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	data, err := c.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte("last_sync = 2026-10-20T07:30:35.288949+02:00\n")) {
+		t.Errorf("last_sync encoded without its microseconds:\n%s", data)
+	}
+	got, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Sync.LastSync.Equal(c.Sync.LastSync) {
+		t.Errorf("last_sync loaded as %s, want %s", got.Sync.LastSync, c.Sync.LastSync)
 	}
 }

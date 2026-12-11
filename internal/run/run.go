@@ -7,6 +7,18 @@
 // exists, and only the group this package started; processes are never
 // selected by name.
 //
+// Because the group is new, a Ctrl-C typed at the terminal reaches weg and
+// not the child, and the child cannot read the terminal. The one exception
+// is a Cmd with Foreground set whose standard input is the terminal weg runs
+// in the foreground of: its group takes the terminal until it exits, so an
+// interactive child such as a console or a shell reads what is typed and
+// receives Ctrl-C itself. Weg's group gets the terminal back on every path.
+//
+// A Cmd with Session set starts as the leader of a new session instead, for
+// a daemon that must outlive weg: no hangup from weg's terminal and no
+// Ctrl-C typed there reaches it. Its session id and process group id are
+// both its pid.
+//
 // Stream starts a process with a pipe on its standard input, for a caller
 // that feeds one long-lived process instead of starting one per item. That
 // process gets its own process group like every other, so a Ctrl-C typed at
@@ -21,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"syscall"
 )
@@ -40,6 +53,19 @@ type Cmd struct {
 	// Stdout and Stderr nil discard the output.
 	Stdout io.Writer
 	Stderr io.Writer
+	// ExtraFiles become descriptors 3, 4, ... in the child. The caller
+	// owns them and closes its own copies; run closes none of them.
+	ExtraFiles []*os.File
+	// Foreground hands the terminal to the child's group while it runs,
+	// when Stdin is a terminal whose foreground group is weg's own.
+	// Otherwise it changes nothing. Stream refuses it.
+	Foreground bool
+	// Session starts the child as the leader of a new session, so it has
+	// no controlling terminal and outlives the terminal weg runs in. When
+	// Stdin is a terminal, that terminal becomes the child's controlling
+	// terminal, which fails when it already belongs to another session.
+	// Session with Foreground is an error.
+	Session bool
 }
 
 // Runner starts processes.
@@ -77,10 +103,11 @@ type Process interface {
 }
 
 // ExitError reports a process that exited with a non-zero status. Code is
-// -1 when a signal ended it.
+// -1 when a signal ended it, and Signal then names that signal.
 type ExitError struct {
 	Name   string
 	Code   int
+	Signal syscall.Signal
 	Stderr []byte
 
 	err error

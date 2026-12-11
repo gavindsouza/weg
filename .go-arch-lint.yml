@@ -1,13 +1,15 @@
 # Layer map, checked by go-arch-lint (make arch).
 #
-#   0  errs, fsutil, iostreams, frappe/compat
-#   1  run, result
+#   0  errs, fsutil, iostreams, frappe/compat, build
+#   1  run, result, remote/progress
 #   2  project, creds, files/*
 #   3  frappe, remote/site, remote/gitx
-#   4  remote/export, services, toolchain, selfupdate
-#   5  remote/history, remote/workspace
+#   4  remote/export, frappe/target, services, toolchain, selfupdate, scaffold
+#   5  remote/history, remote/sitebranch
 #   6  remote/pull, remote/push, env
-#   7  cli/cmdutil, cli/*
+#   7  cli/cmdutil, cli/root, cli/version, cli/self, cli/*
+#      (cli/shell: shell-access commands; cli/root mounts the other groups)
+#   top  cli, which only main depends on
 #
 # docs/adr/0019 records why export sits below history.
 #
@@ -17,10 +19,8 @@
 # not exist. A Go file outside every component fails the check, so new code
 # cannot land unmapped.
 #
-# Only the bridge (internal/cli), and a component whose packages are all on
-# legacy.txt, may list legacy in mayDependOn; scripts/legacy.sh check
-# enforces it, and a component drops legacy in the change that takes its
-# packages off the list.
+# legacy.txt is empty and there is no legacy component: no component may
+# list legacy in mayDependOn, and scripts/legacy.sh check enforces it.
 # Vendor imports are confined by depguard in .golangci.yml, not here.
 version: 3
 workdir: .
@@ -37,6 +37,9 @@ components:
   main:
     in: .
 
+  build:
+    in: internal/build
+
   errs:
     in: internal/errs
 
@@ -46,7 +49,7 @@ components:
   iostreams:
     in: internal/iostreams
 
-  # Not internal/frappe/**: internal/frappe is a layer 3 package later.
+  # Not internal/frappe/**: internal/frappe is the layer 3 component below.
   compat:
     in: internal/frappe/compat
 
@@ -62,6 +65,55 @@ components:
   cli:
     in: internal/cli
 
+  # The remote command group, built as Factory constructors.
+  cliremote:
+    in: internal/cli/remote
+
+  # The top-level shell-access commands (call, doc, db, py, exec, bench).
+  clishell:
+    in: internal/cli/shell
+
+  # The db command group.
+  clidb:
+    in: internal/cli/db
+
+  # The doc command group.
+  clidoc:
+    in: internal/cli/doc
+
+  # The service commands: start, stop, restart, status and logs.
+  cliservices:
+    in: internal/cli/services
+
+  # The sync command.
+  clienv:
+    in: internal/cli/env
+
+  # The site command group.
+  clisite:
+    in: internal/cli/site
+
+  # The commands that create a project: new.
+  cliproject:
+    in: internal/cli/project
+
+  # The test command.
+  cliapptest:
+    in: internal/cli/apptest
+
+  # The version command.
+  cliversion:
+    in: internal/cli/version
+
+  # The self command group.
+  cliself:
+    in: internal/cli/self
+
+  # The root command: global flags, help groups, completion and the usage
+  # rules. It mounts every command group, so only cli may depend on it.
+  cliroot:
+    in: internal/cli/root
+
   sitetoml:
     in: internal/files/sitetoml
 
@@ -74,6 +126,26 @@ components:
   state:
     in: internal/files/state
 
+  # process-compose.yaml codec; the only package that touches YAML.
+  compose:
+    in: internal/files/compose
+
+  # .weg/run/procs.json: the process groups a bench started.
+  procs:
+    in: internal/files/procs
+
+  # devbox.json codec that keeps keys weg does not manage.
+  devbox:
+    in: internal/files/devbox
+
+  # site_config.json and common_site_config.json merge and copy.
+  siteconfig:
+    in: internal/files/siteconfig
+
+  # pyproject.toml reader for the version change preflight.
+  pyproject:
+    in: internal/files/pyproject
+
   project:
     in: internal/project
 
@@ -84,6 +156,29 @@ components:
   # Service that never answers. It imports no project package.
   creds-stall:
     in: internal/creds/testdata/stall
+
+  # The local Frappe path: launches the embedded helper in a bench's
+  # Python. The exact path keeps compat a component of its own.
+  frappe:
+    in: internal/frappe
+
+  # Shell access's target: the local helper or a site's REST API behind
+  # one interface. The exact path keeps it apart from frappe.
+  frappetarget:
+    in: internal/frappe/target
+
+  # Runs a bench's processes under process-compose on a unix socket.
+  services:
+    in: internal/services
+
+  # Installs pinned devbox and uv, and replaces weg itself with a verified
+  # release. One of the packages allowed net/http.
+  toolchain:
+    in: [internal/toolchain, internal/selfupdate]
+
+  # Renders new projects and the [tool.weg] block from embedded templates.
+  scaffold:
+    in: internal/scaffold
 
   site:
     in: internal/remote/site
@@ -97,66 +192,26 @@ components:
   history:
     in: internal/remote/history
 
-  workspace:
-    in: internal/remote/workspace
+  sitebranch:
+    in: internal/remote/sitebranch
+
+  # A fake Frappe site for tests; only tests import it, and it imports no
+  # project package.
+  sitetest:
+    in: internal/remote/site/sitetest
+
+  progress:
+    in: internal/remote/progress
 
   pull:
     in: internal/remote/pull
 
-  # go-arch-lint maps whole packages. A legacy.txt directory entry becomes
-  # the directory and its subtree. A legacy file inside a package that also
-  # holds strict code is not listed: golangci-lint and deadcode exempt it,
-  # and the package stays strict here. A package whose every non-test file
-  # is a legacy file entry is a legacy package and is listed by directory.
-  legacy:
-    in:
-      # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
-      - internal/config
-      - internal/config/**
-      - cmd/remote
-      - cmd/remote/**
-      - cmd/api
-      - cmd/api/**
-      - cmd/bench
-      - cmd/bench/**
-      - cmd/db
-      - cmd/db/**
-      - cmd/doc
-      - cmd/doc/**
-      - cmd/doctype
-      - cmd/doctype/**
-      - internal/api
-      - internal/api/**
-      - cmd
-      - cmd/app
-      - cmd/app/**
-      - cmd/log
-      - cmd/log/**
-      - cmd/site
-      - cmd/site/**
-      - internal/apps
-      - internal/apps/**
-      - internal/runtime
-      - internal/runtime/**
-      - internal/services
-      - internal/services/**
-      - internal/state
-      - internal/state/**
-      - tools
-      - tools/**
-      - internal/completion
-      - internal/completion/**
-      - internal/errors
-      - internal/errors/**
-      - internal/output
-      - internal/output/**
-      - internal/prompt
-      - internal/prompt/**
-      - internal/testutil
-      - internal/testutil/**
-      - tests
-      - tests/**
-      # END GENERATED legacy paths
+  push:
+    in: internal/remote/push
+
+  # The reconcile engine: reads weg.toml and state, plans and applies sync.
+  env:
+    in: internal/env
 
 deps:
   fsutil:
@@ -200,6 +255,25 @@ deps:
     mayDependOn:
       - errs
       - fsutil
+  compose:
+    mayDependOn:
+      - errs
+      - fsutil
+  procs:
+    mayDependOn:
+      - errs
+      - fsutil
+  devbox:
+    mayDependOn:
+      - errs
+      - fsutil
+  siteconfig:
+    mayDependOn:
+      - errs
+      - fsutil
+  pyproject:
+    mayDependOn:
+      - errs
   project:
     mayDependOn:
       - errs
@@ -209,6 +283,13 @@ deps:
       - errs
       - fsutil
       - credtoml
+  frappe:
+    mayDependOn:
+      - errs
+      - fsutil
+      - run
+      - project
+      - wegtoml
   site:
     mayDependOn:
       - errs
@@ -232,6 +313,39 @@ deps:
       - fsutil
       - site
       - gitx
+  services:
+    mayDependOn:
+      - errs
+      - fsutil
+      - run
+      - compat
+      - wegtoml
+      - compose
+      - procs
+  # Installs only what it verified; never runs Nix.
+  toolchain:
+    mayDependOn:
+      - errs
+      - fsutil
+      - run
+  scaffold:
+    mayDependOn:
+      - errs
+      - fsutil
+      - run
+      - compat
+      - project
+      - wegtoml
+      - pyproject
+      - siteconfig
+  frappetarget:
+    mayDependOn:
+      - errs
+      - frappe
+      - site
+      - creds
+      - project
+      - run
   history:
     mayDependOn:
       - errs
@@ -243,10 +357,11 @@ deps:
       - site
       - gitx
       - export
-  workspace:
+  sitebranch:
     mayDependOn:
       - errs
-      - fsutil
+      - site
+      - gitx
       - export
   pull:
     mayDependOn:
@@ -260,11 +375,167 @@ deps:
       - gitx
       - export
       - history
-      - workspace
+      - sitebranch
+      - progress
       - creds
       - project
-  # The bridge: the one strict component that may reach legacy code. It
-  # mounts the legacy command tree until phase 13 drains it.
+  # Push sits beside pull and never imports it.
+  push:
+    mayDependOn:
+      - errs
+      - fsutil
+      - iostreams
+      - run
+      - result
+      - creds
+      - project
+      - site
+      - gitx
+      - export
+      - history
+      - sitebranch
+      - progress
+  cliremote:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - compat
+      - run
+      - result
+      - creds
+      - project
+      - site
+      - gitx
+      - export
+      - history
+      - sitebranch
+      - progress
+      - pull
+      - push
+  clidoc:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - frappe
+      - frappetarget
+  clidb:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - frappe
+  clishell:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - frappe
+      - frappetarget
+  env:
+    mayDependOn:
+      - errs
+      - fsutil
+      - run
+      - compat
+      - project
+      - wegtoml
+      - state
+      - compose
+      - devbox
+      - siteconfig
+      - procs
+      - pyproject
+      - frappe
+      - services
+      - site
+      - toolchain
+  cliservices:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - project
+      - wegtoml
+      - state
+      - compat
+      - frappe
+      - services
+      - env
+  clisite:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - project
+      - wegtoml
+      - state
+      - frappe
+      - services
+      - env
+  clienv:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - project
+      - wegtoml
+      - state
+      - compat
+      - frappe
+      - services
+      - env
+  cliproject:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - compat
+      - fsutil
+      - project
+      - wegtoml
+      - state
+      - frappe
+      - services
+      - env
+      - clienv
+      - toolchain
+      - scaffold
+  cliapptest:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - compat
+      - fsutil
+      - project
+      - wegtoml
+      - state
+      - frappe
+      - services
+      - env
+      - clienv
+      - siteconfig
+      - scaffold
+  # The entry point main calls: it builds the real Factory, runs the root
+  # command and maps the outcome to the exit status.
   cli:
     mayDependOn:
       - cmdutil
@@ -272,11 +543,41 @@ deps:
       - iostreams
       - run
       - compat
+      - toolchain
+      - build
+      - cliroot
+  cliversion:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
       - result
-      - fsutil
-      - legacy
-  legacy:
-    anyProjectDeps: true
+  cliself:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - run
+      - toolchain
+  # env only for --site completion, which reads the project's config.
+  cliroot:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - run
+      - env
+      - cliremote
+      - clishell
+      - clidb
+      - clidoc
+      - cliservices
+      - clienv
+      - clisite
+      - cliproject
+      - cliapptest
+      - cliversion
+      - cliself
   main:
     mayDependOn:
       - cli

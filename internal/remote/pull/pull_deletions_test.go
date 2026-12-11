@@ -4,6 +4,7 @@ Copyright © 2025 Gavin <me@gavv.in>
 package pull
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
 )
@@ -59,8 +61,7 @@ func (r *historyRepo) inHead(rev, path string) bool {
 // removed, a Custom Field's row is dropped from its DocType file, and the
 // file goes once its last row is deleted. A deletion of something the
 // export never held is skipped, as are trash rows outside the window and
-// of entity types that are not synced. The module's sync flag does not
-// matter here: the site says who deleted the document.
+// of entity types that are not synced.
 func TestPullReplaysDeletions(t *testing.T) {
 	for _, sub := range []string{"", "catalog"} {
 		t.Run("dir="+sub, func(t *testing.T) {
@@ -91,7 +92,6 @@ func TestPullReplaysDeletions(t *testing.T) {
 					map[string]any{"doctype": "Sales Invoice", "custom_fields": []any{rowZ}}),
 			}
 			repo := newHistoryRepoIn(t, site, deletionsLastSync, base, sub)
-			repo.config.Modules["Projects"] = remote.ModuleInfo{App: "erpnext", Sync: false}
 			baseSHA := gitRun(t, repo.dir, "rev-parse", "HEAD")
 
 			site.deleted = []map[string]string{
@@ -135,7 +135,7 @@ func TestPullReplaysDeletions(t *testing.T) {
 			if repo.inHead(got[0].sha, gonePath) || repo.inHead(got[2].sha, siPath) {
 				t.Errorf("deletion commits kept the deleted files")
 			}
-			if s := repo.show(got[1].sha, cfPath); s != marshalExport(t,
+			if s := repo.showDoc(got[1].sha, cfPath); s != exportedJSON(t, cfPath,
 				map[string]any{"doctype": "Subscription", "custom_fields": []any{rowY}}) {
 				t.Errorf("row deletion commit:\n%s", s)
 			}
@@ -152,9 +152,11 @@ func TestPullReplaysDeletions(t *testing.T) {
 // After the replay, the reconcile removes the committed files the site
 // confirms it no longer exports: the old path of a document the site places
 // in another module now, a DocType that is no longer custom, a pushed
-// document the site answers 404 for. Files of an entity type that is not
-// synced, of a module marked sync = false, files weg does not lay out, and
-// anything outside the export stay. A snapshot pull removes the same files.
+// document the site answers 404 for, in any module (the Selling Client
+// Script, which the per-module sync flag kept until [scope] modules
+// replaced it). Files of an entity type that is not synced, files weg does
+// not lay out, and anything outside the export stay. A snapshot pull
+// removes the same files.
 func TestPullRemovesWhatTheSiteNoLongerExports(t *testing.T) {
 	for _, mode := range []string{"history", "snapshot"} {
 		for _, sub := range []string{"", "catalog"} {
@@ -204,7 +206,6 @@ func newRemovalScenario(t *testing.T, sub string) *removalScenario {
 		entityAt(remote.EntityServerScript, "Keep", "Custom", paths["keep"], keep),
 	}
 	repo := newHistoryRepoIn(t, site, deletionsLastSync, base, sub)
-	repo.config.Modules["Selling"] = remote.ModuleInfo{App: "erpnext", Sync: false}
 	// Not laid out by weg, and (in a subdirectory) outside the export.
 	extra := []string{filepath.Join(repo.dir, "custom", "README.md")}
 	if sub != "" {
@@ -242,11 +243,7 @@ func (sc *removalScenario) pull(t *testing.T, mode string) {
 		}
 		return
 	}
-	t.Chdir(repo.dir)
-	fetcher := history.NewFetcher(remote.NewClient(sc.site.server.URL, "key", "secret"), repo.config)
-	result := &remote.FetchResult{Entities: sc.current}
-	err := newTestEngine(t).pullSnapshot(t.Context(), ".", repo.config, fetcher, result, deletionsUntil, "")
-	if err != nil {
+	if err := repo.snapshotPull(deletionsUntil, &remote.FetchResult{Entities: sc.current}); err != nil {
 		t.Fatalf("snapshot pull: %v", err)
 	}
 }
@@ -259,17 +256,17 @@ func (sc *removalScenario) check(t *testing.T, mode, sub string) {
 		t.Fatalf("commits = %v, want one", summarize(got))
 	}
 	changed := strings.Join(got[0].files, ",")
-	for _, k := range []string{"flow", "moved", "thing", "orphan"} {
+	for _, k := range []string{"flow", "moved", "thing", "orphan", "old"} {
 		if !strings.Contains(changed, paths[k]) {
 			t.Errorf("%s commit does not touch %s: %s", mode, paths[k], changed)
 		}
 	}
-	for _, k := range []string{"flow", "thing", "orphan"} {
+	for _, k := range []string{"flow", "thing", "orphan", "old"} {
 		if repo.inHead("HEAD", paths[k]) {
 			t.Errorf("%s is still committed", paths[k])
 		}
 	}
-	for _, k := range []string{"moved", "alert", "old", "keep"} {
+	for _, k := range []string{"moved", "alert", "keep"} {
 		if !repo.inHead("HEAD", paths[k]) {
 			t.Errorf("%s is no longer committed", paths[k])
 		}
@@ -384,20 +381,20 @@ func TestPullDeletedAndRecreatedInWindow(t *testing.T) {
 	}
 	created := copyDoc(calcNow, "script", "y = 1", "modified", "2026-10-20 11:00:00.000000", "modified_by",
 		"carol@example.com")
-	if s := repo.show(got[3].sha, calcPath); s != marshalExport(t, created) {
+	if s := repo.showDoc(got[3].sha, calcPath); s != exportedJSON(t, calcPath, created) {
 		t.Errorf("re-creation commit is not the document as created:\n%s", s)
 	}
-	if s := repo.show(got[4].sha, calcPath); s != marshalExport(t, calcNow) {
+	if s := repo.showDoc(got[4].sha, calcPath); s != exportedJSON(t, calcPath, calcNow) {
 		t.Errorf("last commit is not the current document:\n%s", s)
 	}
-	if s := repo.show(got[2].sha, freshPath); s != marshalExport(t, fresh) {
+	if s := repo.showDoc(got[2].sha, freshPath); s != exportedJSON(t, freshPath, fresh) {
 		t.Errorf("creation commit:\n%s", s)
 	}
-	if s := repo.show(got[5].sha, cfPath); s != marshalExport(t,
+	if s := repo.showDoc(got[5].sha, cfPath); s != exportedJSON(t, cfPath,
 		map[string]any{"doctype": "Subscription", "custom_fields": []any{rowY}}) {
 		t.Errorf("row deletion commit:\n%s", s)
 	}
-	if s := repo.show(got[6].sha, cfPath); s != marshalExport(t, cfNow) {
+	if s := repo.showDoc(got[6].sha, cfPath); s != exportedJSON(t, cfPath, cfNow) {
 		t.Errorf("row re-creation commit:\n%s", s)
 	}
 }
@@ -457,7 +454,7 @@ func TestApplyReplayedCommitRefusesUnsafeRemoval(t *testing.T) {
 			Removed: []string{"projects/server_script/a.json", p}, Author: "A <a@example.com>",
 			Message: "chore: remove",
 		}
-		if got, err := replayCommitOf(c); err == nil || !strings.Contains(err.Error(), "refusing") {
+		if got, err := replayCommitOf(c, nil); err == nil || !strings.Contains(err.Error(), "refusing") {
 			t.Errorf("removing %q: %+v, err=%v, want a refusal", p, got, err)
 		}
 	}
@@ -496,104 +493,6 @@ func TestPullWithoutTrashAccess(t *testing.T) {
 	got := repo.log(baseSHA)
 	if s := strings.Join(summarize(got), "|"); s != "Weg .weg/site.toml,"+gonePath {
 		t.Fatalf("commits = %s", s)
-	}
-}
-
-// The push baseline follows a pull that started from it on a clean export,
-// so the next push does not send the pull's removals back as deletions;
-// with unpushed local commits, or uncommitted changes the pull's commit
-// took in, it stays.
-func TestAdvancePushBaseline(t *testing.T) {
-	dir := t.TempDir()
-	gitRun(t, dir, "init", "-q")
-	mkdirAll(t, filepath.Join(dir, ".weg"))
-	writeFile(t, filepath.Join(dir, "a.json"), []byte("{}"))
-	gitRun(t, dir, "add", "a.json")
-	gitRun(t, dir, "commit", "-q", "-m", "base")
-	start := gitRun(t, dir, "rev-parse", "HEAD")
-	gitRun(t, dir, "rm", "-q", "a.json")
-	gitRun(t, dir, "commit", "-q", "-m", "chore(sync): reconcile")
-	head := gitRun(t, dir, "rev-parse", "HEAD")
-	baseline := filepath.Join(dir, ".weg", "last_push_commit")
-	read := func() string { b, _ := os.ReadFile(baseline); return string(b) }
-
-	e := newTestEngine(t)
-	writeFile(t, baseline, []byte(start))
-	e.advancePushBaseline(t.Context(), dir, start, false)
-	if read() != start {
-		t.Errorf("baseline moved over uncommitted changes the pull committed")
-	}
-	e.advancePushBaseline(t.Context(), dir, start, true)
-	if read() != head {
-		t.Errorf("baseline = %s, want %s", read(), head)
-	}
-
-	other := "0000000000000000000000000000000000000000"
-	writeFile(t, baseline, []byte(other))
-	e.advancePushBaseline(t.Context(), dir, start, true)
-	if read() != other {
-		t.Errorf("baseline moved over unpushed commits: %s", read())
-	}
-}
-
-// A clone records its HEAD as the push baseline, the bare hash as push
-// writes it; an unborn HEAD records nothing, and a failed write is a
-// warning, not a failed clone.
-func TestSavePushBaseline(t *testing.T) {
-	dir := t.TempDir()
-	gitRun(t, dir, "init", "-q")
-	baseline := filepath.Join(dir, ".weg", "last_push_commit")
-	e := newTestEngine(t)
-	e.savePushBaseline(t.Context(), dir)
-	if _, err := os.Stat(baseline); !os.IsNotExist(err) {
-		t.Errorf("unborn HEAD wrote a baseline: %v", err)
-	}
-
-	writeFile(t, filepath.Join(dir, "a.json"), []byte("{}"))
-	gitRun(t, dir, "add", "a.json")
-	gitRun(t, dir, "commit", "-q", "-m", "base")
-	head := gitRun(t, dir, "rev-parse", "HEAD")
-	e.savePushBaseline(t.Context(), dir)
-	if b, _ := os.ReadFile(baseline); string(b) != head {
-		t.Errorf("baseline = %q, want %q", b, head)
-	}
-
-	removeAll(t, filepath.Join(dir, ".weg"))
-	writeFile(t, filepath.Join(dir, ".weg"), nil) // a file where the directory goes
-	e.savePushBaseline(t.Context(), dir)
-	if !recorded(t, e).has(EventWarn, "Could not record the push baseline") {
-		t.Errorf("no warning for a failed write: %v", recorded(t, e).events)
-	}
-}
-
-// When the push baseline stays because local work is unpushed, the files
-// the pull removed are named in warnings, since the next push lists them as
-// deletions.
-func TestAdvancePushBaselineWarnsAboutUnpushedRemovals(t *testing.T) {
-	dir := t.TempDir()
-	gitRun(t, dir, "init", "-q")
-	mkdirAll(t, filepath.Join(dir, ".weg"))
-	writeFile(t, filepath.Join(dir, "a.json"), []byte("{}"))
-	writeFile(t, filepath.Join(dir, "b.json"), []byte("{}"))
-	gitRun(t, dir, "add", "a.json", "b.json")
-	gitRun(t, dir, "commit", "-q", "-m", "base")
-	start := gitRun(t, dir, "rev-parse", "HEAD")
-	gitRun(t, dir, "rm", "-q", "a.json")
-	gitRun(t, dir, "commit", "-q", "-m", "chore(sync): reconcile")
-	unpushed := "0000000000000000000000000000000000000000"
-	writeFile(t, filepath.Join(dir, ".weg", "last_push_commit"), []byte(unpushed))
-
-	e := newTestEngine(t)
-	e.advancePushBaseline(t.Context(), dir, start, true)
-	warns := recorded(t, e).texts(EventWarn)
-	if len(warns) != 2 {
-		t.Fatalf("warnings = %q, want the summary and one file", warns)
-	}
-	if !strings.Contains(warns[0], "This pull removed 1 files the site no longer has") {
-		t.Errorf("summary warning = %q", warns[0])
-	}
-	if warns[1] != "  - a.json" {
-		t.Errorf("file warning = %q, want %q", warns[1], "  - a.json")
 	}
 }
 
@@ -637,7 +536,8 @@ func TestPullKeepsUnpushedLocalFiles(t *testing.T) {
 }
 
 // When the push baseline is not a commit of the repository, local work
-// cannot be told apart, so the pull removes nothing rather than guess.
+// cannot be told apart, so the pull refuses and removes nothing rather than
+// guess.
 func TestPullKeepsEverythingWithUnknownPushBaseline(t *testing.T) {
 	site := newFakeHistorySite(t)
 	keep := map[string]any{"doctype": "Server Script", "name": "Keep", "script": "k = 1"}
@@ -648,9 +548,10 @@ func TestPullKeepsEverythingWithUnknownPushBaseline(t *testing.T) {
 		entityAt(remote.EntityServerScript, "Gone", "Custom", gonePath, gone),
 	})
 	writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte("1111111111111111111111111111111111111111"))
-	if err := repo.pull(deletionsUntil,
-		[]remote.Entity{entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep)}); err != nil {
-		t.Fatalf("pull: %v", err)
+	err := repo.pull(deletionsUntil,
+		[]remote.Entity{entityAt(remote.EntityServerScript, "Keep", "Custom", keepPath, keep)})
+	if ce := requireRefused(t, err, errs.CodeUnknownPushBaseline); ce.Hint == "" {
+		t.Errorf("refusal %q says nothing about what to do", ce.Message)
 	}
 	if !repo.inHead("HEAD", gonePath) {
 		t.Errorf("%s was removed although local work is unknown", gonePath)
@@ -870,7 +771,7 @@ func TestPullAsksTheSiteForEachRow(t *testing.T) {
 			t.Fatalf("pull: %v", err)
 		}
 		want := map[string]any{"doctype": "Lead", "custom_fields": []any{row("a"), row("b"), row("d")}}
-		if s := repo.show("HEAD", leadPath); s != marshalExport(t, want) {
+		if s := repo.showDoc("HEAD", leadPath); s != exportedJSON(t, leadPath, want) {
 			t.Errorf("%s =\n%s\nwant rows a (listed), b (the site has it), d (429)", leadPath, s)
 		}
 	})
@@ -944,10 +845,7 @@ func TestPullKeepsWhatTheSiteStillHas(t *testing.T) {
 		if mode == "history" {
 			err = repo.pull(deletionsUntil, nil)
 		} else {
-			t.Chdir(repo.dir)
-			fetcher := history.NewFetcher(remote.NewClient(site.server.URL, "key", "secret"), repo.config)
-			err = newTestEngine(t).pullSnapshot(t.Context(), ".", repo.config, fetcher, &remote.FetchResult{},
-				deletionsUntil.Add(time.Hour), "")
+			err = repo.snapshotPull(deletionsUntil.Add(time.Hour), &remote.FetchResult{})
 		}
 		if err != nil {
 			t.Fatalf("%s pull: %v", mode, err)
@@ -961,7 +859,9 @@ func TestPullKeepsWhatTheSiteStillHas(t *testing.T) {
 }
 
 // A deletion replayed from the trash says so when it takes a file with
-// local work not yet pushed.
+// local work not yet pushed. That work is committed here, so merging the
+// site branch stops at the modify/delete conflict, as git merge does: the
+// local commit stays, and the site branch holds the deletion.
 func TestPullWarnsWhenADeletionTakesLocalWork(t *testing.T) {
 	site := newFakeHistorySite(t)
 	gone := map[string]any{"doctype": "Server Script", "name": "Gone", "script": "g = 1"}
@@ -970,16 +870,26 @@ func TestPullWarnsWhenADeletionTakesLocalWork(t *testing.T) {
 		[]remote.Entity{entityAt(remote.EntityServerScript, "Gone", "Custom", gonePath, gone)})
 	writeFile(t, filepath.Join(repo.dir, ".weg", "last_push_commit"), []byte(gitRun(t, repo.dir, "rev-parse", "HEAD")))
 	writeFile(t, filepath.Join(repo.dir, gonePath), []byte(`{"name": "Gone", "script": "g = 2"}`))
+	gitRun(t, repo.dir, "commit", "-q", "-am", "feat: local edit")
+	local := gitRun(t, repo.dir, "rev-parse", "HEAD")
 	site.deleted = []map[string]string{trashRow("d1", "Server Script", "Gone", "alice@example.com",
 		"2026-10-20 10:00:00.000000")}
 
-	if err := repo.pull(deletionsUntil, nil); err != nil {
-		t.Fatalf("pull: %v", err)
-	}
-	if repo.inHead("HEAD", gonePath) {
-		t.Errorf("%s is still committed", gonePath)
+	err := repo.pull(deletionsUntil, nil)
+	e, ok := errors.AsType[*errs.Error](err)
+	if !ok || e.Code != errs.CodeGit || !strings.Contains(e.Message, "conflict") {
+		t.Fatalf("pull error = %v, want the merge conflict", err)
 	}
 	if rec := recorded(t, repo.eng); !rec.has(EventWarn, gonePath+" was deleted on the site") {
 		t.Errorf("no warning about the local work in %s:\n%q", gonePath, rec.texts(EventWarn))
+	}
+	if head := gitRun(t, repo.dir, "rev-parse", "HEAD"); head != local {
+		t.Errorf("HEAD = %s, want the local commit %s while the merge is unresolved", head, local)
+	}
+	if repo.inHead("weg/site/test", gonePath) {
+		t.Errorf("the site branch still holds %s", gonePath)
+	}
+	if st := gitRun(t, repo.dir, "status", "--porcelain", "--", gonePath); st != "UD "+gonePath {
+		t.Errorf("status of %s = %q, want the modify/delete conflict", gonePath, st)
 	}
 }

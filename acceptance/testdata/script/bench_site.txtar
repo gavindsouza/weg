@@ -1,0 +1,32 @@
+# A site command gets the default site; one that names its own site is left
+# alone.
+chmod 755 bench/env/bin/python
+cd bench
+exits 0 weg bench migrate
+grep '"frappe","--site","site1.localhost","migrate"\]$' $CALLS/argv.json
+
+exits 0 weg bench --site b.localhost migrate
+grep '"frappe","--site","b.localhost","migrate"\]$' $CALLS/argv.json
+! grep 'site1.localhost' $CALLS/argv.json
+
+-- bench/env/bin/python --
+#!/bin/sh
+printf '%s\n' "$WEG_FRAPPE_ARGV" >"$CALLS/argv.json"
+-- bench/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

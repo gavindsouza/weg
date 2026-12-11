@@ -1,0 +1,65 @@
+# Seeds the fake site for docs/demos/remote-history.tape: a Server Script
+# that Carol created and Alice and Bob changed, and a Client Script of
+# Alice's, so the clone's history has a commit per change and person.
+site-seed User alice@example.com alice.json
+site-seed User bob@example.com bob.json
+site-seed User carol@example.com carol.json
+site-seed 'Server Script' 'Greet' greet.json
+site-seed 'Client Script' 'Customer Greeting' greeting.json
+site-seed Version v1 v1.json
+site-seed Version v2 v2.json
+
+exec vhs $DEMOS/remote-history.tape
+cp remote-history.gif $DEMO_OUT/
+cp remote-history.txt $DEMO_TEXT/
+
+# The push reached the site.
+site-get 'Server Script' 'Greet' script
+stdout 'hello, world'
+
+-- alice.json --
+{"full_name": "Alice Martin", "email": "alice@example.com"}
+-- bob.json --
+{"full_name": "Bob Okafor", "email": "bob@example.com"}
+-- carol.json --
+{"full_name": "Carol Diaz", "email": "carol@example.com"}
+-- greet.json --
+{
+  "script_type": "API",
+  "api_method": "greet",
+  "module": "Custom",
+  "disabled": 0,
+  "script": "frappe.response['message'] = 'hello'",
+  "owner": "carol@example.com",
+  "creation": "2026-11-02 09:00:00.000000",
+  "modified": "2026-11-05 16:20:00.000000",
+  "modified_by": "bob@example.com"
+}
+-- greeting.json --
+{
+  "dt": "Customer",
+  "view": "Form",
+  "module": "Custom",
+  "enabled": 1,
+  "script": "frappe.ui.form.on('Customer', { refresh(frm) { frm.set_intro('Say hello'); } });",
+  "owner": "alice@example.com",
+  "creation": "2026-11-04 11:30:00.000000",
+  "modified": "2026-11-04 11:30:00.000000",
+  "modified_by": "alice@example.com"
+}
+-- v1.json --
+{
+  "ref_doctype": "Server Script",
+  "docname": "Greet",
+  "owner": "alice@example.com",
+  "creation": "2026-11-03 10:15:00.000000",
+  "data": "{\"changed\":[[\"script\",\"frappe.response['message'] = 'hi'\",\"frappe.response['message'] = 'hello'\"]]}"
+}
+-- v2.json --
+{
+  "ref_doctype": "Server Script",
+  "docname": "Greet",
+  "owner": "bob@example.com",
+  "creation": "2026-11-05 16:20:00.000000",
+  "data": "{\"changed\":[[\"disabled\",1,0]]}"
+}

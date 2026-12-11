@@ -1,0 +1,45 @@
+# weg.toml for the shop bench.
+# Edited by hand; keep the comments.
+
+# The site everyone opens first.
+[[sites]]
+name = "shop.localhost" # the main site
+apps = ["erpnext"]
+default = true
+
+# Developer settings for shop.
+[sites.config]
+developer_mode = 1 # on while we build
+
+[[sites]]
+name = "scratch.localhost"
+
+[bench]
+name = "shop" # legacy
+
+[bench.env]
+A = "b"
+
+[frappe]
+# Pinned until the upgrade lands.
+version = "15" # bump with weg upgrade
+database = "mariadb"
+
+# Apps, newest first.
+
+# Payments gateway.
+[apps.payments]
+url = "https://github.com/frappe/payments"
+branch = "version-15" # follows frappe
+
+[apps.erpnext]
+url = "https://github.com/frappe/erpnext"
+# Track the stable branch.
+branch = "version-15"
+
+[apps.frappe]
+branch = "version-15"
+
+# Local ports.
+[services.web]
+port = 8001 # shared with nothing

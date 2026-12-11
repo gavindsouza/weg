@@ -64,7 +64,7 @@ func runHistory(
 ) ([]ReconstructedCommit, *HistoryResult) {
 	t.Helper()
 	var commits []ReconstructedCommit
-	res, err := f.StreamHistory(tmpDir, custom, entities, nil, opts, func(c ReconstructedCommit) error {
+	res, err := f.StreamHistory(t.Context(), tmpDir, custom, entities, nil, opts, func(c ReconstructedCommit) error {
 		commits = append(commits, c)
 		return nil
 	})
@@ -191,7 +191,7 @@ func TestStreamHistory_RowVersionsUpdateDocTypeFile(t *testing.T) {
 
 			baseCF := map[string]any{"doctype": "Subscription", "custom_fields": []any{rowX, rowY}}
 			basePS := map[string]any{"doctype": "Purchase Invoice", "property_setters": []any{ps}}
-			// Current state in the shape fetchCustomFields/fetchPropertySetters build.
+			// Current state in the shape fetchRows builds.
 			curCF := map[string]any{"doctype": "Subscription", "custom_fields": []map[string]any{
 				with(t, rowX, "hidden", 1, "modified", "2026-10-20 11:00:00.000000"), rowY,
 			}}

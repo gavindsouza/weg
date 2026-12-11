@@ -68,8 +68,8 @@ func TestQuotePath(t *testing.T) {
 	}
 }
 
-// berlin formats a Europe/Berlin wall-clock time as the per-commit writer
-// formats a replayed commit's date.
+// berlin formats a Europe/Berlin wall-clock time as a replayed commit's
+// date is formatted.
 func berlin(t *testing.T, month time.Month, day, hour int, offset string) string {
 	t.Helper()
 	loc, err := time.LoadLocation("Europe/Berlin")

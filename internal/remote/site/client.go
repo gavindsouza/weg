@@ -14,14 +14,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/gavindsouza/weg/internal/errs"
 )
 
 // Client is a Frappe REST API client
@@ -73,6 +79,12 @@ type APIResponse struct {
 type APIError struct {
 	StatusCode int
 	Message    string
+	// ExcType is the exception's class name: exc_type in a v1 answer,
+	// errors[0].type in a v2 one.
+	ExcType string
+	// Messages are the messages Frappe showed the user, as plain text:
+	// _server_messages in a v1 answer, errors[].message in a v2 one.
+	Messages []string
 }
 
 func (e *APIError) Error() string {
@@ -83,6 +95,43 @@ func (e *APIError) Error() string {
 func IsNotFound(err error) bool {
 	var apiErr *APIError
 	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
+}
+
+// IsTimestampMismatch reports whether err is Frappe refusing a write whose
+// modified is not the document's current one. Frappe answers any
+// validation failure with 417 too, so only the exception type tells a
+// conflict apart.
+func IsTimestampMismatch(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusExpectationFailed &&
+		apiErr.ExcType == "TimestampMismatchError"
+}
+
+// ServerMessage returns what the site told the user about a failed request:
+// its messages, else the exception type, else the HTTP status. It never
+// returns the traceback. An error that is not a site answer gives its text.
+func ServerMessage(err error) string {
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		if err == nil {
+			return ""
+		}
+		return err.Error()
+	}
+	switch {
+	case len(apiErr.Messages) > 0:
+		return strings.Join(apiErr.Messages, "; ")
+	case apiErr.ExcType != "":
+		return apiErr.ExcType
+	default:
+		return fmt.Sprintf("HTTP %d", apiErr.StatusCode)
+	}
+}
+
+// IsForbidden reports whether err is a Frappe API 403 (no permission).
+func IsForbidden(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden
 }
 
 // DocListResponse represents a response from get_list
@@ -96,21 +145,30 @@ const requestAttempts = 3
 
 // request makes an authenticated request to the Frappe API. ctx ends the
 // request and any wait between retries.
-func (c *Client) request(ctx context.Context, method, endpoint string, body any) (respBody []byte, err error) {
+func (c *Client) request(ctx context.Context, method, endpoint string, body any) ([]byte, error) {
+	respBody, _, err := c.exchange(ctx, method, endpoint, body)
+	return respBody, err
+}
+
+// exchange is request that also returns the response's headers.
+func (c *Client) exchange(
+	ctx context.Context, method, endpoint string, body any,
+) (respBody []byte, header http.Header, err error) {
 	req, err := c.newRequest(ctx, method, endpoint, body)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	resp, err := c.send(ctx, req, body == nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() {
 		if cerr := resp.Body.Close(); cerr != nil && err == nil {
 			err = fmt.Errorf("failed to close response: %w", cerr)
 		}
 	}()
-	return readResponse(resp)
+	respBody, err = readResponse(resp)
+	return respBody, resp.Header, err
 }
 
 // newRequest builds the request with its JSON body, headers and API key.
@@ -131,6 +189,11 @@ func (c *Client) newRequest(ctx context.Context, method, endpoint string, body a
 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	// ADR 0012: every write names weg as the agent. Only Frappe develop
+	// records it, so nothing may depend on it.
+	if method != http.MethodGet {
+		req.Header.Set("X-Frappe-Agent", "weg")
+	}
 	if c.APIKey != "" && c.APISecret != "" {
 		req.Header.Set("Authorization", fmt.Sprintf("token %s:%s", c.APIKey, c.APISecret))
 	}
@@ -172,10 +235,77 @@ func readResponse(resp *http.Response) ([]byte, error) {
 		if json.Unmarshal(respBody, &apiResp) == nil && apiResp.Exc != "" {
 			msg = apiResp.Exc
 		}
-		return nil, &APIError{StatusCode: resp.StatusCode, Message: msg}
+		excType, messages := writeError(respBody)
+		return nil, &APIError{StatusCode: resp.StatusCode, Message: msg, ExcType: excType, Messages: messages}
 	}
 
 	return respBody, nil
+}
+
+// writeError reads the exception type and the user-facing messages of an
+// error answer, in the v1 shape (exc_type, _server_messages) or the v2 one
+// (errors[].type and .message). Each field is decoded on its own, so one
+// of an unexpected shape does not hide the others.
+func writeError(body []byte) (excType string, messages []string) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) != nil {
+		return "", nil
+	}
+	_ = json.Unmarshal(fields["exc_type"], &excType)
+	messages = serverMessages(fields["_server_messages"])
+
+	var v2 []struct {
+		Type    string `json:"type"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(fields["errors"], &v2) != nil {
+		return excType, messages
+	}
+	if excType == "" && len(v2) > 0 {
+		excType = v2[0].Type
+	}
+	if len(messages) == 0 {
+		for _, e := range v2 {
+			if text := plainText(e.Message); text != "" {
+				messages = append(messages, text)
+			}
+		}
+	}
+	return excType, messages
+}
+
+// serverMessages decodes v1's _server_messages: a JSON string holding a
+// JSON array of JSON strings, each an object with a message.
+func serverMessages(raw json.RawMessage) []string {
+	var outer string
+	if json.Unmarshal(raw, &outer) != nil {
+		return nil
+	}
+	var entries []string
+	if json.Unmarshal([]byte(outer), &entries) != nil {
+		return nil
+	}
+	var messages []string
+	for _, entry := range entries {
+		var m struct {
+			Message string `json:"message"`
+		}
+		text := entry
+		if json.Unmarshal([]byte(entry), &m) == nil {
+			text = m.Message
+		}
+		if text = plainText(text); text != "" {
+			messages = append(messages, text)
+		}
+	}
+	return messages
+}
+
+var htmlTag = regexp.MustCompile(`<[^>]*>`)
+
+// plainText strips the HTML Frappe puts in a message to the user.
+func plainText(s string) string {
+	return strings.TrimSpace(html.UnescapeString(htmlTag.ReplaceAllString(s, "")))
 }
 
 // isTimeout reports whether err is a network/client timeout (including
@@ -189,6 +319,58 @@ func isTimeout(err error) bool {
 func (c *Client) Ping(ctx context.Context) error {
 	_, err := c.request(ctx, http.MethodGet, "/api/method/frappe.ping", nil)
 	return err
+}
+
+// PingHost asks the Frappe server listening on addr, a host:port, to ping
+// the site named host, as a browser that resolved host to addr would:
+// Frappe picks the site by the Host header, so a site name that does not
+// resolve can still be pinged. Only an answer of "pong" passes. It sends
+// one request and leaves retrying to the caller.
+func PingHost(ctx context.Context, addr, host string) (err error) {
+	c := NewClient("http://"+addr, "", "")
+	req, err := c.newRequest(ctx, http.MethodGet, "/api/method/frappe.ping", nil)
+	if err != nil {
+		return err
+	}
+	req.Host = host
+	resp, err := c.send(ctx, req, false)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := resp.Body.Close(); cerr != nil && err == nil {
+			err = fmt.Errorf("failed to close response: %w", cerr)
+		}
+	}()
+	body, err := readResponse(resp)
+	if err != nil {
+		return err
+	}
+	var reply struct {
+		Message string `json:"message"`
+	}
+	if jerr := json.Unmarshal(body, &reply); jerr != nil || reply.Message != "pong" {
+		return fmt.Errorf("%s on %s answered ping with %q, not pong", host, addr, plainText(string(body)))
+	}
+	return nil
+}
+
+// ServerTime returns the site's clock, to the second, as the Date header of
+// its answer to a ping gives it.
+func (c *Client) ServerTime(ctx context.Context) (time.Time, error) {
+	_, header, err := c.exchange(ctx, http.MethodGet, "/api/method/frappe.ping", nil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	raw := header.Get("Date")
+	if raw == "" {
+		return time.Time{}, errs.Failure(errs.CodeSiteError, "the site's answer carries no Date header", nil)
+	}
+	t, err := http.ParseTime(raw)
+	if err != nil {
+		return time.Time{}, errs.Failure(errs.CodeSiteError, fmt.Sprintf("the site's Date header %q is not a date", raw), err)
+	}
+	return t, nil
 }
 
 // GetDoc retrieves a single document
@@ -265,47 +447,66 @@ func listParams(filters map[string]any, fields []string) (url.Values, error) {
 	return params, nil
 }
 
-// GetAll retrieves all documents of a type (handles pagination)
+// listPageSize is the number of rows GetAll asks for per page.
+const listPageSize = 100
+
+// GetAll returns every document of doctype that matches filters (field to
+// value, or to an ["in", values] pair), with fields, name always among
+// them. It pages in name order, each page after the last name served, so a
+// record saved between two pages is neither served twice nor skipped, as
+// it would be with offsets into an order that moves.
 func (c *Client) GetAll(
 	ctx context.Context, doctype string, filters map[string]any, fields []string,
 ) ([]map[string]any, error) {
-	var allDocs []map[string]any
-	pageSize := 100
-	offset := 0
-
-	for {
-		endpoint := fmt.Sprintf("/api/resource/%s", url.PathEscape(doctype))
-
-		params, err := listParams(filters, fields)
+	if !slices.Contains(fields, "name") && !slices.Contains(fields, "*") {
+		fields = append(slices.Clone(fields), "name")
+	}
+	base := listFilters(doctype, filters)
+	var all []map[string]any
+	for last := ""; ; {
+		page := base
+		if last != "" {
+			page = append(slices.Clone(base), []any{doctype, "name", ">", last})
+		}
+		body, err := c.GetListPage(ctx, doctype, ListQuery{
+			Filters: page, Fields: fields, OrderBy: "name asc", Length: listPageSize,
+		})
 		if err != nil {
 			return nil, err
 		}
-		params.Set("limit_page_length", fmt.Sprintf("%d", pageSize))
-		params.Set("limit_start", fmt.Sprintf("%d", offset))
-
-		endpoint += "?" + params.Encode()
-
-		respBody, err := c.request(ctx, http.MethodGet, endpoint, nil)
-		if err != nil {
-			return nil, err
-		}
-
 		var result struct {
 			Data []map[string]any `json:"data"`
 		}
-		if err := json.Unmarshal(respBody, &result); err != nil {
+		if err := json.Unmarshal(body, &result); err != nil {
 			return nil, fmt.Errorf("failed to parse response: %w", err)
 		}
-
-		allDocs = append(allDocs, result.Data...)
-
-		if len(result.Data) < pageSize {
-			break
+		all = append(all, result.Data...)
+		if len(result.Data) < listPageSize {
+			return all, nil
 		}
-		offset += pageSize
+		next, _ := result.Data[len(result.Data)-1]["name"].(string)
+		if next == "" || next == last {
+			return nil, fmt.Errorf("list %s: a full page ends without a name to continue after", doctype)
+		}
+		last = next
 	}
+}
 
-	return allDocs, nil
+// listFilters turns a filter map into Frappe's filter list,
+// [doctype, field, operator, value], in field order. An ["in", values]
+// pair keeps its operator; any other value is compared with "=".
+func listFilters(doctype string, filters map[string]any) []any {
+	out := []any{}
+	for _, field := range slices.Sorted(maps.Keys(filters)) {
+		op, value := "=", filters[field]
+		if pair, ok := value.([]any); ok && len(pair) == 2 {
+			if name, isOp := pair[0].(string); isOp {
+				op, value = name, pair[1]
+			}
+		}
+		out = append(out, []any{doctype, field, op, value})
+	}
+	return out
 }
 
 // ListQuery is one page of a resource list query.
@@ -379,11 +580,27 @@ func (c *Client) InsertDoc(ctx context.Context, doctype string, doc map[string]a
 	return result.Data, nil
 }
 
-// UpdateDoc updates an existing document
-func (c *Client) UpdateDoc(ctx context.Context, doctype, name string, doc map[string]any) (map[string]any, error) {
+// UpdateDoc updates an existing document, sending modified, the value the
+// update was based on, so that Frappe refuses it with a
+// TimestampMismatchError when the document changed since. It refuses to
+// send an update without modified: Frappe skips its check then and
+// overwrites the document. doc is not changed.
+func (c *Client) UpdateDoc(
+	ctx context.Context, doctype, name string, doc map[string]any, modified string,
+) (map[string]any, error) {
+	if modified == "" {
+		return nil, errs.Failure(errs.CodeMissingModified,
+			fmt.Sprintf("refusing to update %s %s without the modified value it was based on", doctype, name), nil)
+	}
+	body := maps.Clone(doc)
+	if body == nil {
+		body = map[string]any{}
+	}
+	body["modified"] = modified
+
 	endpoint := fmt.Sprintf("/api/resource/%s/%s", url.PathEscape(doctype), url.PathEscape(name))
 
-	respBody, err := c.request(ctx, http.MethodPut, endpoint, doc)
+	respBody, err := c.request(ctx, http.MethodPut, endpoint, body)
 	if err != nil {
 		return nil, err
 	}

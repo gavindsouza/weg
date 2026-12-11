@@ -32,6 +32,18 @@ func TestPathSegment(t *testing.T) {
 	}
 }
 
+// The site branch takes its last segment from the site's name as an
+// export path segment does.
+func TestSiteBranch(t *testing.T) {
+	for in, want := range map[string]string{
+		"catalog": "weg/site/catalog", "My Site": "weg/site/my_site", ".git": "weg/site/_git", "": "weg/site/_",
+	} {
+		if got := SiteBranch(in); got != want {
+			t.Errorf("SiteBranch(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestCheckExportPath(t *testing.T) {
 	ok := []string{"projects/server_script/calc.json", "_/doctype/x/x.json", "modules.txt"}
 	bad := []string{

@@ -1,0 +1,49 @@
+# logs prints the service logs on stdout and nothing else: one service's
+# lines as they are, or every log under a header.
+cd bench
+exits 0 weg logs web
+cmp stdout $WORK/want-web
+! stderr .
+
+exits 0 weg logs web -n 1
+cmp stdout $WORK/want-last
+! stderr .
+
+exits 0 weg logs
+cmp stdout $WORK/want-all
+! stderr .
+
+exits 1 weg logs nosuch
+! stdout .
+stderr 'no log for nosuch'
+
+-- want-web --
+web line 1
+web line 2
+-- want-last --
+web line 2
+-- want-all --
+==> web <==
+web line 1
+web line 2
+
+==> worker <==
+worker line 1
+-- bench/.weg/run/logs/web.log --
+web line 1
+web line 2
+-- bench/.weg/run/logs/worker.log --
+worker line 1
+-- bench/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]

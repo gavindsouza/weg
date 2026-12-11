@@ -1,0 +1,26 @@
+# Contract: push prints its result on stdout, one line per document, and
+# its progress on stderr; with nothing to push stdout stays empty, and
+# --json gives one JSON object on stdout.
+site-seed 'Server Script' 'Greet' greet.json
+exec weg remote clone $SITE export --api-key k --api-secret s --non-interactive
+
+replace export/custom/server_script/greet.py hello pushed
+exec git -C export commit -q -am 'edit greet'
+exec weg -C export remote push
+stdout '^updated +Server Script Greet$'
+stderr .
+
+exec weg -C export remote push
+! stdout .
+
+exec weg -C export remote push --json
+stdout-json
+
+-- greet.json --
+{
+  "script_type": "API",
+  "api_method": "greet",
+  "module": "Custom",
+  "disabled": 0,
+  "script": "frappe.response['message'] = 'hello'"
+}
