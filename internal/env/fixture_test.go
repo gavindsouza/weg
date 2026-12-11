@@ -222,11 +222,17 @@ func compute(t *testing.T, b Bench, st *state.State) Plan {
 	readOnly := [][]string{{"symbolic-ref", "--short", "HEAD"}, {"rev-parse", "HEAD"}, {"status", "--porcelain"}}
 	for _, c := range g.calls {
 		if len(c) < 5 || c[0] != "git" || c[1] != "--no-optional-locks" || c[2] != "-C" ||
-			!slices.ContainsFunc(readOnly, func(ro []string) bool { return slices.Equal(c[4:], ro) }) {
+			!slices.ContainsFunc(readOnly, func(ro []string) bool { return slices.Equal(c[4:], ro) }) && !tagQuery(c[4:]) {
 			t.Errorf("probe ran %q, not a read-only git command", c)
 		}
 	}
 	return plan
+}
+
+// tagQuery reports whether args ask which tag of one name HEAD is at.
+func tagQuery(args []string) bool {
+	return len(args) == 4 && slices.Equal(args[:3], []string{"for-each-ref", "--points-at=HEAD", "--format=%(refname)"}) &&
+		strings.HasPrefix(args[3], "refs/tags/")
 }
 
 func kinds(p Plan) []string {

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/gavindsouza/weg/internal/errs"
@@ -59,21 +60,23 @@ func (p *prober) clonedApp(app string) error {
 		p.addRef(KindFetchApp, app, want, "apps/"+app+" is not a git checkout")
 		return nil
 	}
+	tag := false
 	if want != "" {
-		// A detached HEAD has no symbolic ref; it is not on the branch.
-		branch, err := p.git(app, "symbolic-ref", "--short", "HEAD")
+		branch, onTag, err := headOn(p.ctx, p.r, p.b, app, want)
 		if err != nil {
-			branch = ""
+			return err
 		}
-		if branch != want {
+		if branch != want && !onTag {
 			return p.switchApp(app, branch, want)
 		}
+		tag = onTag
 	}
 	commit, err := p.git(app, "rev-parse", "HEAD")
 	if err != nil {
 		return err
 	}
-	if p.update {
+	// A tag does not move, so update has nothing to fetch for it.
+	if p.update && !tag {
 		return p.upstream(app, want, commit)
 	}
 	p.commits[app] = commit
@@ -125,6 +128,30 @@ func (p *prober) switchApp(app, branch, want string) error {
 	p.moved[app] = true
 	p.addRef(KindSwitchApp, app, want, reason)
 	return nil
+}
+
+// headOn returns the branch app's HEAD names, "" when it is detached, and
+// whether a detached HEAD is at the commit the local tag ref points at. A
+// tag in weg.toml's branch pins the app: clone --branch and switchApp leave
+// it detached there.
+func headOn(ctx context.Context, r run.Runner, b Bench, app, ref string) (string, bool, error) {
+	// A detached HEAD has no symbolic ref.
+	if branch, err := gitOutput(ctx, r, b, app, "symbolic-ref", "--short", "HEAD"); err == nil {
+		return branch, false, nil
+	}
+	at, err := atTag(ctx, r, b, app, ref)
+	return "", at, err
+}
+
+// atTag reports whether app's HEAD is at the commit the local tag ref
+// points at; an annotated tag counts at the commit it tags.
+func atTag(ctx context.Context, r run.Runner, b Bench, app, ref string) (bool, error) {
+	tag := "refs/tags/" + ref
+	out, err := gitOutput(ctx, r, b, app, "for-each-ref", "--points-at=HEAD", "--format=%(refname)", tag)
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(strings.Split(out, "\n"), tag), nil
 }
 
 // git runs a git command in app's checkout and returns its trimmed output.

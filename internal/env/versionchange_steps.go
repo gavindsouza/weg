@@ -260,11 +260,15 @@ func (c *changer) backupSite(name string) error {
 	return nil
 }
 
-// switchTo moves app to the branch of the new version, unless an earlier
-// run did.
+// switchTo moves app to the branch or tag of the new version, unless an
+// earlier run did.
 func (c *changer) switchTo(app string) error {
 	branch := versionBranch(c.b, app)
-	if on, err := gitOutput(c.ctx, c.r, c.b, app, "symbolic-ref", "--short", "HEAD"); err == nil && on == branch {
+	on, tag, err := headOn(c.ctx, c.r, c.b, app, branch)
+	if err != nil {
+		return err
+	}
+	if on == branch || tag {
 		return nil
 	}
 	return c.switchApp(Step{Target: app, Ref: branch})

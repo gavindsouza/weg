@@ -361,6 +361,7 @@ func TestApplySwitchesWithoutBenchSwitchToBranch(t *testing.T) {
 	}
 	want := []string{
 		"git --no-optional-locks -C $B/apps/erpnext status --porcelain",
+		"git --no-optional-locks -C $B/apps/erpnext ls-remote origin refs/heads/version-16 refs/tags/version-16",
 		"git -C $B/apps/erpnext remote set-branches --add origin version-16",
 		"git -C $B/apps/erpnext fetch --depth 1 origin version-16",
 		"git -C $B/apps/erpnext switch -C version-16 --track origin/version-16",

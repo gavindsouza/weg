@@ -22,6 +22,10 @@ weg sync --jq '.plan.steps[].id'
 
 `sync` reads `weg.toml` and what weg recorded in `.weg/state.json`, probes the bench, and works out the steps that bring it to what the config says: the directory layout, `devbox.json` and the service configs, the apps (cloned on their branch, or linked for a `path` app), the Python environment for the Frappe version's toolchain, each app's Python and Node packages, the asset build, and then the sites and the apps on them. `devbox.json` gets the Frappe version's packages, except that a MariaDB pin already in it that is at least the version's own stays, because MariaDB cannot start on a data directory a newer release wrote; `[services.database] version` in `weg.toml` sets the pin outright. Each step is skipped when its probe shows it satisfied, so a second `sync` right after a successful one plans nothing, prints nothing on stdout and exits 0.
 
+## Branches and tags
+
+An app's `branch` in `weg.toml` names a branch or a tag. A branch is cloned and checked out as that branch. A tag, such as `branch = "v15.121.0"` for a Frappe release, is cloned and checked out detached at the commit it points at, with no local branch named after it; an annotated tag counts at the commit it tags. A checkout detached at its tag is on its pin, so a second `sync` plans nothing for it and `weg doctor` reports it as checked out. A checkout on another branch or commit gets a `switch-app` step: to a branch, weg fetches it and tracks `origin/<branch>`; to a tag, weg fetches that tag and detaches at it. Do not pin a name that origin has both as a branch and as a tag: `git clone --branch` takes the branch, but `git fetch` takes the tag, so a switch to it fails. A checkout with uncommitted changes stops the switch.
+
 ## The plan
 
 The plan is the data `sync` prints on stdout:
@@ -59,7 +63,7 @@ Dropping is always an explicit command.
 
 ## Updating
 
-`weg sync --update` also fetches the branch of every cloned app and, for each app that moved, updates it, reinstalls its packages, rebuilds the assets and migrates every site. It replaces `weg update`, which no longer exists. An app with uncommitted changes stops the update with a message.
+`weg sync --update` also fetches the branch of every cloned app and, for each app that moved, updates it, reinstalls its packages, rebuilds the assets and migrates every site. It replaces `weg update`, which no longer exists. An app with uncommitted changes stops the update with a message. An app pinned to a tag is not fetched: a tag does not move, so change the tag in `weg.toml` to move the app.
 
 ## Changing the Frappe version
 

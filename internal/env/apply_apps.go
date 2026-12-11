@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/files/pyproject"
@@ -75,16 +76,47 @@ func (a *applier) clone(app, branch string) error {
 
 // switchApp moves a clean checkout to the branch weg.toml names. It never
 // runs bench switch-to-branch (ADR 0014): it fetches the one branch into a
-// shallow clone and switches to it.
+// shallow clone and switches to it. A ref that origin has only as a tag is
+// fetched as that tag and checked out detached, as clone --branch does.
 func (a *applier) switchApp(s Step) error {
 	if err := a.refuseDirty(s.Target); err != nil {
 		return err
+	}
+	tag, err := a.remoteTag(s.Target, s.Ref)
+	if err != nil {
+		return err
+	}
+	if tag {
+		ref := "refs/tags/" + s.Ref
+		return a.gitSteps(s.Target,
+			[]string{"fetch", "--depth", "1", "origin", "+" + ref + ":" + ref},
+			[]string{"switch", "--detach", ref},
+		)
 	}
 	return a.gitSteps(s.Target,
 		[]string{"remote", "set-branches", "--add", "origin", s.Ref},
 		[]string{"fetch", "--depth", "1", "origin", s.Ref},
 		[]string{"switch", "-C", s.Ref, "--track", "origin/" + s.Ref},
 	)
+}
+
+// remoteTag reports whether origin has ref as a tag and not as a branch.
+// A branch wins, as it does for clone --branch.
+func (a *applier) remoteTag(app, ref string) (bool, error) {
+	out, err := gitOutput(a.ctx, a.r, a.b, app, "ls-remote", "origin", "refs/heads/"+ref, "refs/tags/"+ref)
+	if err != nil {
+		return false, err
+	}
+	tag := false
+	for line := range strings.SplitSeq(out, "\n") {
+		switch _, name, _ := strings.Cut(line, "\t"); name {
+		case "refs/heads/" + ref:
+			return false, nil
+		case "refs/tags/" + ref:
+			tag = true
+		}
+	}
+	return tag, nil
 }
 
 // updateApp moves a clean checkout to the commit its branch's fetch
