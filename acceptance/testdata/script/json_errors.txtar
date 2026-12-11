@@ -1,0 +1,60 @@
+# Contract: a command run with --json or --jq that fails prints the one
+# JSON error shape, {error, code, retryable}, on stderr and nothing on
+# stdout, in every command group. self and completion have no --json.
+mkdir empty
+cd empty
+
+# Remote sites.
+exits 2 weg remote status --json
+! stdout .
+stderr-error no_project
+exits 2 weg remote push --json
+! stdout .
+stderr-error no_project
+
+# Shell access.
+exits 2 weg call frappe.ping --json
+! stdout .
+stderr-error no_project
+exits 2 weg doc get ToDo x --json
+! stdout .
+stderr-error no_project
+exits 2 weg db query 'select 1' --json
+! stdout .
+stderr-error no_project
+
+# Local environment.
+exits 2 weg sync --json
+! stdout .
+stderr-error no_project
+exits 2 weg sync --jq .
+! stdout .
+stderr-error no_project
+exits 2 weg status --json
+! stdout .
+stderr-error no_project
+exits 2 weg site list --json
+! stdout .
+stderr-error no_project
+exits 2 weg test --json
+! stdout .
+stderr-error no_project
+
+# Start: init and new.
+exits 2 weg init --json
+! stdout .
+stderr-error usage
+exits 2 weg new taken --no-sync --json
+! stdout .
+stderr-error usage
+
+# weg itself, and usage errors under --json.
+exits 2 weg version --json extra
+! stdout .
+stderr-error usage
+exits 2 weg sync --json extra
+! stdout .
+stderr-error usage
+
+-- empty/taken --
+not a directory

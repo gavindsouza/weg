@@ -1,0 +1,5 @@
+# Scripts that state the intended contract where legacy code does not meet
+# it yet. Each must fail until the phase named beside it lands; a listed
+# script that passes fails the suite, and so does an entry with no script.
+#
+# Format: <script> <phase> <reason...>

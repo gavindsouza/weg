@@ -1,0 +1,4 @@
+Snapshots of pyproject.toml (project.requires-python) and package.json (engines)
+from github.com/frappe/frappe, fetched read-only on 2026-12-04. Only those fields kept.
+version-15 head: 1b762edbf2615ab628a2ddd3d1ebe0a434b5fccb
+version-16 head: 042b58972f7c9292cbf629e4fbac336d29391195

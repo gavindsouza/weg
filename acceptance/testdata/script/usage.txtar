@@ -1,0 +1,4 @@
+# Contract: a usage error exits 2 and names the offending command on stderr.
+exits 2 weg no-such-command
+stderr 'no-such-command'
+! stdout .

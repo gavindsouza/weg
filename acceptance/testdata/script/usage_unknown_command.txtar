@@ -1,0 +1,5 @@
+# An unknown command fails, names the command on stderr and prints nothing
+# on stdout.
+! exec weg no-such-command
+stderr 'no-such-command'
+! stdout .

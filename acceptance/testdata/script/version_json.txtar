@@ -1,0 +1,17 @@
+# Contract: off a terminal the format never changes, so plain version stays
+# text; --json gives one JSON object with the documented keys, and nothing
+# goes to stderr.
+exec weg version
+stdout '^weg version dev$'
+stdout '^go: go'
+stdout '^platform: '
+! stdout '^commit:'
+! stderr .
+
+exec weg version --json
+stdout-json version commit build_date go_version platform
+! stderr .
+
+exec weg version --jq .version
+stdout '^dev$'
+! stderr .

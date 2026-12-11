@@ -1,0 +1,40 @@
+# A statement the helper refuses as read-only exits 3 and names --write;
+# with --write the request says so.
+chmod 755 bench/env/bin/python
+cd bench
+env FAKE_REFUSE=1
+exits 3 weg db query 'UPDATE tabToDo SET x = 1'
+stderr '--write'
+! stdout .
+grep '"write":false' $CALLS/request.json
+
+env FAKE_REFUSE=0
+exits 0 weg db query --write 'UPDATE tabToDo SET x = 1'
+grep '"write":true' $CALLS/request.json
+
+-- bench/env/bin/python --
+#!/bin/sh
+cat >"$CALLS/request.json"
+if [ "$FAKE_REFUSE" = 1 ]; then
+  printf '%s\n' '{"ok":false,"channel":"fd3","error":{"type":"WegReadOnlyError","message":"the statement writes","traceback":""}}' >&3
+else
+  printf '%s\n' '{"ok":true,"channel":"fd3","data":{"columns":[],"rows":[]}}' >&3
+fi
+-- bench/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

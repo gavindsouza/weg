@@ -1,0 +1,11 @@
+# Contract: outside any project, a local command is a usage error: exit 2,
+# a hint to run weg init on stderr, and with --json the error code
+# no_project.
+mkdir empty
+cd empty
+exits 2 weg sync
+! stdout .
+stderr 'weg init'
+exits 2 weg sync --json
+! stdout .
+stderr '"code": ?"no_project"'

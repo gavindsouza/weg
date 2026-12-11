@@ -1,0 +1,30 @@
+# Contract: status --json gives one JSON object on stdout; plain status off
+# a terminal stays text, since the format never depends on the terminal.
+cd bench
+exits 0 weg status --json
+stdout-json context path
+exits 0 weg status
+! stdout '^\{'
+stdout 'site1\.localhost'
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

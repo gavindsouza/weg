@@ -1,0 +1,27 @@
+# A change on the site reaches the export through weg -C <dir> remote pull,
+# run from outside the export: the script's sibling file shows the new value
+# in a new commit and the tree is left clean.
+site-seed 'Server Script' 'Greet' greet.json
+exec weg remote clone $SITE export --api-key k --api-secret s --non-interactive
+exec git -C export rev-parse HEAD
+cp stdout $WORK/before
+
+site-set 'Server Script' 'Greet' script 'frappe.response[''message''] = ''changed'''
+exits 0 weg -C export remote pull
+grep 'changed' export/custom/server_script/greet.py
+! grep 'hello' export/custom/server_script/greet.py
+exec git -C export rev-parse HEAD
+! cmp stdout $WORK/before
+exec git -C export log -1 --format=%s -- custom/server_script/greet.py
+stdout .
+exec git -C export status --porcelain -- custom
+! stdout .
+
+-- greet.json --
+{
+  "script_type": "API",
+  "api_method": "greet",
+  "module": "Custom",
+  "disabled": 0,
+  "script": "frappe.response['message'] = 'hello'"
+}

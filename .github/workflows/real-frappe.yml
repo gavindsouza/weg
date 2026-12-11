@@ -1,0 +1,52 @@
+name: Real Frappe
+
+# Runs weg remote clone and remote pull against real Frappe sites in
+# disposable containers: v16 on pull requests that touch the remote engine,
+# v15 and v16 nightly, on release tags and on demand.
+on:
+  pull_request:
+    paths:
+      - internal/remote/**
+      - internal/frappe/**
+      - scripts/real-frappe.sh
+      - scripts/real-frappe/**
+      - .github/workflows/real-frappe.yml
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: real-frappe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  real-frappe:
+    name: real frappe v${{ matrix.frappe }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        frappe: ${{ fromJSON(github.event_name == 'pull_request' && '["16"]' || '["15","16"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          github_access_token: ${{ github.token }}
+
+      - name: Build a static weg
+        run: nix develop -c env CGO_ENABLED=0 go build -o "$RUNNER_TEMP/weg" .
+
+      - name: Clone and pull against Frappe
+        env:
+          FRAPPE: ${{ matrix.frappe }}
+        run: nix develop -c scripts/real-frappe.sh "$FRAPPE" "$RUNNER_TEMP/weg"

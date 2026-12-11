@@ -1,10 +1,16 @@
 /*
 Copyright © 2025 Gavin <me@gavv.in>
 */
+
+// Command weg manages Frappe development environments.
 package main
 
-import "github.com/gavindsouza/weg/cmd"
+import (
+	"os"
+
+	"github.com/gavindsouza/weg/internal/cli"
+)
 
 func main() {
-	cmd.Execute()
+	os.Exit(cli.Main())
 }

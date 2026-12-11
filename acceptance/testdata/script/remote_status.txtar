@@ -1,0 +1,14 @@
+# status inside an export names the site it tracks.
+site-seed 'Server Script' 'Greet' greet.json
+exec weg remote clone $SITE export --api-key k --api-secret s --non-interactive
+exec weg -C export remote status
+stdout 'Remote site: +'${SITE@R}
+
+-- greet.json --
+{
+  "script_type": "API",
+  "api_method": "greet",
+  "module": "Custom",
+  "disabled": 0,
+  "script": "frappe.response['message'] = 'hello'"
+}

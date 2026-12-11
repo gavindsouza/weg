@@ -1,0 +1,21 @@
+# init --json prints the result as one JSON object on stdout; progress stays
+# on stderr.
+exec git init -q -b version-15 upstream
+cd bench
+exits 0 weg init --no-sync --json
+stdout-json path layout adopted frappe synced
+stdout '"layout": "bench"'
+stdout '"adopted": "bench"'
+stdout '"frappe": 15'
+stdout '"synced": false'
+stderr 'Wrote weg\.toml'
+exists weg.toml
+
+exits 0 weg init --no-sync --json --jq .adopted
+stdout '"?existing"?'
+
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

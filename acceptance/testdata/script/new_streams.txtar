@@ -1,0 +1,6 @@
+# Contract: new produces no data, so without --json it prints nothing on
+# stdout; its prompts and progress go to stderr.
+exits 0 weg new myapp --frappe 16 --no-sync
+exists myapp/myapp/hooks.py
+! stdout .
+stderr .

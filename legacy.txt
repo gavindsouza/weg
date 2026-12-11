@@ -1,0 +1,15 @@
+# Legacy paths: code written before the v2 architecture.
+#
+# Every path listed here is exempt from the strict gates until the phase
+# named beside it moves or deletes it. Everything not listed is strict.
+# scripts/legacy.sh generates the lint exclusions from this file.
+#
+# Format: <path> <phase> <reason...>
+#   A path ending in "/" is a directory subtree; any other path is one file.
+#   Entries must not overlap. The phase (2 to 13) is the one that removes
+#   the entry. The reason is mandatory.
+#
+# Entries may only ever be removed. Adding one fails the gate comparison.
+#
+# The list has been empty since phase 12 and stays so, so that the gate
+# comparison refuses any new entry.

@@ -1,0 +1,45 @@
+# Contract: doc get --json prints the document as one JSON object on stdout
+# and nothing on stderr. The bench's Python answers on descriptor 3.
+chmod 755 bench/env/bin/python
+cd bench
+exits 0 weg doc get ToDo x --json --site site1.localhost
+stdout-json name status description
+stdout '"name": "x"'
+! stderr .
+grep '"verb":"get"' $CALLS/request.json
+grep '"doctype":"ToDo"' $CALLS/request.json
+grep '"name":"x"' $CALLS/request.json
+# The text form is the same bytes.
+exits 0 weg doc get ToDo x --site site1.localhost
+stdout '"description": "Write the tests"'
+# Argument mistakes are usage errors.
+exits 2 weg doc get ToDo
+! stdout .
+
+-- bench/env/bin/python --
+#!/bin/sh
+cat >"$CALLS/request.json"
+printf '%s\n' '{"ok":true,"channel":"fd3","data":{"doctype":"ToDo","name":"x","status":"Open","description":"Write the tests"}}' >&3
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --
+-- bench/devbox.json --
+{"packages": []}

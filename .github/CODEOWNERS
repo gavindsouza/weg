@@ -1,0 +1,23 @@
+# Gate files: the checks every change must pass, and the files that run
+# them. Changing one needs the owner's review (see
+# docs/maintainers/github-settings.md), and CI's gate comparison fails any
+# change that loosens them against the base branch.
+
+/Makefile @gavindsouza
+/.golangci.yml @gavindsouza
+/.go-arch-lint.yml @gavindsouza
+/legacy.txt @gavindsouza
+/acceptance/testdata/xfail.txt @gavindsouza
+/scripts/ @gavindsouza
+/.github/workflows/ @gavindsouza
+/.github/CODEOWNERS @gavindsouza
+/lefthook.yml @gavindsouza
+/renovate.json @gavindsouza
+/flake.nix @gavindsouza
+/flake.lock @gavindsouza
+/.goreleaser.yaml @gavindsouza
+/.claude/settings.json @gavindsouza
+/.claude/hooks/ @gavindsouza
+/AGENTS.md @gavindsouza
+/CLAUDE.md @gavindsouza
+/mkdocs.yml @gavindsouza

@@ -1,0 +1,48 @@
+# weg's global flags given before bench belong to weg: -C changes to the
+# bench and -q is weg's own, so neither reaches Frappe. Everything after
+# bench still goes to Frappe unchanged, -C included.
+chmod 755 bench/env/bin/python
+mkdir elsewhere
+cd elsewhere
+
+exec weg -C $WORK/bench bench list-apps
+grep '"frappe","--site","site1.localhost","list-apps"\]$' $CALLS/argv.json
+! grep '"-C"' $CALLS/argv.json
+
+exec weg -q -C $WORK/bench bench --version
+stdout '^5\.25\.0$'
+grep '"frappe","--version"\]$' $CALLS/argv.json
+! grep '"-q"' $CALLS/argv.json
+
+exec weg -C $WORK/bench bench x -C y
+grep '"frappe","x","-C","y"\]$' $CALLS/argv.json
+
+exits 2 weg -C $WORK/nope bench x
+! stdout .
+stderr 'cannot change to'
+
+-- bench/env/bin/python --
+#!/bin/sh
+printf '%s\n' "$WEG_FRAPPE_ARGV" >"$CALLS/argv.json"
+case "$WEG_FRAPPE_ARGV" in
+  *--version*) echo 5.25.0 ;;
+esac
+exit "${FAKE_EXIT:-0}"
+-- bench/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

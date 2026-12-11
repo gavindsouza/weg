@@ -1,0 +1,8 @@
+import unittest
+
+import my_app
+
+
+class TestApp(unittest.TestCase):
+	def test_app_has_a_version(self):
+		self.assertTrue(my_app.__version__)

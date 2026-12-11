@@ -1,0 +1,39 @@
+# A bench an older weg made, with its files directly in .weg/, is refused by
+# sync with code old_layout. weg init --yes moves those files to .weg/old,
+# and sync then plans the new bench.
+cd my-app
+exits 2 weg sync
+! stdout .
+stderr 'weg init'
+
+exits 0 weg init --yes --no-sync --frappe 15
+! stdout .
+stderr '\.weg/old'
+exists .weg/old/weg.toml
+exists .weg/old/apps/frappe/frappe/__init__.py
+! exists .weg/weg.toml
+grep 'version = "15"' pyproject.toml
+
+exits 0 weg sync --dry-run
+stdout 'Apps to install:'
+stdout '\+ frappe'
+stdout 'Sites to create:'
+! exists .weg/bench/apps
+
+-- my-app/pyproject.toml --
+[project]
+name = "my-app"
+version = "0.0.1"
+-- my-app/my_app/hooks.py --
+app_name = "my_app"
+-- my-app/.weg/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+-- my-app/.weg/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- my-app/.weg/sites/assets/.keep --
