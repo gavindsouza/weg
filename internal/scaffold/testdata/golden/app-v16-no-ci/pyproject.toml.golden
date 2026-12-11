@@ -1,0 +1,30 @@
+[project]
+name = "my-app"
+description = "A \"quoted\" app"
+authors = [{ name = "Ada Lovelace", email = "ada@example.com" }]
+requires-python = ">=3.10"
+readme = "README.md"
+dynamic = ["version"]
+dependencies = []
+
+[build-system]
+requires = ["flit_core >=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+[tool.flit.module]
+name = "my_app"
+
+[tool.bench.frappe-dependencies]
+frappe = ">=16.0.0,<17.0.0"
+
+[tool.weg.frappe]
+version = "16"
+database = "mariadb"
+
+[tool.weg.apps.my_app]
+path = "."
+
+[[tool.weg.sites]]
+name = "my-app.localhost"
+default = true
+apps = ["frappe", "my_app"]

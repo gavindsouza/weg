@@ -2,23 +2,33 @@ package history
 
 import (
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/fsutil"
+	"github.com/gavindsouza/weg/internal/remote/export"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
-// newTestFetcher builds a Fetcher with a default site config and no client.
-// StreamHistory and enabledVersionedDoctypes only touch f.Config.
+// currentEntity is a document the site exports now, under module Custom.
+// A replay starts each document from its current state with the replayed
+// changes undone, so a Version of a document the site neither exports nor
+// deleted with its data known is not replayed.
+func currentEntity(et site.EntityType, name string, data map[string]any) site.Entity {
+	return site.Entity{Type: et, Name: name, Module: "Custom", Data: data, FilePath: export.FilePath(et, name, "Custom")}
+}
+
+// newTestFetcher builds a Fetcher with a default site config, no client and
+// the field meta of the doctypes the tests replay already read: StreamHistory
+// and enabledVersionedDoctypes then only touch f.Config and f.meta.
 func newTestFetcher(t *testing.T) *Fetcher {
 	t.Helper()
-	return &Fetcher{Config: NewSiteConfig("https://test.example", "test")}
+	return &Fetcher{Config: site.NewSiteConfig("https://test.example", "test"), meta: testMeta()}
 }
 
 // writeVersionJSONL stages version records for a doctype the way
 // FetchVersionsToDisk would: one JSON object per line, oldest first.
-func writeVersionJSONL(t *testing.T, tmpDir, doctype string, recs ...VersionRecord) {
+func writeVersionJSONL(t *testing.T, tmpDir, doctype string, recs ...site.VersionRecord) {
 	t.Helper()
 	var b strings.Builder
 	for _, r := range recs {
@@ -29,7 +39,7 @@ func writeVersionJSONL(t *testing.T, tmpDir, doctype string, recs ...VersionReco
 		b.Write(line)
 		b.WriteByte('\n')
 	}
-	if err := os.WriteFile(versionJSONLPath(tmpDir, doctype), []byte(b.String()), 0o644); err != nil {
+	if err := fsutil.AtomicWrite(versionJSONLPath(tmpDir, doctype), []byte(b.String()), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
 }
@@ -72,60 +82,55 @@ func TestEnabledVersionedDoctypes_AllEnabled(t *testing.T) {
 // StreamHistory happy path: version records staged across two doctypes must be
 // emitted in global chronological order, with each commit carrying the
 // forward-accumulated entity state at that point (earlier commits must not be
-// mutated by later versions of the same entity).
+// mutated by later versions of the same entity). The documents are exported
+// now, which the replay starts them from.
 func TestStreamHistory_ChronologicalForwardStates(t *testing.T) {
 	f := newTestFetcher(t)
 	tmpDir := t.TempDir()
 
 	writeVersionJSONL(t, tmpDir, "Client Script",
-		VersionRecord{
+		site.VersionRecord{
 			Name: "v1", RefDoctype: "Client Script", Docname: "My Script",
 			Owner: "alice@example.com", Creation: "2024-01-01 00:00:00",
 			Data: `{"changed":[["script","","console.log(1)"],["dt","","ToDo"]]}`,
 		},
-		VersionRecord{
+		site.VersionRecord{
 			Name: "v3", RefDoctype: "Client Script", Docname: "My Script",
 			Owner: "alice@example.com", Creation: "2024-01-03 00:00:00",
 			Data: `{"changed":[["script","console.log(1)","console.log(2)"]]}`,
 		},
 	)
 	writeVersionJSONL(t, tmpDir, "Server Script",
-		VersionRecord{
+		site.VersionRecord{
 			Name: "v2", RefDoctype: "Server Script", Docname: "Calc",
 			Owner: "bob@example.com", Creation: "2024-01-02 00:00:00",
 			Data: `{"changed":[["script","","x = 1"]]}`,
 		},
 	)
 
-	users := map[string]UserInfo{
+	users := map[string]site.UserInfo{
 		"alice@example.com": {Email: "alice@example.com", FullName: "Alice Doe"},
 	}
 
+	entities := []site.Entity{
+		currentEntity(site.EntityClientScript, "My Script", map[string]any{
+			"name": "My Script", "script": "console.log(2)", "dt": "ToDo",
+		}),
+		currentEntity(site.EntityServerScript, "Calc", map[string]any{"name": "Calc", "script": "x = 1"}),
+	}
 	var commits []ReconstructedCommit
-	res, err := f.StreamHistory(tmpDir, map[string]bool{}, nil, staticUsers(users), HistoryOptions{}, func(c ReconstructedCommit) error {
-		commits = append(commits, c)
-		return nil
-	})
+	res, err := f.StreamHistory(t.Context(), tmpDir, map[string]bool{}, entities, staticUsers(users), HistoryOptions{},
+		func(c ReconstructedCommit) error {
+			commits = append(commits, c)
+			return nil
+		})
 	if err != nil {
 		t.Fatalf("StreamHistory: %v", err)
 	}
 	seenPaths := res.SeenPaths
 
-	if len(commits) != 3 {
-		t.Fatalf("expected 3 commits, got %d", len(commits))
-	}
-
 	// Global chronological order across both doctype streams.
-	wantOrder := []string{"v1", "v2", "v3"}
-	for i, want := range wantOrder {
-		if commits[i].VersionName != want {
-			t.Fatalf("commit order = [%s %s %s], want %v",
-				commits[0].VersionName, commits[1].VersionName, commits[2].VersionName, wantOrder)
-		}
-		if i > 0 && commits[i].Timestamp < commits[i-1].Timestamp {
-			t.Fatalf("timestamps not chronological: %s before %s", commits[i-1].Timestamp, commits[i].Timestamp)
-		}
-	}
+	assertChronologicalOrder(t, commits, []string{"v1", "v2", "v3"})
 
 	// States accumulate forward: v1 creates, v3 updates the same entity.
 	if got := commits[0].Content["script"]; got != "console.log(1)" {
@@ -148,12 +153,39 @@ func TestStreamHistory_ChronologicalForwardStates(t *testing.T) {
 		t.Errorf("author = %q, want fallback containing <bob@example.com>", commits[1].Author)
 	}
 
-	// Entities were not passed in, so paths are built under the "_" module.
-	for _, p := range []string{"_/client_script/my_script.json", "_/server_script/calc.json"} {
+	// Each document is written at its export path.
+	for _, p := range []string{"custom/client_script/my_script.json", "custom/server_script/calc.json"} {
 		if !seenPaths[p] {
 			t.Errorf("seenPaths missing %s: %v", p, seenPaths)
 		}
 	}
+	assertMessages(t, commits)
+}
+
+// assertChronologicalOrder checks that the commits replay exactly the named
+// Versions, in that order, with timestamps that never go back.
+func assertChronologicalOrder(t *testing.T, commits []ReconstructedCommit, wantOrder []string) {
+	t.Helper()
+	if len(commits) != len(wantOrder) {
+		t.Fatalf("expected %d commits, got %d", len(wantOrder), len(commits))
+	}
+	got := make([]string, len(commits))
+	for i, c := range commits {
+		got[i] = c.VersionName
+	}
+	for i, want := range wantOrder {
+		if commits[i].VersionName != want {
+			t.Fatalf("commit order = %v, want %v", got, wantOrder)
+		}
+		if i > 0 && commits[i].Timestamp < commits[i-1].Timestamp {
+			t.Fatalf("timestamps not chronological: %s before %s", commits[i-1].Timestamp, commits[i].Timestamp)
+		}
+	}
+}
+
+// assertMessages checks that every commit has a message.
+func assertMessages(t *testing.T, commits []ReconstructedCommit) {
+	t.Helper()
 	for i, c := range commits {
 		if c.Message == "" {
 			t.Errorf("commit %d has empty message", i)
@@ -169,23 +201,25 @@ func TestStreamHistory_MalformedVersionData(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	writeVersionJSONL(t, tmpDir, "Server Script",
-		VersionRecord{
+		site.VersionRecord{
 			Name: "v-bad", RefDoctype: "Server Script", Docname: "Broken",
 			Owner: "a@example.com", Creation: "2024-01-01 00:00:00",
 			Data: `{"changed":[["script"`, // truncated JSON
 		},
-		VersionRecord{
+		site.VersionRecord{
 			Name: "v-good", RefDoctype: "Server Script", Docname: "Broken",
 			Owner: "a@example.com", Creation: "2024-01-02 00:00:00",
 			Data: `{"changed":[["script","","x = 1"]]}`,
 		},
 	)
 
+	broken := currentEntity(site.EntityServerScript, "Broken", map[string]any{"name": "Broken", "script": "x = 1"})
 	var commits []ReconstructedCommit
-	res, err := f.StreamHistory(tmpDir, map[string]bool{}, nil, nil, HistoryOptions{}, func(c ReconstructedCommit) error {
-		commits = append(commits, c)
-		return nil
-	})
+	res, err := f.StreamHistory(t.Context(), tmpDir, map[string]bool{}, []site.Entity{broken}, nil, HistoryOptions{},
+		func(c ReconstructedCommit) error {
+			commits = append(commits, c)
+			return nil
+		})
 	if err != nil {
 		t.Fatalf("StreamHistory: %v", err)
 	}
@@ -198,6 +232,6 @@ func TestStreamHistory_MalformedVersionData(t *testing.T) {
 }
 
 // staticUsers adapts a fixed user map to StreamHistory's resolver.
-func staticUsers(users map[string]UserInfo) func([]string) map[string]UserInfo {
-	return func([]string) map[string]UserInfo { return users }
+func staticUsers(users map[string]site.UserInfo) func([]string) map[string]site.UserInfo {
+	return func([]string) map[string]site.UserInfo { return users }
 }

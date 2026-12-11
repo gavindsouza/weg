@@ -1,0 +1,47 @@
+# A site that state.json records and weg.toml no longer lists is kept: sync
+# names the command that drops it and changes neither the site nor the
+# state. A dry run applies nothing, so what else the plan holds is beside
+# the point here.
+exec git init -q -b version-15 upstream
+exec git -C upstream add .
+exec git -C upstream commit -q -m upstream
+cd bench
+exits 0 weg sync --dry-run
+stdout 'Kept'
+stdout 'weg site drop site2\.localhost'
+exists sites/site2.localhost/site_config.json
+cmp .weg/state.json state.before
+! exists $CALLS/devbox.log
+
+-- bench/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "../upstream"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- upstream/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/.weg/state.json --
+{
+  "version": 1,
+  "frappe": "15",
+  "sites": ["site1.localhost", "site2.localhost"]
+}
+-- bench/state.before --
+{
+  "version": 1,
+  "frappe": "15",
+  "sites": ["site1.localhost", "site2.localhost"]
+}
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/site2.localhost/site_config.json --
+{"db_name": "site2"}
+-- bench/sites/assets/.keep --

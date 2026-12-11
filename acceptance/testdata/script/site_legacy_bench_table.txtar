@@ -1,0 +1,53 @@
+# Contract: a weg.toml that still carries the [bench] table, as weg init and
+# weg convert write it, picks the default site for the shell-access commands
+# when neither --site nor WEG_SITE names one.
+chmod 755 bench/env/bin/python
+cd bench
+exits 0 weg doc get ToDo x --json
+stdout '"name": "x"'
+! stderr .
+grep '"site":"site1.localhost"' $CALLS/request.json
+exits 0 weg py -c 'print(frappe.local.site)'
+stdout '^site1\.localhost$'
+! stderr .
+# A typo inside [[sites]] is still an error rather than a silent default.
+cp weg.typo.toml weg.toml
+exits 2 weg py -c 'print(1)'
+stderr 'unknown key sites.default_site'
+! stdout .
+
+-- bench/env/bin/python --
+#!/bin/sh
+cat >"$CALLS/request.json"
+case "$(cat "$CALLS/request.json")" in
+*'"verb":"eval"'*) echo site1.localhost; printf '%s\n' '{"ok":true,"channel":"fd3","data":null}' >&3 ;;
+*) printf '%s\n' '{"ok":true,"channel":"fd3","data":{"doctype":"ToDo","name":"x"}}' >&3 ;;
+esac
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/weg.typo.toml --
+[bench]
+name = "bench"
+
+[[sites]]
+name = "site1.localhost"
+default_site = true
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

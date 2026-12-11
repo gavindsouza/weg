@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	. "github.com/gavindsouza/weg/internal/remote/site"
+	"github.com/gavindsouza/weg/internal/remote/export"
+	"github.com/gavindsouza/weg/internal/remote/site"
 )
 
 // Fixtures shared by the pull-mode history tests. The site runs in
@@ -45,16 +46,25 @@ func clone(t *testing.T, m map[string]any) map[string]any {
 func with(t *testing.T, m map[string]any, kv ...any) map[string]any {
 	t.Helper()
 	out := clone(t, m)
-	for i := 0; i < len(kv); i += 2 {
-		out[kv[i].(string)] = kv[i+1]
+	if len(kv)%2 != 0 {
+		t.Fatalf("with: odd key/value list %v", kv)
+	}
+	for i := 0; i+1 < len(kv); i += 2 {
+		key, ok := kv[i].(string)
+		if !ok {
+			t.Fatalf("with: key %v is not a string", kv[i])
+		}
+		out[key] = kv[i+1]
 	}
 	return out
 }
 
-func runHistory(t *testing.T, f *Fetcher, tmpDir string, custom map[string]bool, entities []Entity, opts HistoryOptions) ([]ReconstructedCommit, *HistoryResult) {
+func runHistory(
+	t *testing.T, f *Fetcher, tmpDir string, custom map[string]bool, entities []site.Entity, opts HistoryOptions,
+) ([]ReconstructedCommit, *HistoryResult) {
 	t.Helper()
 	var commits []ReconstructedCommit
-	res, err := f.StreamHistory(tmpDir, custom, entities, nil, opts, func(c ReconstructedCommit) error {
+	res, err := f.StreamHistory(t.Context(), tmpDir, custom, entities, nil, opts, func(c ReconstructedCommit) error {
 		commits = append(commits, c)
 		return nil
 	})
@@ -92,15 +102,23 @@ func TestStreamHistory_PullStartsFromCommittedFile(t *testing.T) {
 	}
 	current := with(t, base, "disabled", 0, "script", "a3", "modified", "2026-10-20 12:00:01.000000")
 	path := "projects/server_script/a.json"
-	entities := []Entity{{Type: EntityServerScript, Name: "A", Module: "Projects", Data: current, FilePath: path}}
+	entities := []site.Entity{
+		{Type: site.EntityServerScript, Name: "A", Module: "Projects", Data: current, FilePath: path},
+	}
 
 	writeVersionJSONL(t, tmpDir, "Server Script",
-		VersionRecord{Name: "v0", RefDoctype: "Server Script", Docname: "A", Owner: "zed@example.com",
-			Creation: "2026-10-20 06:50:00.000000", Data: `{"changed":[["disabled",1,0]]}`},
-		VersionRecord{Name: "v1", RefDoctype: "Server Script", Docname: "A", Owner: "alice@example.com",
-			Creation: "2026-10-20 09:00:00.000000", Data: `{"changed":[["script","a1\nreturn 1","a2"]]}`},
-		VersionRecord{Name: "v2", RefDoctype: "Server Script", Docname: "A", Owner: "bob@example.com",
-			Creation: "2026-10-20 12:00:00.000000", Data: `{"changed":[["script","a2","a3"],["disabled",1,0]]}`},
+		site.VersionRecord{
+			Name: "v0", RefDoctype: "Server Script", Docname: "A", Owner: "zed@example.com",
+			Creation: "2026-10-20 06:50:00.000000", Data: `{"changed":[["disabled",1,0]]}`,
+		},
+		site.VersionRecord{
+			Name: "v1", RefDoctype: "Server Script", Docname: "A", Owner: "alice@example.com",
+			Creation: "2026-10-20 09:00:00.000000", Data: `{"changed":[["script","a1\nreturn 1","a2"]]}`,
+		},
+		site.VersionRecord{
+			Name: "v2", RefDoctype: "Server Script", Docname: "A", Owner: "bob@example.com",
+			Creation: "2026-10-20 12:00:00.000000", Data: `{"changed":[["script","a2","a3"],["disabled",1,0]]}`,
+		},
 	)
 
 	commits, res := runHistory(t, f, tmpDir, nil, entities, HistoryOptions{
@@ -158,31 +176,58 @@ func TestStreamHistory_RowVersionsUpdateDocTypeFile(t *testing.T) {
 				window = HistoryWindow{Location: window.Location}
 			}
 
-			rowX := map[string]any{"name": "Subscription-x", "dt": "Subscription", "fieldname": "x", "hidden": 0, "modified": "2026-07-15 15:37:46.000000"}
-			rowY := map[string]any{"name": "Subscription-y", "dt": "Subscription", "fieldname": "y", "hidden": 0, "modified": "2026-07-15 15:37:47.000000"}
-			ps := map[string]any{"name": "Purchase Invoice-due_date-hidden", "doc_type": "Purchase Invoice", "field_name": "due_date", "property": "hidden", "value": "0"}
+			rowX := map[string]any{
+				"name": "Subscription-x", "dt": "Subscription", "fieldname": "x", "hidden": 0,
+				"modified": "2026-07-15 15:37:46.000000",
+			}
+			rowY := map[string]any{
+				"name": "Subscription-y", "dt": "Subscription", "fieldname": "y", "hidden": 0,
+				"modified": "2026-07-15 15:37:47.000000",
+			}
+			ps := map[string]any{
+				"name": "Purchase Invoice-due_date-hidden", "doc_type": "Purchase Invoice",
+				"field_name": "due_date", "property": "hidden", "value": "0",
+			}
 
 			baseCF := map[string]any{"doctype": "Subscription", "custom_fields": []any{rowX, rowY}}
 			basePS := map[string]any{"doctype": "Purchase Invoice", "property_setters": []any{ps}}
-			// Current state in the shape fetchCustomFields/fetchPropertySetters build.
+			// Current state in the shape fetchRows builds.
 			curCF := map[string]any{"doctype": "Subscription", "custom_fields": []map[string]any{
-				with(t, rowX, "hidden", 1, "modified", "2026-10-20 11:00:00.000000"), rowY}}
-			curPS := map[string]any{"doctype": "Purchase Invoice", "property_setters": []map[string]any{with(t, ps, "value", "1")}}
+				with(t, rowX, "hidden", 1, "modified", "2026-10-20 11:00:00.000000"), rowY,
+			}}
+			curPS := map[string]any{
+				"doctype": "Purchase Invoice", "property_setters": []map[string]any{with(t, ps, "value", "1")},
+			}
 			cfPath, psPath := "accounts/custom_field/subscription.json", "accounts/property_setter/purchase_invoice.json"
-			entities := []Entity{
-				{Type: EntityCustomField, Name: "Subscription", Module: "Accounts", Data: curCF, FilePath: cfPath},
-				{Type: EntityPropertySetter, Name: "Purchase Invoice", Module: "Accounts", Data: curPS, FilePath: psPath},
+			entities := []site.Entity{
+				{
+					Type: site.EntityCustomField, Name: "Subscription", Module: "Accounts",
+					Data: curCF, FilePath: cfPath,
+				},
+				{
+					Type: site.EntityPropertySetter, Name: "Purchase Invoice", Module: "Accounts",
+					Data: curPS, FilePath: psPath,
+				},
 			}
 
 			writeVersionJSONL(t, tmpDir, "Custom Field",
-				VersionRecord{Name: "c1", RefDoctype: "Custom Field", Docname: "Subscription-x", Owner: "carol@example.com",
-					Creation: "2026-10-20 11:00:00.000000", Data: `{"changed":[["hidden",0,1]]}`},
-				VersionRecord{Name: "c2", RefDoctype: "Custom Field", Docname: "Sales Invoice-erpnext_system_field", Owner: "admin@example.com",
-					Creation: "2026-10-20 11:30:00.000000", Data: `{"changed":[["insert_after","a","b"]]}`},
+				site.VersionRecord{
+					Name: "c1", RefDoctype: "Custom Field",
+					Docname: "Subscription-x", Owner: "carol@example.com",
+					Creation: "2026-10-20 11:00:00.000000", Data: `{"changed":[["hidden",0,1]]}`,
+				},
+				site.VersionRecord{
+					Name: "c2", RefDoctype: "Custom Field",
+					Docname: "Sales Invoice-erpnext_system_field", Owner: "admin@example.com",
+					Creation: "2026-10-20 11:30:00.000000", Data: `{"changed":[["insert_after","a","b"]]}`,
+				},
 			)
 			writeVersionJSONL(t, tmpDir, "Property Setter",
-				VersionRecord{Name: "p1", RefDoctype: "Property Setter", Docname: "Purchase Invoice-due_date-hidden", Owner: "carol@example.com",
-					Creation: "2026-10-20 11:05:00.000000", Data: `{"changed":[["value","0","1"]]}`},
+				site.VersionRecord{
+					Name: "p1", RefDoctype: "Property Setter",
+					Docname: "Purchase Invoice-due_date-hidden", Owner: "carol@example.com",
+					Creation: "2026-10-20 11:05:00.000000", Data: `{"changed":[["value","0","1"]]}`,
+				},
 			)
 
 			opts := HistoryOptions{Window: window}
@@ -206,15 +251,20 @@ func TestStreamHistory_RowVersionsUpdateDocTypeFile(t *testing.T) {
 				assertContent(t, "custom field", commits[0].Content, curCF)
 			} else {
 				// A clone has no committed file: the row starts the file.
+				curRows, ok := curCF["custom_fields"].([]map[string]any)
+				if !ok {
+					t.Fatalf("current custom fields are %T", curCF["custom_fields"])
+				}
 				assertContent(t, "custom field", commits[0].Content,
-					map[string]any{"doctype": "Subscription", "custom_fields": []any{curCF["custom_fields"].([]map[string]any)[0]}})
+					map[string]any{"doctype": "Subscription", "custom_fields": []any{curRows[0]}})
 			}
 			assertContent(t, "property setter", commits[1].Content, curPS)
 			if !strings.Contains(commits[0].Message, "Subscription") {
 				t.Errorf("custom field message %q lacks its DocType scope", commits[0].Message)
 			}
 			if res.Unexported != 1 || len(res.Dropped) != 0 {
-				t.Errorf("Unexported = %d, Dropped = %v; want the system field counted as unexported", res.Unexported, res.Dropped)
+				t.Errorf("Unexported = %d, Dropped = %v; want the system field counted as unexported",
+					res.Unexported, res.Dropped)
 			}
 		})
 	}
@@ -235,20 +285,28 @@ func TestStreamHistory_CreatedInWindow(t *testing.T) {
 		"script": "v2", "owner": "dave@example.com", "creation": "2026-10-20 10:00:00.000000",
 		"modified": "2026-10-20 11:00:00.000000", "modified_by": "erin@example.com",
 	}
-	rowA := map[string]any{"name": "Subscription-a", "dt": "Subscription", "fieldname": "a", "creation": "2025-01-01 00:00:00.000000"}
-	rowZ := map[string]any{"name": "Subscription-m", "dt": "Subscription", "fieldname": "m", "label": "M",
-		"owner": "erin@example.com", "creation": "2026-10-20 10:30:00.000000"}
-	rowB := map[string]any{"name": "Subscription-z", "dt": "Subscription", "fieldname": "z", "creation": "2025-01-01 00:00:00.000000"}
+	rowA := map[string]any{
+		"name": "Subscription-a", "dt": "Subscription", "fieldname": "a", "creation": "2025-01-01 00:00:00.000000",
+	}
+	rowZ := map[string]any{
+		"name": "Subscription-m", "dt": "Subscription", "fieldname": "m", "label": "M",
+		"owner": "erin@example.com", "creation": "2026-10-20 10:30:00.000000",
+	}
+	rowB := map[string]any{
+		"name": "Subscription-z", "dt": "Subscription", "fieldname": "z", "creation": "2025-01-01 00:00:00.000000",
+	}
 	baseCF := map[string]any{"doctype": "Subscription", "custom_fields": []any{rowA, rowB}}
 	curCF := map[string]any{"doctype": "Subscription", "custom_fields": []map[string]any{rowA, rowZ, rowB}}
 	csPath, cfPath := "selling/client_script/new_cs.json", "accounts/custom_field/subscription.json"
-	entities := []Entity{
-		{Type: EntityClientScript, Name: "New CS", Module: "Selling", Data: cs, FilePath: csPath},
-		{Type: EntityCustomField, Name: "Subscription", Module: "Accounts", Data: curCF, FilePath: cfPath},
+	entities := []site.Entity{
+		{Type: site.EntityClientScript, Name: "New CS", Module: "Selling", Data: cs, FilePath: csPath},
+		{Type: site.EntityCustomField, Name: "Subscription", Module: "Accounts", Data: curCF, FilePath: cfPath},
 	}
 	writeVersionJSONL(t, tmpDir, "Client Script",
-		VersionRecord{Name: "e1", RefDoctype: "Client Script", Docname: "New CS", Owner: "erin@example.com",
-			Creation: "2026-10-20 11:00:00.000000", Data: `{"changed":[["script","v1","v2"]]}`},
+		site.VersionRecord{
+			Name: "e1", RefDoctype: "Client Script", Docname: "New CS", Owner: "erin@example.com",
+			Creation: "2026-10-20 11:00:00.000000", Data: `{"changed":[["script","v1","v2"]]}`,
+		},
 	)
 
 	commits, _ := runHistory(t, f, tmpDir, nil, entities, HistoryOptions{
@@ -295,14 +353,20 @@ func TestStreamHistory_PullDropsUnexportedAndKeepsDeleted(t *testing.T) {
 	gone := map[string]any{"doctype": "Server Script", "name": "Gone", "script": "g1", "disabled": 0}
 	gonePath := "projects/server_script/gone.json"
 	writeVersionJSONL(t, tmpDir, "Server Script",
-		VersionRecord{Name: "s1", RefDoctype: "Server Script", Docname: "Transient", Owner: "a@example.com",
-			Creation: "2026-10-20 10:00:00", Data: `{"changed":[["script","","x"]]}`},
-		VersionRecord{Name: "s2", RefDoctype: "Server Script", Docname: "Gone", Owner: "a@example.com",
-			Creation: "2026-10-20 10:05:00", Data: `{"changed":[["disabled",0,1]]}`},
+		site.VersionRecord{
+			Name: "s1", RefDoctype: "Server Script", Docname: "Transient", Owner: "a@example.com",
+			Creation: "2026-10-20 10:00:00", Data: `{"changed":[["script","","x"]]}`,
+		},
+		site.VersionRecord{
+			Name: "s2", RefDoctype: "Server Script", Docname: "Gone", Owner: "a@example.com",
+			Creation: "2026-10-20 10:05:00", Data: `{"changed":[["disabled",0,1]]}`,
+		},
 	)
 	writeVersionJSONL(t, tmpDir, "Report",
-		VersionRecord{Name: "r1", RefDoctype: "Report", Docname: "Standard Report", Owner: "a@example.com",
-			Creation: "2026-10-20 10:10:00", Data: `{"changed":[["disabled",0,1]]}`},
+		site.VersionRecord{
+			Name: "r1", RefDoctype: "Report", Docname: "Standard Report", Owner: "a@example.com",
+			Creation: "2026-10-20 10:10:00", Data: `{"changed":[["disabled",0,1]]}`,
+		},
 	)
 
 	commits, res := runHistory(t, f, tmpDir, nil, nil, HistoryOptions{
@@ -329,19 +393,29 @@ func TestStreamHistory_ChildTableChanges(t *testing.T) {
 	f2 := map[string]any{"name": "f2", "fieldname": "b", "label": "B", "idx": 2}
 	f3 := map[string]any{"name": "f3", "fieldname": "c", "label": "C", "idx": 3}
 	base := map[string]any{"doctype": "DocType", "name": "Gadget", "custom": 1, "fields": []any{f1, f2}}
-	current := map[string]any{"doctype": "DocType", "name": "Gadget", "custom": 1,
-		"fields": []any{with(t, f1, "label", "AA"), f3}}
+	current := map[string]any{
+		"doctype": "DocType", "name": "Gadget", "custom": 1,
+		"fields": []any{with(t, f1, "label", "AA"), f3},
+	}
 	path := "custom/doctype/gadget/gadget.json"
 
 	writeVersionJSONL(t, tmpDir, "DocType",
-		VersionRecord{Name: "d1", RefDoctype: "DocType", Docname: "Gadget", Owner: "a@example.com",
-			Creation: "2026-10-20 10:00:00", Data: `{"row_changed":[["fields",0,"f1",[["label","A","AA"]]]]}`},
-		VersionRecord{Name: "d2", RefDoctype: "DocType", Docname: "Gadget", Owner: "a@example.com",
-			Creation: "2026-10-20 10:01:00", Data: `{"added":[["fields",{"name":"f3","fieldname":"c","label":"C","idx":3}]]}`},
-		VersionRecord{Name: "d3", RefDoctype: "DocType", Docname: "Gadget", Owner: "a@example.com",
-			Creation: "2026-10-20 10:02:00", Data: `{"removed":[["fields",{"name":"f2","fieldname":"b","label":"B","idx":2}]]}`},
+		site.VersionRecord{
+			Name: "d1", RefDoctype: "DocType", Docname: "Gadget", Owner: "a@example.com",
+			Creation: "2026-10-20 10:00:00", Data: `{"row_changed":[["fields",0,"f1",[["label","A","AA"]]]]}`,
+		},
+		site.VersionRecord{
+			Name: "d2", RefDoctype: "DocType", Docname: "Gadget", Owner: "a@example.com",
+			Creation: "2026-10-20 10:01:00", Data: `{"added":[["fields",{"name":"f3","fieldname":"c","label":"C","idx":3}]]}`,
+		},
+		site.VersionRecord{
+			Name: "d3", RefDoctype: "DocType", Docname: "Gadget", Owner: "a@example.com",
+			Creation: "2026-10-20 10:02:00", Data: `{"removed":[["fields",{"name":"f2","fieldname":"b","label":"B","idx":2}]]}`,
+		},
 	)
-	entities := []Entity{{Type: EntityDocType, Name: "Gadget", Module: "Custom", Data: current, FilePath: path}}
+	entities := []site.Entity{
+		{Type: site.EntityDocType, Name: "Gadget", Module: "Custom", Data: current, FilePath: path},
+	}
 	commits, _ := runHistory(t, f, tmpDir, map[string]bool{"Gadget": true}, entities, HistoryOptions{
 		Window:   berlinWindow(t),
 		Baseline: map[string][]byte{path: exported(t, base)},
@@ -364,16 +438,24 @@ func TestStreamHistory_UncommittedDocRebuiltBackwards(t *testing.T) {
 	f := newTestFetcher(t)
 	tmpDir := t.TempDir()
 
-	current := map[string]any{"doctype": "Server Script", "name": "Old", "script": "s3", "disabled": 0,
-		"creation": "2025-01-01 00:00:00.000000"}
+	current := map[string]any{
+		"doctype": "Server Script", "name": "Old", "script": "s3", "disabled": 0,
+		"creation": "2025-01-01 00:00:00.000000",
+	}
 	path := "projects/server_script/old.json"
 	writeVersionJSONL(t, tmpDir, "Server Script",
-		VersionRecord{Name: "o1", RefDoctype: "Server Script", Docname: "Old", Owner: "a@example.com",
-			Creation: "2026-10-20 10:00:00", Data: `{"changed":[["script","s1","s2"]]}`},
-		VersionRecord{Name: "o2", RefDoctype: "Server Script", Docname: "Old", Owner: "b@example.com",
-			Creation: "2026-10-20 11:00:00", Data: `{"changed":[["script","s2","s3"]]}`},
+		site.VersionRecord{
+			Name: "o1", RefDoctype: "Server Script", Docname: "Old", Owner: "a@example.com",
+			Creation: "2026-10-20 10:00:00", Data: `{"changed":[["script","s1","s2"]]}`,
+		},
+		site.VersionRecord{
+			Name: "o2", RefDoctype: "Server Script", Docname: "Old", Owner: "b@example.com",
+			Creation: "2026-10-20 11:00:00", Data: `{"changed":[["script","s2","s3"]]}`,
+		},
 	)
-	entities := []Entity{{Type: EntityServerScript, Name: "Old", Module: "Projects", Data: current, FilePath: path}}
+	entities := []site.Entity{
+		{Type: site.EntityServerScript, Name: "Old", Module: "Projects", Data: current, FilePath: path},
+	}
 	commits, _ := runHistory(t, f, tmpDir, nil, entities, HistoryOptions{
 		Window:   berlinWindow(t),
 		Baseline: map[string][]byte{},
@@ -390,13 +472,13 @@ func TestStreamHistory_UncommittedDocRebuiltBackwards(t *testing.T) {
 func TestEntityTypeOfPath(t *testing.T) {
 	tests := []struct {
 		path string
-		want EntityType
+		want site.EntityType
 		ok   bool
 	}{
-		{"projects/server_script/a.json", EntityServerScript, true},
-		{"accounts/custom_field/subscription.json", EntityCustomField, true},
-		{"custom/doctype/gadget/gadget.json", EntityDocType, true},
-		{"selling/report/sales/sales.json", EntityReport, true},
+		{"projects/server_script/a.json", site.EntityServerScript, true},
+		{"accounts/custom_field/subscription.json", site.EntityCustomField, true},
+		{"custom/doctype/gadget/gadget.json", site.EntityDocType, true},
+		{"selling/report/sales/sales.json", site.EntityReport, true},
 		{"custom/doctype/gadget/other.json", "", false},
 		{"custom/doctype/gadget.json", "", false},
 		{".weg/server_script/a.json", "", false},
@@ -408,6 +490,36 @@ func TestEntityTypeOfPath(t *testing.T) {
 		got, ok := entityTypeOfPath(tt.path)
 		if got != tt.want || ok != tt.ok {
 			t.Errorf("entityTypeOfPath(%q) = %q, %v; want %q, %v", tt.path, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+// A site-controlled name or module cannot place a file outside its
+// <module>/<type>/ directory.
+func TestBuildFilePathContainsNames(t *testing.T) {
+	tests := []struct {
+		et           site.EntityType
+		name, module string
+		want         string
+	}{
+		{site.EntityServerScript, "Calc", "Projects", "projects/server_script/calc.json"},
+		{site.EntityDocType, "Gift Card", "Custom", "custom/doctype/gift_card/gift_card.json"},
+		{site.EntityServerScript, "../../../victim", "Projects", "projects/server_script/___.._.._victim.json"},
+		{site.EntityReport, "..", "Projects", "projects/report/__/__.json"},
+		{site.EntityPrintFormat, "Invoice", "../..", "___../print_format/invoice.json"},
+		{site.EntityClientScript, "x", ".git", "_git/client_script/x.json"},
+		{site.EntityPrintFormat, "Sales/Purchase", "Accounts", "accounts/print_format/sales_purchase.json"},
+	}
+	for _, tt := range tests {
+		got := export.FilePath(tt.et, tt.name, tt.module)
+		if got != tt.want {
+			t.Errorf("FilePath(%s, %q, %q) = %q, want %q", tt.et, tt.name, tt.module, got, tt.want)
+		}
+		if err := export.CheckExportPath(got); err != nil {
+			t.Errorf("FilePath(%s, %q, %q) = %q is refused: %v", tt.et, tt.name, tt.module, got, err)
+		}
+		if _, ok := entityTypeOfPath(got); !ok {
+			t.Errorf("FilePath(%s, %q, %q) = %q is not recognised as an export file", tt.et, tt.name, tt.module, got)
 		}
 	}
 }

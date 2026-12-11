@@ -1,0 +1,8 @@
+# A headless login keeps the secret in the credentials file, says so, and
+# never calls the keyring.
+env CI=1
+exec weg remote login $SITE --api-key k --api-secret s
+stdout 'saved in '${HOME@R}'/.config/weg/credentials.toml'
+perm 0600 $HOME/.config/weg/credentials.toml
+grep 'store = "file"' $HOME/.config/weg/credentials.toml
+! exists $CALLS/keyring

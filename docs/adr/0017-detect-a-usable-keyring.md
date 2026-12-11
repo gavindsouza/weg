@@ -6,6 +6,8 @@ decision-makers: repository owner
 
 # Detecting a usable keyring, and falling back to the 0600 file
 
+Amended by [0020](0020-credentials-file-and-store-override.md).
+
 Source: rebuild proposal, phase 0, where it was record 0007.
 
 ## Context and Problem Statement

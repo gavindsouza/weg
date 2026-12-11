@@ -1,0 +1,59 @@
+[site]
+  url = "https://erp.example.com"
+  name = "erp"
+  cloned_at = 2026-03-14T09:26:53+05:30
+  [site.auth]
+    method = "password"
+  [site.frappe]
+    version = "15.48.1"
+  [site.apps]
+    [site.apps.erpnext]
+      version = "15.40.0"
+    [site.apps.frappe]
+      version = "15.48.1"
+
+[scope]
+  modules = ["Custom", "Selling"]
+
+[modules]
+  [modules.Custom]
+    app = "_site"
+  [modules.Selling]
+    app = "erpnext"
+  [modules.Stock]
+    app = "erpnext"
+  [modules._]
+    app = "_site"
+
+[sync]
+  last_sync = 2026-03-15T18:04:05+05:30
+  [sync.entities]
+    doctype = true
+    custom_field = true
+    property_setter = true
+    client_script = false
+    server_script = true
+    report = true
+    print_format = true
+    workspace = true
+    notification = false
+    workflow = true
+    letter_head = true
+    web_template = false
+    number_card = false
+    dashboard = true
+    dashboard_chart = false
+    flow_agent = true
+    flow_tool = true
+    flow_trigger = true
+    flow_skill = true
+  [sync.exclude]
+    patterns = ["*.pyc", "custom/selling/doctype/tmp_*"]
+
+[versions]
+  [versions."custom/selling/doctype/quotation/quotation.json"]
+    version = "2026-03-15 18:03:59.123456"
+    modified = 2026-03-15T18:03:59.123456+05:30
+  [versions."custom/stock/report/stock_ledger/stock_ledger.json"]
+    version = "2026-03-01 07:00:00"
+    modified = 2026-03-01T07:00:00+05:30

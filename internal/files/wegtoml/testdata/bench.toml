@@ -1,0 +1,36 @@
+# A bench layout.
+[frappe]
+version = "16"
+database = "mariadb"
+
+[apps.frappe]
+branch = "version-16"
+
+[apps.erpnext]
+url = "https://github.com/frappe/erpnext"
+branch = "version-16"
+
+[apps.mine]
+path = "../mine"
+
+[[sites]]
+name = "dev.localhost"
+apps = ["erpnext", "mine"]
+default = true
+domains = ["dev.example.test"]
+
+[sites.config]
+developer_mode = 1
+
+[[sites]]
+name = "two.localhost"
+
+[services.redis]
+cache_port = 13000
+
+[services.web]
+port = 8001
+developer_mode = false
+
+[services.workers]
+long = 2

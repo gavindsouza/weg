@@ -7,6 +7,10 @@ weg-*
 *.test
 *.out
 
+# Python (the embedded helper's tests)
+__pycache__/
+.pytest_cache/
+
 # Go
 vendor/
 coverage.out
@@ -16,6 +20,7 @@ coverage.html
 /.claude/*
 !/.claude/settings.json
 !/.claude/hooks/
+!/.claude/skills/
 .specify/
 .idea/
 .vscode/
@@ -41,3 +46,10 @@ Thumbs.db
 # Local weg state and MCP config (machine-specific)
 .weg/
 .mcp.json
+
+# Release snapshots
+/dist/
+
+# Documentation site builds
+/site/
+/_site/

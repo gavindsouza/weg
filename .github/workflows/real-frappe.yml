@@ -7,7 +7,6 @@ on:
   pull_request:
     paths:
       - internal/remote/**
-      - cmd/remote/**
       - internal/frappe/**
       - scripts/real-frappe.sh
       - scripts/real-frappe/**
