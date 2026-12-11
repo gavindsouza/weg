@@ -76,7 +76,7 @@ weg has no MCP server, no cloud commands and no docker image builds. [How weg co
 
 ## Status
 
-weg is at v0.1.0, the first release after the 0.0.1 alphas. Interfaces may still change before 1.0. [Known limitations](docs/known-limitations.md) lists what is untested or missing.
+weg is at v0.1.1, a patch release on v0.1.0, the first release after the 0.0.1 alphas. Interfaces may still change before 1.0. [Known limitations](docs/known-limitations.md) lists what is untested or missing.
 
 ## Documentation
 
