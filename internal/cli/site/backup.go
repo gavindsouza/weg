@@ -40,7 +40,7 @@ bench.`,
 			if runF != nil {
 				return runF(opts)
 			}
-			return opts.execute(cmd, opts.Output.JSON, opts.run)
+			return opts.execute(cmd, opts.run)
 		},
 	}
 	cmd.Flags().BoolVar(&opts.Output.JSON, "json", false, "Print the backup's record as JSON")

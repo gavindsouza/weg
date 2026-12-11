@@ -122,16 +122,15 @@ func NewCmdTest(f *cmdutil.Factory, runF func(*TestOptions) error) *cobra.Comman
 					"unknown argument %q for %q; pass run-tests arguments after --", args[0], cmd.CommandPath()))
 			}
 			opts.Tests.Args = args
-			asJSON := opts.Output.JSON || opts.Output.JQ != ""
 			if err := checkVersions(opts); err != nil {
-				return cmdutil.JSONError(cmd, opts.IO, asJSON, err)
+				return err
 			}
 			if runF != nil {
 				return runF(opts)
 			}
 			ctx, stop := cmdutil.InterruptContext(cmd.Context())
 			defer stop()
-			return cmdutil.JSONError(cmd, opts.IO, asJSON, cmdutil.Interrupted(ctx, runTest(ctx, opts)))
+			return cmdutil.Interrupted(ctx, runTest(ctx, opts))
 		},
 	}
 	fl := cmd.Flags()

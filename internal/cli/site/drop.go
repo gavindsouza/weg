@@ -39,7 +39,7 @@ weg sync never drops a site; this is the one command that does.`,
 			if runF != nil {
 				return runF(opts)
 			}
-			return opts.execute(cmd, false, opts.run)
+			return opts.execute(cmd, opts.run)
 		},
 	}
 	cmd.Flags().BoolVar(&opts.Destroy, "destroy", false, "Drop the site without asking")

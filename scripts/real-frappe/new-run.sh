@@ -227,21 +227,16 @@ app_project() {
 	timing "v$v status, stop and clean-up"
 }
 
-# (1) weg doctor reports devbox, uv and nix missing. doctor needs a
-# project, so it runs in one written without building anything, which is
-# removed afterwards.
+# (1) weg doctor reports devbox, uv and nix missing. It runs from the home
+# directory, which holds no project, so it checks only the toolchain.
 cd "$HOME"
-w_ok probe-new new probe --frappe 16 --no-sync --yes
-cd "$HOME/probe"
 w doctor doctor --json
-expect "doctor: weg doctor --json in a project with no toolchain exits" 1 "$rc"
+expect "doctor: weg doctor --json outside a project with no toolchain exits" 1 "$rc"
 for tool in nix devbox uv; do
 	grep -A1 "\"name\": \"$tool\"" "$logs/doctor.out" | grep -q '"ok": false' ||
 		fail "doctor: $tool is not reported missing:"$'\n'"$(out doctor)"
 	pass "doctor: $tool is reported missing"
 done
-cd "$HOME"
-rm -rf "$HOME/probe"
 [[ ! -e "$HOME/.local/share/weg" ]] || fail "doctor: weg wrote $HOME/.local/share/weg"
 pass "doctor: no tool directory was written"
 

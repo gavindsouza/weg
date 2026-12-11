@@ -1,8 +1,0 @@
-# The root and remote help match the legacy golden files byte for byte.
-exec weg --help
-cmp stdout $WORK/golden/root-help.golden
-! stderr .
-
-exec weg remote --help
-cmp stdout $WORK/golden/remote-help.golden
-! stderr .

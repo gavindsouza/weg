@@ -96,8 +96,7 @@ func NewCmdStatus(f *cmdutil.Factory, runF func(*StatusOptions) error) *cobra.Co
 			if runF != nil {
 				return runF(opts)
 			}
-			asJSON := opts.Output.JSON || opts.Output.JQ != ""
-			return cmdutil.JSONError(cmd, opts.IO, asJSON, runStatus(cmd.Context(), opts))
+			return runStatus(cmd.Context(), opts)
 		},
 	}
 	fl := cmd.Flags()

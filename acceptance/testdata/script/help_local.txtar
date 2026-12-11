@@ -1,0 +1,357 @@
+# Help output of every command in this group is compared byte for byte with the
+# golden files below; regenerate with: go test ./acceptance -run TestScripts/help_ -update
+
+exec weg sync --help
+cmp stdout sync-help.golden
+! stderr .
+
+exec weg start --help
+cmp stdout start-help.golden
+! stderr .
+
+exec weg stop --help
+cmp stdout stop-help.golden
+! stderr .
+
+exec weg restart --help
+cmp stdout restart-help.golden
+! stderr .
+
+exec weg status --help
+cmp stdout status-help.golden
+! stderr .
+
+exec weg logs --help
+cmp stdout logs-help.golden
+! stderr .
+
+exec weg add --help
+cmp stdout add-help.golden
+! stderr .
+
+exec weg remove --help
+cmp stdout remove-help.golden
+! stderr .
+
+exec weg test --help
+cmp stdout test-help.golden
+! stderr .
+
+-- sync-help.golden --
+Make the bench on disk match weg.toml.
+
+sync reads weg.toml and what weg recorded in .weg/state.json, works out
+what differs and prints that plan on stdout: the apps to install, the sites
+to create and the other steps with the reason for each. It then carries the
+steps out, in order, with progress on stderr. A second sync right after a
+successful one plans nothing and prints nothing.
+
+sync never drops anything. A site or an app that weg created and weg.toml
+no longer lists stays; the plan names it and the command that drops it.
+
+--dry-run prints the plan and changes nothing. --update also pulls every
+app's branch and migrates the sites whose code moved; it replaces the old
+weg update. --json prints {"plan": ..., "applied": ...}; --jq filters it.
+
+When weg.toml asks for another Frappe major than the bench was built for,
+sync prints the version change plan. Without --allow-version-change it
+changes nothing and exits 3. With it, sync first checks that the change
+can run (clean apps, the target branches, disk, toolchain, locks) and
+exits 3 listing what stops it. --dry-run --allow-version-change runs those
+checks, which fetch each app's target branch without switching to it, and
+changes nothing else. See docs/version-change.md.
+
+Examples:
+  weg sync --dry-run
+  weg sync
+  weg sync --update
+  weg sync --json --dry-run
+  weg sync --dry-run --allow-version-change
+
+Usage:
+  weg sync [flags]
+
+Flags:
+      --allow-version-change   Change the bench's Frappe version when weg.toml asks for another one
+      --dry-run                Print the plan and change nothing
+  -h, --help                   help for sync
+      --jq string              Filter the JSON plan with a jq expression (implies --json)
+      --json                   Print the plan as JSON
+      --update                 Also pull the apps' branches and migrate the sites whose code moved
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- start-help.golden --
+Start the bench's services in the background.
+
+weg writes .weg/run/process-compose.yaml from weg.toml and starts
+process-compose on the unix socket .weg/run/pc.sock, never on a TCP port.
+MariaDB and Redis listen on unix sockets; web, socketio, the workers, the
+scheduler and the asset watcher start once the databases answer.
+--no-watch leaves the watcher off. A process-compose.override.yaml in the
+bench is merged over the generated file. weg waits until every
+process runs, then records each process group in .weg/run/procs.json for
+weg stop.
+
+process-compose runs in a session of its own, so closing the terminal that
+ran start leaves the services running. With service names, only those start,
+with what they depend on. When the services already run, start starts the
+ones that are stopped, or the named ones, and otherwise changes nothing.
+After sync, which leaves only MariaDB and Redis running, start starts the
+rest.
+
+Progress goes to stderr; start prints nothing on stdout.
+
+Examples:
+  weg start
+  weg start --no-watch   # Start without file watcher
+  weg start web worker
+
+Usage:
+  weg start [service...] [flags]
+
+Flags:
+  -h, --help       help for start
+      --no-watch   Disable file watcher
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- stop-help.golden --
+Stop the bench's services.
+
+stop asks process-compose to bring every process down over the bench's
+unix socket, then waits until the socket is gone and every process group
+recorded in .weg/run/procs.json has exited. Only then does it return.
+
+When process-compose no longer answers, stop signals the recorded groups
+itself: SIGTERM, then SIGKILL after a grace period. Before each signal it
+checks that the group still holds the processes weg started (same boot,
+same start time), so a group number the system has since reused is never
+signalled. Such a group is listed, and stop exits 1. Processes are never
+picked by name or command line, so another bench is never touched.
+
+When nothing of the bench runs, stop says so and exits 0. Progress goes to
+stderr; stop prints nothing on stdout.
+
+Usage:
+  weg stop [flags]
+
+Flags:
+  -h, --help   help for stop
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- restart-help.golden --
+Restart the bench's services.
+
+With service names, restart stops and starts only those over the running
+process-compose's socket; the databases and every other process keep
+running. Without names it runs weg stop, then weg start, which also picks
+up a changed weg.toml; --no-watch then leaves the asset watcher off.
+
+Progress goes to stderr; restart prints nothing on stdout.
+
+Examples:
+  weg restart
+  weg restart --no-watch   # Restart without file watcher
+  weg restart web worker
+
+Usage:
+  weg restart [service...] [flags]
+
+Flags:
+  -h, --help       help for restart
+      --no-watch   Disable file watcher
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- status-help.golden --
+Show the bench: its Frappe version, default site, sites, apps and
+services.
+
+A site exists when sites/<name>/site_config.json does; an app is present
+when apps/<name> does. When process-compose answers on the bench's socket,
+the processes are its own list; otherwise they come from the groups weg
+recorded at start.
+
+Output: text by default, in the same form on a terminal or not. --json
+prints one object with context, path, bench_dir, frappe, default_site,
+apps, sites and services; --jq filters it.
+
+Examples:
+  weg status
+  weg status --json
+  weg status --jq '.services.processes[].name'
+
+Usage:
+  weg status [flags]
+
+Flags:
+  -h, --help        help for status
+      --jq string   Filter the JSON status with a jq expression (implies --json)
+      --json        Print the status as JSON
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- logs-help.golden --
+Print the logs of the bench's services.
+
+Each service writes .weg/run/logs/<service>.log. With a service name, logs
+prints the last lines of that log; without one, it prints every log, each
+under a "==> name <==" header. -n sets how many lines of each log come
+first (default 100, 0 for none). -f then keeps printing what the services
+write until Ctrl-C.
+
+The log lines go to stdout and nothing else does.
+
+Examples:
+  weg logs web
+  weg logs -f
+  weg logs worker -n 20 -f
+
+Usage:
+  weg logs [service] [flags]
+
+Flags:
+  -f, --follow      Keep printing new lines until Ctrl-C
+  -h, --help        help for logs
+  -n, --lines int   Lines of each log to print first (default 100)
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- add-help.golden --
+Add an app to weg.toml and bring the bench up to date.
+
+add lists the app under [apps] in weg.toml, keeping the file's comments
+and every other table, then does what weg sync does: it prints the plan on
+stdout and carries it out, which fetches the app and installs it. The app
+is not installed on any site; weg site install-app does that.
+
+The argument is the app's name, a git URL (the name is its last path
+segment) or owner/repo on GitHub. A name needs --url or --path. --path links
+a directory instead of cloning, relative to the bench.
+
+--dry-run prints the plan and writes nothing, weg.toml included.
+
+Examples:
+  weg add erpnext --url https://github.com/frappe/erpnext --branch develop
+  weg add frappe/hrms --branch develop
+  weg add shop --path ../shop
+  weg add frappe/payments --dry-run
+
+Usage:
+  weg add <app> [flags]
+
+Flags:
+      --branch string   Branch to check out (default: the remote's default)
+      --dry-run         Print the plan and write nothing
+  -h, --help            help for add
+      --path string     Link this directory instead of cloning
+      --url string      Git URL of the app
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- remove-help.golden --
+Remove an app from the bench.
+
+remove uninstalls the app's Python package, deletes its table from
+weg.toml and its line from sites/apps.txt, deletes the checkout in
+apps/<app> and makes weg forget it. An app that links to a directory (path
+in weg.toml) loses only the link.
+
+It refuses, with exit 3, an app a site still has and prints the weg site
+uninstall-app command for each such site, and a checkout with uncommitted
+changes. frappe cannot be removed.
+
+On a terminal remove asks first. Off one it exits 3 unless --yes is given:
+what is deleted is a clean checkout that can be fetched again.
+
+Examples:
+  weg remove hrms
+  weg remove hrms --yes
+
+Usage:
+  weg remove <app> [flags]
+
+Flags:
+  -h, --help   help for remove
+  -y, --yes    Remove without asking
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- test-help.golden --
+Run an app's tests with Frappe's run-tests in the app's bench.
+
+In the app layout the app is the project's own; in the bench layout it is
+the app whose apps/<name> holds the current directory, and --app names one
+from anywhere else. The site is --site, WEG_SITE, the default site, or the
+only site. A site whose site_config.json does not allow tests gets
+allow_tests = 1, and weg says so.
+
+When the bench's services are not running, test starts MariaDB and Redis
+for the run and stops them afterwards, whatever the outcome. Services that
+already run are left as they are.
+
+The test output goes to stderr and weg exits with the test run's own
+status, so a failing test fails weg; Ctrl-C exits 130. Arguments after --
+go to run-tests unchanged. --json prints app, site, frappe, exit_code and
+passed on stdout; --jq filters it. Without them stdout stays empty.
+
+--frappe runs the tests against each Frappe version it lists, in order,
+each in its own bench under .weg/test/<version>: frappe from the project's
+url on that version's branch, the app linked from its code, and every
+other app the default site installs on that version's branch when it is on
+a version branch. The bench is built the way weg sync builds one, with its
+plan on stderr, and kept for the next run, so a rerun only does what
+changed; --rm removes it after its run. Its MariaDB and Redis stop when
+the run ends; its web server never starts. A failed version does not stop
+the next unless --failfast. A summary line per version goes to stderr, and
+weg exits with the first failed run's status. --json prints one object per
+version with frappe, bench, exit_code and passed.
+
+Examples:
+  weg test
+  weg test --module my_app.tests.test_api --failfast
+  weg test --app my_app --doctype ToDo --test test_insert
+  weg test --json
+  weg test --frappe 15,16
+  weg test --frappe 15,16 --rm --json
+  weg test -- --skip-before-tests
+
+Usage:
+  weg test [-- <run-tests args>] [flags]
+
+Flags:
+      --app string         App to test (default: the project's app or the current apps/<name>)
+      --coverage           Measure the app's code coverage
+      --doctype string     Run only the tests of this DocType
+      --failfast           Stop at the first error or failure, and with --frappe at the first failed version
+      --frappe ints        Run the tests against each of these Frappe versions, each in its own bench under .weg/test
+  -h, --help               help for test
+      --jq string          Filter the JSON outcome with a jq expression (implies --json)
+      --json               Print the outcome as JSON
+      --module string      Run only the tests of this Python module
+      --rm                 Remove the benches --frappe built once their run ends
+      --site string        Site to run the tests on
+      --test stringArray   Run only this test (repeatable)
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)

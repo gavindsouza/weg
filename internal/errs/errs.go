@@ -58,6 +58,9 @@ const (
 	// CodeSiteBranchBehind is a refusal (exit 3): the team's git remote
 	// holds site branch commits the export's site branch lacks.
 	CodeSiteBranchBehind = "site_branch_behind"
+	// CodeSiteBranchCheckedOut is a refusal (exit 3): HEAD names the site
+	// branch, which a pull or push moves without touching the work tree.
+	CodeSiteBranchCheckedOut = "site_branch_checked_out"
 	// CodeUnknownPushBaseline is a refusal (exit 3) of the one-way
 	// migration of an export made before the site branch: its push
 	// baseline file is not a commit, or not an ancestor of HEAD, so the
@@ -90,6 +93,10 @@ const (
 	// CodeNoSite is a local command with no site to act on: no --site, no
 	// WEG_SITE, no default site and not exactly one site (exit 2).
 	CodeNoSite = "no_site"
+	// CodeSiteMissing is a site that was named, by --site, WEG_SITE or the
+	// default in weg.toml, but has no site_config.json (exit 2). Unlike
+	// CodeNoSite it must never fall back to running without a site.
+	CodeSiteMissing = "site_missing"
 	// CodeHelperNoReply is a helper call that exited without a reply on
 	// either channel (exit 1). weg never reruns it, because it may have
 	// written to the database.
@@ -141,6 +148,21 @@ const (
 	// Nix, devbox or uv, is not installed and weg was not allowed to, or
 	// cannot, install it. The message names the command that installs it.
 	CodeMissingTool = "missing_tool"
+	// CodeNotReleaseBuild is a refusal (exit 3): weg self update replaces
+	// only a release build, and this weg was built from source. The hint
+	// names go install.
+	CodeNotReleaseBuild = "not_release_build"
+	// CodeManagedInstall is a refusal (exit 3): Nix or a package manager
+	// installed this weg, so weg self update leaves it to that tool. The
+	// hint names the command that updates it.
+	CodeManagedInstall = "managed_install"
+	// CodeNotWritable is a refusal (exit 3): the directory that holds weg
+	// cannot be written, so weg self update cannot replace it.
+	CodeNotWritable = "not_writable"
+	// CodeAttestationFailed is a release whose build provenance attestation
+	// gh rejected, or could not check when it was required (exit 1).
+	// Nothing was replaced.
+	CodeAttestationFailed = "attestation_failed"
 )
 
 // Error is a failure with a stable code and an exit status.

@@ -35,8 +35,15 @@ The site is `--site`, `WEG_SITE`, the project's default site, or the only site. 
 
 When the bench's services are not running, `test` starts MariaDB and Redis for the run and stops them afterwards, whatever the outcome. Services that already run are left as they are.
 
-## Against several Frappe versions
+## Testing against 15 and 16
 
 `weg test --frappe 15,16` runs the suite once per version, in the order given. Each version gets its own bench in `.weg/test/<major>/`: frappe on that version's branch, the app linked from your code, and every other app the default site installs. The bench is built the way `weg sync` builds one, with its plan on stderr. It is kept and reused, so a rerun only does what changed; `--rm` removes it after its run. Its MariaDB and Redis stop when the run ends, and its web server never starts, so it cannot clash with your own bench. `.weg/test/` stays out of git.
 
 A failed version does not stop the next unless `--failfast`. A summary line per version goes to stderr, and weg exits with the first failed run's status. Under `--json` stdout carries one object per version: `{"frappe", "bench", "exit_code", "passed"}`. An unsupported or repeated version exits 2. The decision is recorded in [ADR 0026](adr/0026-test-against-several-frappe-versions-in-kept-benches.md).
+
+```sh
+weg test --frappe 15,16
+weg test --frappe 15,16 --rm --json
+```
+
+The first run builds a bench per version; later runs reuse them. The exit code is the first failed version's own status, 0 when every version passed, 130 on Ctrl-C and 2 for an unsupported or repeated version. A suite that fails on one version and passes on the other points at code that needs a change for that Frappe version, and the failing version's output on stderr says where.

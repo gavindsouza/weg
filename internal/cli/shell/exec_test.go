@@ -88,3 +88,19 @@ func TestExecMissingProgram(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestExecWithAMissingNamedSiteRunsNothing(t *testing.T) {
+	newBench(t, twoSites)
+	fake, f := benchFactory("b.local")
+	cmd := NewCmdExec(f, nil)
+	cmd.SetArgs([]string{"--", "true"})
+	cmd.SilenceErrors, cmd.SilenceUsage = true, true
+	err := cmd.Execute()
+	var e *errs.Error
+	if !errors.As(err, &e) || e.Code != errs.CodeSiteMissing || errs.ExitCode(err) != 2 {
+		t.Fatalf("error = %v, want a site_missing usage error", err)
+	}
+	if n := len(fake.Calls()); n != 0 {
+		t.Fatalf("%d calls ran", n)
+	}
+}

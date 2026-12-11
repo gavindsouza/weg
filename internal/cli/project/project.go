@@ -57,9 +57,8 @@ func (o *setup) build(ctx context.Context, dir string, missing []toolchain.Tool)
 	return clienv.Reconcile(ctx, sync, b)
 }
 
-// report runs fn under the interrupt context, prints its result under
-// --json or --jq, and reports an error in the JSON shape when that is
-// asked for.
+// report runs fn under the interrupt context and prints its result under
+// --json or --jq.
 func report[T any](cmd *cobra.Command, ios *iostreams.IOStreams, out result.Options,
 	fn func(context.Context) (T, error),
 ) error {
@@ -71,7 +70,7 @@ func report[T any](cmd *cobra.Command, ios *iostreams.IOStreams, out result.Opti
 	if err == nil && asJSON {
 		err = result.Write(ios, res, out)
 	}
-	return cmdutil.JSONError(cmd, ios, asJSON, err)
+	return err
 }
 
 // askFrappe returns the Frappe major the user names when ask is set, or

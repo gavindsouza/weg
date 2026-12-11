@@ -13,12 +13,14 @@ package acceptance
 import (
 	"bufio"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -139,7 +141,7 @@ func setup(env *testscript.Env) error {
 	}
 	home := filepath.Join(env.WorkDir, "home")
 	calls := filepath.Join(env.WorkDir, "calls")
-	for _, dir := range []string{home, calls, filepath.Join(env.WorkDir, "golden")} {
+	for _, dir := range []string{home, calls} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
@@ -171,9 +173,6 @@ func setup(env *testscript.Env) error {
 	path := append([]string{shimDir}, host.dirs...)
 	env.Setenv("PATH", strings.Join(path, string(os.PathListSeparator)))
 	if err := checkPath(shimDir, path); err != nil {
-		return err
-	}
-	if err := copyGoldens(filepath.Join(env.WorkDir, "golden")); err != nil {
 		return err
 	}
 	site := newFakeSite(env.T())
@@ -250,41 +249,15 @@ func findIn(name string, dirs []string) (string, bool) {
 	return "", false
 }
 
-// copyGoldens copies the legacy help goldens into $WORK/golden, so help
-// scripts compare against the same files the legacy golden test reads.
-func copyGoldens(dst string) error {
-	files, err := filepath.Glob("../tests/testdata/*.golden")
-	if err != nil {
-		return err
-	}
-	if len(files) == 0 {
-		return fmt.Errorf("no golden files under ../tests/testdata")
-	}
-	root, err := os.OpenRoot(dst)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	for _, f := range files {
-		data, err := os.ReadFile(f)
-		if err != nil {
-			return err
-		}
-		if err := root.WriteFile(filepath.Base(f), data, 0o644); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // workRoot returns the directory the scripts' $WORK directories go in:
-// a fresh one under /tmp, removed when the test ends. The default, under
-// TMPDIR, can be deep enough to push a bench's .weg/run/pc.sock past the
-// 107 bytes a unix socket path may have, which would move the socket out
-// of the bench.
+// a fresh one under /tmp with a short name, removed when the test ends.
+// The default, under TMPDIR, can be deep enough to push a bench's
+// .weg/run/pc.sock past the bytes a unix socket path may have (107 on
+// Linux, 103 on macOS, where $WORK also gains /private), which would move
+// the socket out of the bench.
 func workRoot(t *testing.T) string {
 	t.Helper()
-	dir := fmt.Sprintf("/tmp/wacc-%d-%d", os.Getpid(), time.Now().UnixNano())
+	dir := "/tmp/wacc-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -296,6 +269,9 @@ func workRoot(t *testing.T) string {
 	return dir
 }
 
+// update rewrites the cmp files held in each script.
+var update = flag.Bool("update", false, "rewrite the cmp files held in each script")
+
 func params(root string, files []string) testscript.Params {
 	return testscript.Params{
 		WorkdirRoot:         root,
@@ -304,6 +280,7 @@ func params(root string, files []string) testscript.Params {
 		Cmds:                commands(),
 		RequireExplicitExec: true,
 		RequireUniqueNames:  true,
+		UpdateScripts:       *update,
 	}
 }
 

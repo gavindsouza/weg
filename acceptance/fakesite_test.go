@@ -37,6 +37,11 @@ type fakeSite struct {
 	log  []string
 	// clock is the last modified time handed out.
 	clock time.Time
+	// everyDoctype makes the meta of a doctype with no documents an empty
+	// field list rather than a 404, as a real site has every doctype weg
+	// exports. The demos set it so a clone prints no warning a real site
+	// would not cause.
+	everyDoctype bool
 }
 
 func newFakeSite(t testscript.T) *fakeSite {
@@ -166,6 +171,7 @@ func (s *fakeSite) handleMethod(w http.ResponseWriter, r *http.Request, method s
 // handleMeta answers frappe.desk.form.load.getdoctype for a doctype the
 // site has documents of: each field they carry, typed Int when its value is
 // a number and Data otherwise, both of which a replay applies as recorded.
+// Any other doctype answers 404, or no fields with everyDoctype.
 func (s *fakeSite) handleMeta(w http.ResponseWriter, doctype string) {
 	s.mu.Lock()
 	types := map[string]string{}
@@ -182,8 +188,9 @@ func (s *fakeSite) handleMeta(w http.ResponseWriter, doctype string) {
 			}
 		}
 	}
+	everyDoctype := s.everyDoctype
 	s.mu.Unlock()
-	if len(types) == 0 {
+	if len(types) == 0 && !everyDoctype {
 		reply(w, http.StatusNotFound, map[string]any{"exc_type": "DoesNotExistError"})
 		return
 	}

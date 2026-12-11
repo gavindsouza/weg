@@ -139,3 +139,28 @@ func TestDoctorWithABrokenConfigStillChecksTheRest(t *testing.T) {
 	}
 	checkOf(t, res, "Services")
 }
+
+func TestDoctorOutsideProject(t *testing.T) {
+	dir := t.TempDir()
+	res, err := Doctor(context.Background(), &run.Fake{}, dir, machine(t, true))
+	if err != nil {
+		t.Fatalf("Doctor outside a project: %v", err)
+	}
+	if res.Issues != 0 {
+		t.Fatalf("issues = %d with every tool present: %+v", res.Issues, res.Checks)
+	}
+	if len(res.Checks) < 2 || res.Checks[0].Name != "Project" || !res.Checks[0].OK ||
+		!strings.Contains(res.Checks[0].Message, "only the toolchain was checked") {
+		t.Fatalf("first row is not the passing Project row: %+v", res.Checks)
+	}
+}
+
+func TestDoctorOutsideProjectMissingTools(t *testing.T) {
+	res, err := Doctor(context.Background(), &run.Fake{}, t.TempDir(), machine(t, false))
+	if err != nil {
+		t.Fatalf("Doctor outside a project: %v", err)
+	}
+	if res.Issues == 0 {
+		t.Fatalf("issues = 0 with every tool missing: %+v", res.Checks)
+	}
+}

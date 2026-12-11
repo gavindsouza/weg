@@ -1,0 +1,17 @@
+# Contract: weg prints cobra's completion script for bash, zsh and fish on
+# stdout and nothing on stderr; any other shell is a usage error.
+exec weg completion bash
+stdout weg
+! stderr .
+
+exec weg completion zsh
+stdout weg
+! stderr .
+
+exec weg completion fish
+stdout weg
+! stderr .
+
+exits 2 weg completion powershell
+stderr 'powershell'
+! stdout .

@@ -32,7 +32,7 @@ weg bench migrate                                       # any of Frappe's own co
 - **`call`** takes `key=value` arguments or `--args` the same way. A string result prints as itself, null prints nothing, anything else prints as indented JSON.
 - **`py`** reads `-c CODE`, a file, or standard input. Positional inline code is not accepted. Changes commit when the code finishes and roll back when it raises.
 - **`exec`** runs the program from the current directory with `FRAPPE_BENCH_ROOT` set, and `FRAPPE_SITE` when a site is chosen. Arguments reach it byte for byte. `doc`, `call` and `py` set `FRAPPE_BENCH_ROOT` to the bench too, because Frappe's `get_bench_path` reads it before falling back to the location of its own package, which names another bench when `frappe` is linked by path.
-- **`bench`** passes everything after `bench` to Frappe unchanged, flags included. A command that acts on one site gets the site from `WEG_SITE` or the project's default unless you pass `--site` yourself.
+- **`bench`** passes everything after `bench` to Frappe unchanged, flags included. Flags before `bench` (`-C`, `-q`, `-v`) belong to weg and never reach Frappe: `weg -C ~/my-bench bench migrate` runs `bench migrate` in `~/my-bench`, while `weg bench migrate -C x` hands `-C x` to Frappe. A command that acts on one site gets the site from `WEG_SITE` or the project's default unless you pass `--site` yourself.
 - **`doc rename` and `doc schema`** do not exist. Use `weg call frappe.client.rename_doc ...` and `weg doc get DocType <name>`.
 
 ## What runs where
@@ -103,13 +103,12 @@ weg db query 'SELECT COUNT(*) AS n FROM tabToDo' --jq '.[0].n'
 
 `weg exec`, `weg bench` and `weg db console` exit with the status of the program they ran, so a command that exits 7 makes weg exit 7. Ctrl-C goes to that program, not to weg.
 
-A Frappe error shows its exception type and message. `--debug` on `doc`, `call`, `db query` and `py` adds the Python traceback.
+A Frappe error shows its exception type and message. `--debug` on `doc`, `call`, `db query` and `py` adds the Python traceback, and so does weg's global `-v` (`-vv` is the same as `-v`).
 
-## The global `-o` flag
+## No global `-o` flag
 
-The rebuilt commands do not read `-o`. Use `--json` and `--jq` for structured output. The legacy root still accepts `-o` until it is removed with the legacy tree in phase 13, so `weg -o json remote status` prints text. Use `weg remote status --json`.
+weg has no global `-o` flag. `weg -o json ...` is a usage error and exits 2. Each command that prints data takes `--json`, and `--jq` where offered, for structured output: `weg remote status --json`.
 
 ## Limits
 
 - **Benches an older weg kept directly in `.weg/`** are not used. In an app layout these commands use the bench in `.weg/bench/`; with an old bench's files directly in `.weg/` they exit 2 with code `old_layout` and the message in [the local environment](local.md), which starts ``<root>/.weg holds a bench made by an older weg, with its files directly in .weg/. ... Run `weg init` in <root> to re-initialise ...``.
-- **`-C` before `bench`** is passed on to Frappe, because `bench` takes its arguments unparsed. Run `weg bench` from inside the bench instead.

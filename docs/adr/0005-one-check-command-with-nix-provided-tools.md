@@ -10,7 +10,7 @@ Source: rebuild proposal, decision 13.
 
 ## Context and Problem Statement
 
-People, CI and agent hooks need to run the same checks. Decision 13 chose a plain Makefile. The proposal pinned the tools in a separate tools module run through `go tool`, so that a contributor needs no extra install.
+People, CI and git hooks need to run the same checks. Decision 13 chose a plain Makefile. The proposal pinned the tools in a separate tools module run through `go tool`, so that a contributor needs no extra install.
 
 ## Decision Outcome
 

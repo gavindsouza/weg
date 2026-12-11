@@ -86,22 +86,19 @@ func TestStatusJQ(t *testing.T) {
 	}
 }
 
-func TestStatusJSONErrorGoesToStderr(t *testing.T) {
+// Under --json a failure prints nothing itself: it returns the error, and
+// the root prints it in the JSON error shape.
+func TestStatusJSONFailureReturnsTheError(t *testing.T) {
 	t.Chdir(t.TempDir())
 	f, out, errOut := testFactory()
 	f.Runner = &run.Fake{}
-	cmd := NewCmdStatus(f, nil)
-	err := execute(t, cmd, "--json")
+	err := execute(t, NewCmdStatus(f, nil), "--json")
 	wantExit(t, err, errs.ExitUsage)
-	if out.String() != "" {
-		t.Errorf("stdout = %q, want nothing", out)
+	if code := errs.ToPayload(err).Code; code != errs.CodeNoProject {
+		t.Errorf("code = %s, want %s", code, errs.CodeNoProject)
 	}
-	var p errs.Payload
-	if jerr := json.Unmarshal([]byte(errOut.String()), &p); jerr != nil || p.Code != errs.CodeNoProject {
-		t.Errorf("stderr %q (%v): want a JSON error with code %s", errOut, jerr, errs.CodeNoProject)
-	}
-	if !cmd.SilenceErrors {
-		t.Error("the error would print a second time as text")
+	if out.String() != "" || errOut.String() != "" {
+		t.Errorf("stdout %q, stderr %q, want nothing", out, errOut)
 	}
 }
 

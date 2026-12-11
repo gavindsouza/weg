@@ -1,0 +1,11 @@
+# The test binary is not a release build, so self update refuses with
+# exit 3 before any network call and names the command that updates a
+# source build. Nothing goes to stdout, with or without --json.
+
+exits 3 weg self update
+stderr 'go install github.com/gavindsouza/weg@latest'
+! stdout .
+
+exits 3 weg self update --check --json
+stderr-error not_release_build
+! stdout .

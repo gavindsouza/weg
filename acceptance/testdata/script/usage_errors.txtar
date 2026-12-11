@@ -1,0 +1,55 @@
+# Contract: every command-line mistake is a usage error. It exits 2, names
+# the problem on stderr and prints nothing on stdout. Flags are parsed
+# before any project lookup, so an empty directory is enough.
+
+# An unknown flag.
+exits 2 weg status --bogus
+stderr 'unknown flag: --bogus'
+! stdout .
+
+# An unknown subcommand of a group.
+exits 2 weg remote bogus
+stderr 'unknown command "bogus" for "weg remote"'
+! stdout .
+
+exits 2 weg db bogus
+stderr 'unknown command "bogus" for "weg db"'
+! stdout .
+
+# A missing argument.
+exits 2 weg remote login
+stderr 'arg'
+! stdout .
+
+# Too many arguments.
+exits 2 weg site use a b
+stderr 'arg'
+! stdout .
+
+exits 2 weg version extra
+stderr 'arg'
+! stdout .
+
+# The global flags of the legacy root are gone: -o, --log-level, --config
+# and -y. Each command takes --json and --jq for structured output.
+exits 2 weg -o json status
+stderr 'unknown shorthand flag: ''o'' in -o'
+! stdout .
+
+exits 2 weg --log-level debug status
+stderr 'unknown flag: --log-level'
+! stdout .
+
+exits 2 weg --config x status
+stderr 'unknown flag: --config'
+! stdout .
+
+exits 2 weg -y status
+stderr 'unknown shorthand flag: ''y'' in -y'
+! stdout .
+
+# Two flags that exclude each other.
+exits 2 weg init --app --bench
+stderr 'app'
+stderr 'bench'
+! stdout .
