@@ -87,10 +87,17 @@ func New(o Options) *Manager {
 // keyring set by UseKeyring. notice receives the fallback line; nil drops
 // it.
 func Default(notice func(string)) *Manager {
+	return ForEnv(os.Getenv, notice)
+}
+
+// ForEnv is Default with the environment read through getenv: the
+// credential variables, the store choice and the config directory all come
+// from it, so a command can run against an environment it was handed.
+func ForEnv(getenv func(string) string, notice func(string)) *Manager {
 	return New(Options{
-		Getenv:       os.Getenv,
+		Getenv:       getenv,
 		GOOS:         runtime.GOOS,
-		ConfigDir:    defaultConfigDir(),
+		ConfigDir:    configDir(getenv),
 		Keyring:      currentKeyring(),
 		Service:      DefaultService,
 		ProbeTimeout: DefaultProbeTimeout,
@@ -99,13 +106,18 @@ func Default(notice func(string)) *Manager {
 	})
 }
 
-func defaultConfigDir() string {
-	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
+// configDir is $XDG_CONFIG_HOME/weg, else $HOME/.config/weg, else the
+// user's home directory as the system reports it.
+func configDir(getenv func(string) string) string {
+	if x := getenv("XDG_CONFIG_HOME"); x != "" {
 		return filepath.Join(x, "weg")
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
+	home := getenv("HOME")
+	if home == "" {
+		var err error
+		if home, err = os.UserHomeDir(); err != nil {
+			return ""
+		}
 	}
 	return filepath.Join(home, ".config", "weg")
 }

@@ -119,6 +119,12 @@ func Load(dir string) (*Config, error) {
 	if err != nil {
 		return nil, errs.Failure(errs.CodeConfig, "read "+name, err)
 	}
+	return Decode(data)
+}
+
+// Decode parses the bytes of a .weg/site.toml, such as one committed at an
+// earlier commit, as Load does.
+func Decode(data []byte) (*Config, error) {
 	var c Config
 	md, err := toml.Decode(string(data), &c)
 	if err != nil {

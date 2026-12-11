@@ -1,0 +1,44 @@
+# py reads its code from standard input for "-" and for no argument with a
+# pipe.
+chmod 755 bench/env/bin/python
+cd bench
+stdin code.py
+exec weg py -
+stdout '^site1\.localhost$'
+grep '"filename":"\\u003cstdin\\u003e"' $CALLS/python.log
+grep 'print\(frappe\.local\.site\)' $CALLS/python.log
+
+stdin code.py
+exec weg py
+stdout '^site1\.localhost$'
+
+stdin empty.py
+! exec weg py
+stderr 'no code to run'
+
+-- bench/code.py --
+print(frappe.local.site)
+-- bench/empty.py --
+-- bench/env/bin/python --
+#!/bin/sh
+cat >>"$CALLS/python.log"
+echo site1.localhost
+printf '%s\n' '{"ok":true,"channel":"fd3","data":null}' >&3
+-- bench/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

@@ -1,0 +1,11 @@
+Steps:
+  1. switch-app erpnext: on develop, weg.toml wants version-15; it has uncommitted changes, which stop the switch
+  2. python-install erpnext: apps/erpnext changes in this sync
+  3. node-install erpnext: apps/erpnext changes in this sync
+  4. build: assets not built at the current commit of erpnext
+  5. start-db: the site steps below need MariaDB and Redis
+  6. site-config one.localhost: developer_mode, host_name differ from weg.toml
+  7. install-apps one.localhost: mine not installed
+
+Kept (sync never drops these):
+  ! old.localhost: weg site drop old.localhost

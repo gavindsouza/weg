@@ -1,0 +1,22 @@
+# site list --json on a bench that lists no sites prints an empty array.
+cd bench
+exits 0 weg site list --json
+stdout-json
+cmp stdout $WORK/empty.json
+
+-- empty.json --
+[]
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/assets/.keep --

@@ -104,6 +104,14 @@ type EntityDef struct {
 
 	// Setting is the type's switch in [sync.entities].
 	Setting func(*sitetoml.Entities) *bool
+
+	// PushStage orders a push: creates and updates run in ascending stage,
+	// deletions in descending stage, so a document is written after the
+	// ones it links to and deleted before them.
+	PushStage int
+	// CheckLinks makes a push name a missing link target before anything
+	// is written.
+	CheckLinks bool
 }
 
 // RowMeta are the fields Frappe sets on every child table row; a type with
@@ -124,9 +132,12 @@ func mustFeatureMinimum(name string) string {
 // flowRow declares a Flow doctype (ADR 0013). Flow records have no module,
 // so they are filed under the fixed module Flow, and only the site's own
 // records are exported: the rows an app ships are system generated. A site
-// lists the type in its DocTypes only from Flow's first release.
+// lists the type in its DocTypes only from Flow's first release. A push
+// writes Flow records in stage order, Skills and Tools before the Agents
+// that use them and Agents before their Triggers, and checks their links
+// first.
 func flowRow(
-	et EntityType, doctype, label string, code []CodeField, drop []string,
+	et EntityType, doctype, label string, stage int, code []CodeField, drop []string,
 	setting func(*sitetoml.Entities) *bool,
 ) EntityDef {
 	return EntityDef{
@@ -134,8 +145,18 @@ func flowRow(
 		ListFilters: map[string]any{"is_system_generated": 0}, Place: fixedModule("Flow"),
 		CodeFields: code, DropFields: drop, DropRowMeta: true,
 		MinFrappe: flowMinimum, Presence: PresenceDocTypeListed, Setting: setting,
+		PushStage: stage, CheckLinks: true,
 	}
 }
+
+// The push stages. A DocType goes first, since every other type may
+// reference it; the Flow stages follow ADR 0013.
+const (
+	stageDocType = 0
+	stageDefault = 1
+	stageAgent   = 2
+	stageTrigger = 3
+)
 
 // ownModule files a document under its own module.
 func ownModule(doc map[string]any) (module, refDoctype string) { return str(doc, "module"), "" }
@@ -186,25 +207,29 @@ var registry = []EntityDef{
 		Type: EntityDocType, Doctype: "DocType", Label: "DocTypes", Shipped: true,
 		ListFilters: map[string]any{"custom": 1}, Place: ownModule, PlaceFields: []string{"module"},
 		FolderPerDoc: true, RowNoun: "field", Style: StyleDocType,
-		Setting: func(e *sitetoml.Entities) *bool { return &e.DocType },
+		Setting:   func(e *sitetoml.Entities) *bool { return &e.DocType },
+		PushStage: stageDocType,
 	},
 	{
 		Type: EntityCustomField, Doctype: "Custom Field", Label: "Custom Fields", Shipped: true,
 		ListFilters: map[string]any{"is_system_generated": 0}, Place: moduleOf("dt"),
 		PlaceFields: []string{"dt"}, RowsKey: "custom_fields", RowTarget: "dt", Style: StyleCustomField,
-		Setting: func(e *sitetoml.Entities) *bool { return &e.CustomField },
+		Setting:   func(e *sitetoml.Entities) *bool { return &e.CustomField },
+		PushStage: stageDefault,
 	},
 	{
 		Type: EntityPropertySetter, Doctype: "Property Setter", Label: "Property Setters", Shipped: true,
 		Place: moduleOf("doc_type"), PlaceFields: []string{"doc_type"},
 		RowsKey: "property_setters", RowTarget: "doc_type", Style: StylePropertySetter,
-		Setting: func(e *sitetoml.Entities) *bool { return &e.PropertySetter },
+		Setting:   func(e *sitetoml.Entities) *bool { return &e.PropertySetter },
+		PushStage: stageDefault,
 	},
 	{
 		Type: EntityClientScript, Doctype: "Client Script", Label: "Client Scripts", Shipped: true,
 		Place: ownModuleOr("dt"), PlaceFields: []string{"module", "dt"}, Style: StyleClientScript,
 		CodeFields: []CodeField{{"script", ".js"}},
 		Setting:    func(e *sitetoml.Entities) *bool { return &e.ClientScript },
+		PushStage:  stageDefault,
 	},
 	{
 		Type: EntityServerScript, Doctype: "Server Script", Label: "Server Scripts", Shipped: true,
@@ -212,6 +237,7 @@ var registry = []EntityDef{
 		CodeFields: []CodeField{{"script", ".py"}},
 		Style:      StyleServerScript,
 		Setting:    func(e *sitetoml.Entities) *bool { return &e.ServerScript },
+		PushStage:  stageDefault,
 	},
 	{
 		Type: EntityReport, Doctype: "Report", Label: "Reports", Shipped: true,
@@ -219,7 +245,8 @@ var registry = []EntityDef{
 		PlaceFields: []string{"module", "ref_doctype"}, FolderPerDoc: true,
 		CodeFields: []CodeField{{"report_script", ".py"}, {"javascript", ".js"}, {"query", ".sql"}},
 		RowNoun:    "column", Style: StyleReport,
-		Setting: func(e *sitetoml.Entities) *bool { return &e.Report },
+		Setting:   func(e *sitetoml.Entities) *bool { return &e.Report },
+		PushStage: stageDefault,
 	},
 	{
 		Type: EntityPrintFormat, Doctype: "Print Format", Label: "Print Formats", Shipped: true,
@@ -227,56 +254,65 @@ var registry = []EntityDef{
 		PlaceFields: []string{"module", "doc_type"},
 		CodeFields:  []CodeField{{"html", ".html"}, {"css", ".css"}},
 		Setting:     func(e *sitetoml.Entities) *bool { return &e.PrintFormat },
+		PushStage:   stageDefault,
 	},
 	{
 		Type: EntityWorkflow, Doctype: "Workflow", Label: "Workflows", Shipped: true,
 		Place: moduleOf("document_type"), PlaceFields: []string{"document_type"},
 		RowNoun: "state", Style: StyleWorkflow,
-		Setting: func(e *sitetoml.Entities) *bool { return &e.Workflow },
+		Setting:   func(e *sitetoml.Entities) *bool { return &e.Workflow },
+		PushStage: stageDefault,
 	},
 	{
 		Type: EntityNotification, Doctype: "Notification", Label: "Notifications", Shipped: true,
 		Place: ownModuleOr("document_type"), PlaceFields: []string{"module", "document_type"},
-		Style:   StyleNotification,
-		Setting: func(e *sitetoml.Entities) *bool { return &e.Notification },
+		Style:     StyleNotification,
+		Setting:   func(e *sitetoml.Entities) *bool { return &e.Notification },
+		PushStage: stageDefault,
 	},
 	{
 		Type: EntityLetterHead, Doctype: "Letter Head", Label: "Letter Heads", Shipped: true,
-		Place:   fixedModule("Custom"),
-		Setting: func(e *sitetoml.Entities) *bool { return &e.LetterHead },
+		Place:     fixedModule("Custom"),
+		Setting:   func(e *sitetoml.Entities) *bool { return &e.LetterHead },
+		PushStage: stageDefault,
 	},
-	flowRow(EntityFlowAgent, "Flow Agent", "Flow Agents",
+	flowRow(EntityFlowAgent, "Flow Agent", "Flow Agents", stageAgent,
 		[]CodeField{{"instructions", ".instructions.jinja"}}, []string{"is_system_generated", "app"},
 		func(e *sitetoml.Entities) *bool { return &e.FlowAgent }),
-	flowRow(EntityFlowTool, "Flow Tool", "Flow Tools",
+	flowRow(EntityFlowTool, "Flow Tool", "Flow Tools", stageDefault,
 		[]CodeField{{"code", ".py"}}, []string{"is_system_generated"},
 		func(e *sitetoml.Entities) *bool { return &e.FlowTool }),
-	flowRow(EntityFlowTrigger, "Flow Trigger", "Flow Triggers",
+	flowRow(EntityFlowTrigger, "Flow Trigger", "Flow Triggers", stageTrigger,
 		[]CodeField{{"condition", ".condition.py"}, {"prompt_template", ".prompt.jinja"}},
 		[]string{"last_fired_at", "is_system_generated", "app"},
 		func(e *sitetoml.Entities) *bool { return &e.FlowTrigger }),
-	flowRow(EntityFlowSkill, "Flow Skill", "Flow Skills",
+	flowRow(EntityFlowSkill, "Flow Skill", "Flow Skills", stageDefault,
 		[]CodeField{{"instructions", ".instructions.jinja"}}, []string{"is_system_generated", "app"},
 		func(e *sitetoml.Entities) *bool { return &e.FlowSkill }),
 	{
 		Type: EntityWorkspace, Doctype: "Workspace", Label: "Workspaces",
-		Setting: func(e *sitetoml.Entities) *bool { return &e.Workspace },
+		Setting:   func(e *sitetoml.Entities) *bool { return &e.Workspace },
+		PushStage: stageDefault,
 	},
 	{
 		Type: EntityWebTemplate, Doctype: "Web Template", Label: "Web Templates",
-		Setting: func(e *sitetoml.Entities) *bool { return &e.WebTemplate },
+		Setting:   func(e *sitetoml.Entities) *bool { return &e.WebTemplate },
+		PushStage: stageDefault,
 	},
 	{
 		Type: EntityNumberCard, Doctype: "Number Card", Label: "Number Cards",
-		Setting: func(e *sitetoml.Entities) *bool { return &e.NumberCard },
+		Setting:   func(e *sitetoml.Entities) *bool { return &e.NumberCard },
+		PushStage: stageDefault,
 	},
 	{
 		Type: EntityDashboard, Doctype: "Dashboard", Label: "Dashboards",
-		Setting: func(e *sitetoml.Entities) *bool { return &e.Dashboard },
+		Setting:   func(e *sitetoml.Entities) *bool { return &e.Dashboard },
+		PushStage: stageDefault,
 	},
 	{
 		Type: EntityDashboardChart, Doctype: "Dashboard Chart", Label: "Dashboard Charts",
-		Setting: func(e *sitetoml.Entities) *bool { return &e.DashboardChart },
+		Setting:   func(e *sitetoml.Entities) *bool { return &e.DashboardChart },
+		PushStage: stageDefault,
 	},
 }
 

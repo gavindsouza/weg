@@ -9,6 +9,7 @@ package history
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/gavindsouza/weg/internal/remote/export"
@@ -70,6 +71,12 @@ func NewFetcher(client *site.Client, config *site.SiteConfig) *Fetcher {
 		Config:         config,
 		docTypeModules: make(map[string]string),
 	}
+}
+
+// Meta returns the site's meta of doctype, read once per Fetcher with its
+// child tables' metas, and false when the site would not serve it.
+func (f *Fetcher) Meta(ctx context.Context, doctype string) (site.Meta, bool) {
+	return f.fieldTypes(ctx, doctype)
 }
 
 // getDocTypeModule returns the module for a given doctype, fetching if needed
@@ -256,7 +263,7 @@ func (f *Fetcher) fetchType(ctx context.Context, def site.EntityDef) ([]site.Ent
 // false for a document deleted since it was listed, one it could not read
 // (recorded with skip) and one its full copy files outside [scope] modules.
 func (f *Fetcher) fetchDoc(ctx context.Context, def site.EntityDef, name string) (site.Entity, bool) {
-	fullDoc, err := f.Client.GetDoc(ctx, def.Doctype, name)
+	e, ok, err := f.readDoc(ctx, def, name)
 	if site.IsNotFound(err) && f.listing().canList(ctx, def.Doctype).kind == listable {
 		f.deletedDuringFetch = append(f.deletedDuringFetch, fmt.Sprintf("%s %q", def.Doctype, name))
 		return site.Entity{}, false
@@ -265,9 +272,31 @@ func (f *Fetcher) fetchDoc(ctx context.Context, def site.EntityDef, name string)
 		f.skip(def.Type, name, err)
 		return site.Entity{}, false
 	}
+	return e, ok
+}
+
+// FetchDocument reads the document name of def in full and files it as a
+// fetch does. It reports false, with no error, for a document the site
+// does not have and one its copy files outside [scope] modules; any other
+// failure to read it is the error.
+func (f *Fetcher) FetchDocument(ctx context.Context, def site.EntityDef, name string) (site.Entity, bool, error) {
+	e, ok, err := f.readDoc(ctx, def, name)
+	if site.IsNotFound(err) {
+		return site.Entity{}, false, nil
+	}
+	return e, ok, err
+}
+
+// readDoc reads one document in full and files it, reporting false for
+// one its copy files outside [scope] modules.
+func (f *Fetcher) readDoc(ctx context.Context, def site.EntityDef, name string) (site.Entity, bool, error) {
+	fullDoc, err := f.Client.GetDoc(ctx, def.Doctype, name)
+	if err != nil {
+		return site.Entity{}, false, err
+	}
 	module := f.placeModule(ctx, def, fullDoc)
 	if !f.scope().has(module) {
-		return site.Entity{}, false
+		return site.Entity{}, false, nil
 	}
 	return site.Entity{
 		Type:     def.Type,
@@ -275,7 +304,7 @@ func (f *Fetcher) fetchDoc(ctx context.Context, def site.EntityDef, name string)
 		Module:   module,
 		Data:     fullDoc,
 		FilePath: export.FilePath(def.Type, name, module),
-	}, true
+	}, true, nil
 }
 
 // placeModule is the module a document is filed under, as the registry's
@@ -297,7 +326,42 @@ func (f *Fetcher) placeModule(ctx context.Context, def site.EntityDef, doc map[s
 // modules, named after it, holding its rows under def.RowsKey and filed
 // under its module.
 func (f *Fetcher) fetchRows(ctx context.Context, def site.EntityDef) ([]site.Entity, error) {
-	docs, err := f.Client.GetAll(ctx, def.Doctype, def.ListFilters, []string{"*"})
+	return f.fetchRowsMatching(ctx, def, def.ListFilters)
+}
+
+// FetchRowsOf fetches the per-DocType file of a type exported as rows for
+// the DocType target, as a fetch builds it: the site's rows of target
+// under def.RowsKey, filed under target's module. A target the site has no
+// rows of, or whose module lies outside [scope] modules, gives the entity
+// without rows.
+func (f *Fetcher) FetchRowsOf(ctx context.Context, def site.EntityDef, target string) (site.Entity, error) {
+	filters := maps.Clone(def.ListFilters)
+	if filters == nil {
+		filters = map[string]any{}
+	}
+	filters[def.RowTarget] = target
+	entities, err := f.fetchRowsMatching(ctx, def, filters)
+	if err != nil {
+		return site.Entity{}, err
+	}
+	for _, e := range entities {
+		if e.Name == target {
+			return e, nil
+		}
+	}
+	module := f.getDocTypeModule(ctx, target)
+	return site.Entity{
+		Type: def.Type, Name: target, Module: module,
+		Data:     map[string]any{"doctype": target, def.RowsKey: []map[string]any{}},
+		FilePath: export.FilePath(def.Type, target, module),
+	}, nil
+}
+
+// fetchRowsMatching is fetchRows over the rows filters match.
+func (f *Fetcher) fetchRowsMatching(
+	ctx context.Context, def site.EntityDef, filters map[string]any,
+) ([]site.Entity, error) {
+	docs, err := f.Client.GetAll(ctx, def.Doctype, filters, []string{"*"})
 	if err != nil {
 		return nil, err
 	}

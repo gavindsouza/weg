@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  schedule:
+    - cron: "0 0 * * 5"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {version: "15", python-version: "3.11", node-version: 18}
+          - {version: "16", python-version: "3.14", node-version: 24, frappe-branch: "version-16"}
+          - {version: "develop", python-version: "3.14", node-version: 22}
+
+    services:
+      mariadb:
+        image: mariadb:10.11
+      redis-cache:
+        image: redis:alpine

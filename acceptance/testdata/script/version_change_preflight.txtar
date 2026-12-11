@@ -1,0 +1,98 @@
+# With --allow-version-change, sync runs the preflight before anything
+# moves. An app with an untracked file stops it: exit 3 with
+# preflight_failed, the file named, and nothing changed. The app stays on
+# its branch and commit, and no tool but git runs.
+exec git init -q -b version-15 upstream
+exec git -C upstream add .
+exec git -C upstream commit -q -m v15
+exec git -C upstream checkout -q -b version-16
+cp v16/pyproject.toml upstream/pyproject.toml
+cp v16/package.json upstream/package.json
+cp v16/__init__.py upstream/frappe/__init__.py
+exec git -C upstream commit -q -am v16
+exec git -C upstream checkout -q version-15
+exec git clone -q -b version-15 upstream bench/apps/frappe
+exec git -C bench/apps/frappe rev-parse HEAD
+cp stdout head.before
+cp stray.txt bench/apps/frappe/stray.txt
+cd bench
+
+exits 3 weg sync --allow-version-change
+stdout 'Frappe version change 15 -> 16:'
+stderr 'the change from Frappe v15 to v16 cannot start; nothing was changed'
+stderr 'apps/frappe has uncommitted changes: \?\? stray\.txt'
+
+exits 3 weg sync --allow-version-change --json
+stdout '"from": "15"'
+stderr '"code": "preflight_failed"'
+stderr 'stray\.txt'
+
+exits 3 weg sync --allow-version-change --dry-run
+stderr 'stray\.txt'
+
+cmp weg.toml weg.before
+cmp .weg/state.json state.before
+exists apps/frappe/stray.txt
+exec git -C apps/frappe symbolic-ref --short HEAD
+stdout '^version-15$'
+exec git -C apps/frappe rev-parse HEAD
+cmp stdout $WORK/head.before
+! exists $CALLS/devbox.log
+! exists $CALLS/uv.log
+! exists $CALLS/yarn.log
+! exists $CALLS/bench.log
+! exists $CALLS/process-compose.log
+
+-- stray.txt --
+notes
+-- upstream/pyproject.toml --
+[project]
+requires-python = ">=3.11,<3.15"
+-- upstream/package.json --
+{"engines": {"node": ">=18"}}
+-- upstream/frappe/__init__.py --
+__version__ = "15.129.0"
+-- v16/pyproject.toml --
+[project]
+requires-python = ">=3.14,<3.15"
+-- v16/package.json --
+{"engines": {"node": ">=24"}}
+-- v16/__init__.py --
+__version__ = "16.62.2"
+-- bench/weg.toml --
+[frappe]
+version = "16"
+database = "mariadb"
+
+[apps.frappe]
+url = "../upstream"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/weg.before --
+[frappe]
+version = "16"
+database = "mariadb"
+
+[apps.frappe]
+url = "../upstream"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/.weg/state.json --
+{
+  "version": 1,
+  "frappe": "15"
+}
+-- bench/state.before --
+{
+  "version": 1,
+  "frappe": "15"
+}
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

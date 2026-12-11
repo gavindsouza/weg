@@ -261,9 +261,10 @@ type StaleEvidence struct {
 	Committed map[string][]byte
 	// Local marks the files with local work not yet pushed: they stay.
 	Local map[string]bool
-	// HasBaseline reports a push baseline (.weg/last_push_commit), which
-	// tells local work apart: a committed file outside Local holds what the
-	// site had. Without one (a CI checkout), a file the site has no record
+	// HasBaseline reports a known site state the pull starts from: the
+	// site branch, or the push baseline file an export made before it
+	// starts the branch at. It tells local work apart: a committed file
+	// outside Local holds what the site had. Without one (a CI checkout), a file the site has no record
 	// of may be a document made locally and not pushed yet.
 	HasBaseline bool
 	// Hold, when set, keeps every file, for this reason.
@@ -354,7 +355,7 @@ func (f *Fetcher) PlanStale(ctx context.Context, result *site.FetchResult, ev St
 
 // Reasons a file stays that several rules give.
 const (
-	noBaseline = "without a push baseline (.weg/last_push_commit) the file may be local work not pushed yet; " +
+	noBaseline = "without a site branch the file may be local work not pushed yet; " +
 		"remove it by hand if the record was deleted"
 	lookupFailedHold = "the module of some DocTypes could not be read, " +
 		"so files may have been placed away from their usual paths"

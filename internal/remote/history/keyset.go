@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,11 +24,13 @@ import (
 )
 
 // keyset is how far a list ordered by creation, then name, has been read:
-// creation is the newest creation taken and atCreation how many rows with
-// it were taken. The next page asks for the rows from creation on and
-// skips atCreation of them, so a row pruned or added before the cursor
-// moves nothing, as it would move an offset. taken names the rows taken at
-// creation, so one served again is not taken twice.
+// creation is the newest creation taken, atCreation how many rows with it
+// were taken and taken their names. The next page asks for the rows from
+// creation on, less the ones taken at it, from the list's start, so a row
+// pruned or added before the cursor moves nothing, as it would move an
+// offset; a taken row pruned at the cursor's own creation moves nothing
+// either, as it would move a count of rows to skip. A row served again is
+// still not taken twice.
 type keyset struct {
 	creation   string
 	atCreation int
@@ -35,12 +38,22 @@ type keyset struct {
 }
 
 // page returns filters narrowed to the rows from k's creation on, with
-// doctype's creation field, and how many of those rows to skip.
-func (k *keyset) page(doctype string, filters []any) ([]any, int) {
+// doctype's creation field, and without the rows taken at it, by name.
+// The rows taken all share that creation, so the name filter leaves every
+// other row at it in, and the page is read from its first row.
+func (k *keyset) page(doctype string, filters []any) []any {
 	if k.creation == "" {
-		return filters, 0
+		return filters
 	}
-	return append(slices.Clone(filters), []any{doctype, "creation", ">=", k.creation}), k.atCreation
+	out := append(slices.Clone(filters), []any{doctype, "creation", ">=", k.creation})
+	if len(k.taken) == 0 {
+		return out
+	}
+	names := make([]any, 0, len(k.taken))
+	for _, name := range slices.Sorted(maps.Keys(k.taken)) {
+		names = append(names, name)
+	}
+	return append(out, []any{doctype, "name", "not in", names})
 }
 
 // take records a served row and reports whether it is new to the list. A

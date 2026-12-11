@@ -1,0 +1,6 @@
+# weg_helper.py runs in the bench's own Python: 3.10 or later on Frappe v15,
+# 3.14 on v16. The target keeps newer syntax out of the helper.
+target-version = "py310"
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]

@@ -12,7 +12,7 @@ import (
 	"github.com/gavindsouza/weg/internal/run"
 )
 
-// gitRun is a copy of the push tests' helper in cmd/remote. It returns
+// gitRun is a copy of the push tests' helper in internal/remote/push. It returns
 // git's standard output and standard error together, trimmed.
 func gitRun(tb testing.TB, dir string, args ...string) string {
 	tb.Helper()

@@ -1,0 +1,54 @@
+# init in an app repository with no [tool.weg] writes the config and then
+# syncs: the plan goes to stderr, stdout stays empty, the state lands under
+# .weg/, and a second sync from a subdirectory plans nothing. The bench in
+# .weg/bench is pre-seeded as in new_app_sync: a python that answers
+# new-site, a mariadb-admin, and frappe already in apps/ so nothing is
+# cloned.
+chmod 755 my-app/.weg/bench/env/bin/python
+chmod 755 my-app/.weg/bench/.devbox/nix/profile/default/bin/mariadb-admin
+exec git init -q -b version-15 my-app/.weg/bench/apps/frappe
+exec git -C my-app/.weg/bench/apps/frappe add .
+exec git -C my-app/.weg/bench/apps/frappe commit -q -m seed
+
+cd my-app
+exits 0 weg init --frappe 15
+! stdout .
+stderr 'Added \[tool\.weg\] to pyproject\.toml'
+stderr 'Steps:'
+stderr 'Environment is up to date'
+grep '\[tool\.weg' pyproject.toml
+exists .weg/state.json
+exists .weg/bench/sites/my-app.localhost/site_config.json
+
+cd my_app
+exits 0 weg sync
+! stdout .
+stderr 'Environment is up to date'
+exits 0 weg stop
+
+-- my-app/pyproject.toml --
+[project]
+name = "my-app"
+version = "0.0.1"
+-- my-app/my_app/hooks.py --
+app_name = "my_app"
+-- my-app/.weg/bench/env/pyvenv.cfg --
+home = /usr/bin
+version = 3.11.0
+-- my-app/.weg/bench/env/bin/python --
+#!/bin/sh
+case "$WEG_FRAPPE_ARGV" in
+*'"new-site"'*)
+  rest=${WEG_FRAPPE_ARGV#*'"new-site","'}
+  site=${rest%%'"'*}
+  mkdir -p "sites/$site"
+  printf '{"db_name": "_fake"}\n' >"sites/$site/site_config.json"
+  ;;
+esac
+exit 0
+-- my-app/.weg/bench/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0
+-- my-app/.weg/bench/sites/assets/.keep --
+-- my-app/.weg/bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"

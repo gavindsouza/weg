@@ -9,6 +9,9 @@
 //	.weg/site.toml                   remote export
 //
 // Local commands want Bench and App; only remote commands want Export.
+// When a local layout is wanted, a directory whose .weg holds a bench an
+// older weg made, with its files directly in .weg/, stops the walk with
+// an old_layout usage error that names weg init (see OldLayout).
 package project
 
 import (
@@ -18,7 +21,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/BurntSushi/toml"
 
@@ -122,16 +127,9 @@ func Find(start string, want ...Layout) (Project, error) {
 		dir = filepath.Dir(dir)
 	}
 	for {
-		found, err := markers(dir, want)
-		if err != nil {
-			return Project{}, err
-		}
-		switch len(found) {
-		case 0:
-		case 1:
-			return newProject(dir, found[0]), nil
-		default:
-			return Project{}, ambiguous(dir, found)
+		p, ok, err := findAt(dir, want)
+		if err != nil || ok {
+			return p, err
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
@@ -139,6 +137,105 @@ func Find(start string, want ...Layout) (Project, error) {
 		}
 		dir = parent
 	}
+}
+
+// oldMarkers are what an older weg wrote directly into .weg/ when it kept
+// the bench there, and whether each is a directory.
+var oldMarkers = []struct {
+	name string
+	dir  bool
+}{{"weg.toml", false}, {"apps", true}, {"sites", true}, {"devbox.json", false}}
+
+// OldLayout reports whether dir/.weg holds a bench made by an older weg,
+// with its files directly in .weg/: any of weg.toml, apps/, sites/ or
+// devbox.json, and no .weg/bench. A bench layout's .weg (state.json, run/,
+// backups/) and an export's .weg/site.toml never match.
+func OldLayout(dir string) (bool, error) {
+	weg := filepath.Join(dir, ".weg")
+	if ok, err := exists(filepath.Join(weg, "bench")); err != nil || ok {
+		return false, err
+	}
+	for _, m := range oldMarkers {
+		info, err := os.Stat(filepath.Join(weg, m.name))
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			continue
+		}
+		if err != nil {
+			return false, errs.Failure(errs.CodeConfig, "cannot check "+filepath.Join(weg, m.name), err)
+		}
+		if info.IsDir() == m.dir {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// findAt returns the project rooted at dir whose layout is one of want,
+// and whether there is one. When a local layout is wanted, an older weg's
+// bench in dir's .weg, or dir being that .weg, is the old_layout error.
+func findAt(dir string, want []Layout) (Project, bool, error) {
+	if slices.Contains(want, Bench) || slices.Contains(want, App) {
+		if err := refuseOldLayout(dir); err != nil {
+			return Project{}, false, err
+		}
+	}
+	found, err := markers(dir, want)
+	if err != nil {
+		return Project{}, false, err
+	}
+	switch len(found) {
+	case 0:
+		return Project{}, false, nil
+	case 1:
+		return newProject(dir, found[0]), true, nil
+	default:
+		return Project{}, false, ambiguous(dir, found)
+	}
+}
+
+// refuseOldLayout returns the old_layout error when dir holds an older
+// weg's bench in its .weg, or is that .weg itself: the old bench's own
+// weg.toml there must not be taken for a bench layout.
+func refuseOldLayout(dir string) error {
+	roots := []string{dir}
+	if filepath.Base(dir) == ".weg" {
+		roots = append(roots, filepath.Dir(dir))
+	}
+	for _, root := range roots {
+		old, err := OldLayout(root)
+		if err != nil {
+			return err
+		}
+		if old {
+			return errs.Usage(errs.CodeOldLayout, OldLayoutMessage(root))
+		}
+	}
+	return nil
+}
+
+// OldLayoutMessage is the error for a project at root whose .weg holds a
+// bench made by an older weg. It names the one command that re-initialises
+// the project and what that keeps.
+func OldLayoutMessage(root string) string {
+	weg := filepath.Join(root, ".weg")
+	return weg + " holds a bench made by an older weg, with its files directly in .weg/. " +
+		"This weg keeps the bench in .weg/bench and does not convert it. " +
+		"Run `weg init` in " + root + " to re-initialise: it moves the old .weg to .weg/old/ and builds a new bench. " +
+		"Kept: the app's code and git history, pyproject.toml (its [tool.weg] is rewritten after you see the diff) " +
+		"and everything under .weg/old/. The old sites and their databases are not carried over; " +
+		"stop the old bench first."
+}
+
+// exists reports whether path names anything, following symlinks.
+func exists(path string) (bool, error) {
+	_, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return false, nil
+	}
+	if err != nil {
+		return false, errs.Failure(errs.CodeConfig, "cannot check "+path, err)
+	}
+	return true, nil
 }
 
 // RelFrom returns p.Root relative to the physical form of dir: "." when

@@ -12,7 +12,6 @@ import (
 	"github.com/gavindsouza/weg/internal/creds"
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/project"
-	"github.com/gavindsouza/weg/internal/remote/export"
 	"github.com/gavindsouza/weg/internal/remote/gitx"
 	"github.com/gavindsouza/weg/internal/remote/history"
 	remote "github.com/gavindsouza/weg/internal/remote/site"
@@ -194,11 +193,11 @@ func (e *engine) windowEnd(
 
 // dryRun plans what a pull would write and remove, changing nothing.
 func (e *engine) dryRun(ctx context.Context, dir string, site siteRef, f *fetched) (*DryRun, error) {
-	committed, err := export.ReadCommittedFilesAt(ctx, e.git, dir, site.start)
+	start, err := e.readStartState(ctx, dir, site, f.fetcher.Config)
 	if err != nil {
 		return nil, err
 	}
-	plan := e.planStaleExport(ctx, committed, f.result, f.fetcher, readLocalState(ctx, e.git, dir, site), nil)
+	plan := e.planStaleExport(ctx, start, f.result, f.fetcher, readLocalState(ctx, e.git, dir, site), nil)
 	return &DryRun{Entities: f.result.Entities, Removals: plan.Removals}, nil
 }
 
@@ -233,17 +232,20 @@ func (e *engine) apply(
 func (e *engine) pullSnapshot(
 	ctx context.Context, dir string, config *remote.SiteConfig, site siteRef, f *fetched, message string,
 ) error {
-	committed, err := export.ReadCommittedFilesAt(ctx, e.git, dir, site.start)
+	start, err := e.readStartState(ctx, dir, site, config)
 	if err != nil {
 		return err
 	}
 	// Drop only what the site confirms is gone, so a snapshot converges too;
 	// rows the site still has are kept in their files.
-	plan := e.planStaleExport(ctx, committed, f.result, f.fetcher, readLocalState(ctx, e.git, dir, site), nil)
-	state := siteState{entities: f.result.Entities, secrets: f.result.Secrets, config: config, until: f.syncedAt}
+	plan := e.planStaleExport(ctx, start, f.result, f.fetcher, readLocalState(ctx, e.git, dir, site), nil)
+	state := siteState{
+		entities: f.result.Entities, secrets: f.result.Secrets, config: config, until: f.syncedAt,
+		startModules: start.modules,
+	}
 	var removals []history.Removal
 	for _, rm := range plan.Removals {
-		if _, there := committed[rm.Path]; there {
+		if _, there := start.docs[rm.Path]; there {
 			removals = append(removals, rm)
 			state.removed = append(state.removed, rm.Path)
 		}

@@ -105,28 +105,45 @@ func testFetchDeletionsPages(t *testing.T, withData bool) {
 	}
 }
 
-// trashPage is the page q asks for of a trash holding total Server Script
-// deletions a second apart: the rows from the creation its ">=" filter
-// names on, from limit_start, with their data when its fields name it.
-func trashPage(t *testing.T, q url.Values, total int) []map[string]string {
+// keysetFilters returns the creation the ">=" filter of a list request q
+// names, "" without one, and the names its "not in" filter lists: the
+// page a keyset asks for.
+func keysetFilters(t *testing.T, q url.Values) (from string, taken map[string]bool) {
 	t.Helper()
-	start, _ := strconv.Atoi(q.Get("limit_start"))
-	size, _ := strconv.Atoi(q.Get("limit_page_length"))
 	var filters [][]any
 	if err := json.Unmarshal([]byte(q.Get("filters")), &filters); err != nil {
 		t.Errorf("filters: %v", err)
 	}
-	from := ""
+	taken = map[string]bool{}
 	for _, f := range filters {
-		if f[1] == "creation" && f[2] == ">=" {
+		switch {
+		case f[1] == "creation" && f[2] == ">=":
 			from, _ = f[3].(string)
+		case f[1] == "name" && f[2] == "not in":
+			names, _ := f[3].([]any)
+			for _, n := range names {
+				taken[fmt.Sprint(n)] = true
+			}
 		}
 	}
+	return from, taken
+}
+
+// trashPage is the page q asks for of a trash holding total Server Script
+// deletions a second apart: the rows from the creation its ">=" filter
+// names on, without the names its "not in" filter lists, from
+// limit_start, with their data when its fields name it.
+func trashPage(t *testing.T, q url.Values, total int) []map[string]string {
+	t.Helper()
+	start, _ := strconv.Atoi(q.Get("limit_start"))
+	size, _ := strconv.Atoi(q.Get("limit_page_length"))
+	from, taken := keysetFilters(t, q)
 	var rows []map[string]string
 	for i := range total {
-		if creation := versionCreation(i); creation >= from {
+		name := fmt.Sprintf("d%03d", i)
+		if creation := versionCreation(i); creation >= from && !taken[name] {
 			rows = append(rows, map[string]string{
-				"name": fmt.Sprintf("d%03d", i), "deleted_doctype": "Server Script",
+				"name": name, "deleted_doctype": "Server Script",
 				"deleted_name": fmt.Sprintf("S%d", i), "owner": "a@example.com", "creation": creation,
 			})
 			if strings.Contains(q.Get("fields"), `"data"`) {

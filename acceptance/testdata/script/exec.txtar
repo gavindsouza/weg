@@ -8,9 +8,6 @@ exits 1 weg exec -- false
 exits 3 weg exec -- sh -c 'exit 3'
 
 -- bench/weg.toml --
-[bench]
-name = "bench"
-
 [frappe]
 version = "15"
 database = "mariadb"
@@ -28,3 +25,4 @@ __version__ = "15.0.0"
 -- bench/sites/site1.localhost/site_config.json --
 {"db_name": "site1"}
 -- bench/sites/assets/.keep --
+-- bench/env/bin/python --

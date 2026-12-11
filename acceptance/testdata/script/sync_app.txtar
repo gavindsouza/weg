@@ -1,0 +1,77 @@
+# An app layout project, an app repository whose pyproject.toml has
+# [tool.weg], keeps its bench in .weg/bench and links the app into it. The
+# dry run plans the link and changes nothing; sync applies it; a second
+# sync plans no step; and .weg/.gitignore keeps /bench/ out of git.
+#
+# The frappe url is a local upstream made here, and the bench's python and
+# mariadb-admin are fakes as in sync_noop.
+chmod 755 app/.weg/bench/env/bin/python
+chmod 755 app/.weg/bench/.devbox/nix/profile/default/bin/mariadb-admin
+exec git init -q -b version-15 upstream
+exec git -C upstream add .
+exec git -C upstream commit -q -m upstream
+cd app
+
+exits 0 weg sync --dry-run
+stdout 'Apps to install:'
+stdout '\+ frappe'
+stdout '\+ my_app \(.*/app\)'
+! exists .weg/bench/apps/my_app
+! exists .weg/state.json
+
+exits 0 weg sync
+stderr 'Environment is up to date'
+exists .weg/bench/sites/my-app.localhost/site_config.json
+exists .weg/state.json
+grep '^/bench/$' .weg/.gitignore
+exec readlink .weg/bench/apps/my_app
+stdout '/app$'
+
+exits 0 weg sync --json
+stdout-json plan applied
+stdout '"steps": \[\]'
+! stderr 'Installing'
+
+exits 0 weg stop
+
+-- app/pyproject.toml --
+[project]
+name = "my-app"
+version = "0.1.0"
+
+[tool.weg.frappe]
+version = "15"
+database = "mariadb"
+
+[tool.weg.apps.frappe]
+url = "../../../upstream"
+branch = "version-15"
+
+[[tool.weg.sites]]
+name = "my-app.localhost"
+default = true
+apps = ["frappe", "my_app"]
+-- app/my_app/__init__.py --
+__version__ = "0.1.0"
+-- upstream/frappe/__init__.py --
+__version__ = "15.0.0"
+-- upstream/package.json --
+{"name": "frappe"}
+-- app/.weg/bench/env/pyvenv.cfg --
+home = /usr/bin
+version = 3.11.0
+-- app/.weg/bench/env/bin/python --
+#!/bin/sh
+case "$WEG_FRAPPE_ARGV" in
+*'"new-site"'*)
+  rest=${WEG_FRAPPE_ARGV#*'"new-site","'}
+  site=${rest%%'"'*}
+  mkdir -p "sites/$site"
+  printf '{"db_name": "_fake"}\n' >"sites/$site/site_config.json"
+  ;;
+esac
+exit 0
+-- app/.weg/bench/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0
+-- app/.weg/bench/sites/assets/.keep --

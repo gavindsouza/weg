@@ -75,6 +75,14 @@ func (f *Fetcher) listedDocTypes(ctx context.Context, doctypes []string) (map[st
 	return listed, nil
 }
 
+// Present reports whether the site has def's doctype, asking it once per
+// Fetcher. A type every supported Frappe version has is always present.
+// When the site could not be asked the type reads absent and err says why.
+func (f *Fetcher) Present(ctx context.Context, def site.EntityDef) (bool, error) {
+	f.checkPresence(ctx)
+	return f.present(def), f.presenceErr
+}
+
 // present reports whether the site has def's doctype, as far as the fetch
 // knows: always for a type every supported Frappe version has.
 func (f *Fetcher) present(def site.EntityDef) bool {
@@ -89,6 +97,12 @@ func (f *Fetcher) markAbsent(def site.EntityDef) {
 		f.absent = make(map[string]bool)
 	}
 	f.absent[def.Doctype] = true
+}
+
+// Secrets returns the Password fields of def's documents by the site's live
+// meta, as secrets names them; nil when the meta cannot be read.
+func (f *Fetcher) Secrets(ctx context.Context, def site.EntityDef) site.Secrets {
+	return f.secrets(ctx, def)
 }
 
 // secrets returns the Password fields of def's documents, from the site's

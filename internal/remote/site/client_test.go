@@ -5,10 +5,14 @@ package site
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -313,7 +317,7 @@ func TestClientUpdateDoc(t *testing.T) {
 	client := NewClient(server.URL, "key", "secret")
 	doc, err := client.UpdateDoc(t.Context(), "Custom Field", "User-test_field", map[string]any{
 		"label": "Updated Label",
-	})
+	}, "2026-07-01 10:00:00.000000")
 	if err != nil {
 		t.Fatalf("UpdateDoc failed: %v", err)
 	}
@@ -563,5 +567,212 @@ func TestClientServerTime(t *testing.T) {
 	withDate = false
 	if got, err := client.ServerTime(t.Context()); err == nil || errs.ToPayload(err).Code != errs.CodeSiteError {
 		t.Errorf("ServerTime without a Date header = %v, %v; want a site_error", got, err)
+	}
+}
+
+// An update without the modified it was based on is refused before any
+// request is built: Frappe would skip its timestamp check and overwrite.
+func TestUpdateDocRefusesWithoutModified(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "key", "secret")
+	_, err := client.UpdateDoc(t.Context(), "Server Script", "s1", map[string]any{"script": "x = 1"}, "")
+	var e *errs.Error
+	if !errors.As(err, &e) || e.Code != errs.CodeMissingModified {
+		t.Fatalf("UpdateDoc without modified = %v, want code %s", err, errs.CodeMissingModified)
+	}
+	if n := calls.Load(); n != 0 {
+		t.Errorf("the site saw %d requests, want 0", n)
+	}
+}
+
+// The PUT carries the modified the update was based on, and the caller's
+// document is left as it was.
+func TestUpdateDocSendsModified(t *testing.T) {
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": body}); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+
+	doc := map[string]any{"script": "x = 1", "modified": "2026-01-01 00:00:00.000000"}
+	client := NewClient(server.URL, "key", "secret")
+	if _, err := client.UpdateDoc(t.Context(), "Server Script", "s1", doc, "2026-07-01 10:00:00.000000"); err != nil {
+		t.Fatal(err)
+	}
+	if body["modified"] != "2026-07-01 10:00:00.000000" || body["script"] != "x = 1" {
+		t.Errorf("PUT body = %v, want the document with the modified it was based on", body)
+	}
+	want := map[string]any{"script": "x = 1", "modified": "2026-01-01 00:00:00.000000"}
+	if !maps.Equal(doc, want) {
+		t.Errorf("the caller's document changed to %v", doc)
+	}
+}
+
+// Every write names weg as the agent (ADR 0012); a read does not.
+func TestAgentHeaderOnWrites(t *testing.T) {
+	seen := map[string]string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen[r.Method] = r.Header.Get("X-Frappe-Agent")
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"name": "s1"}}); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "key", "secret")
+	ctx := t.Context()
+	if _, err := client.GetDoc(ctx, "Server Script", "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.InsertDoc(ctx, "Server Script", map[string]any{"name": "s1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.UpdateDoc(ctx, "Server Script", "s1", map[string]any{}, "2026-07-01 10:00:00"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.DeleteDoc(ctx, "Server Script", "s1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
+		if seen[method] != "weg" {
+			t.Errorf("%s X-Frappe-Agent = %q, want weg", method, seen[method])
+		}
+	}
+	if got, ok := seen[http.MethodGet]; !ok || got != "" {
+		t.Errorf("GET X-Frappe-Agent = %q (seen %v), want none", got, ok)
+	}
+}
+
+// writeFailure returns the error of an update the site answers with status
+// and body.
+func writeFailure(t *testing.T, status int, body any) error {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		if err := json.NewEncoder(w).Encode(body); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	_, err := NewClient(server.URL, "key", "secret").
+		UpdateDoc(t.Context(), "Server Script", "s1", map[string]any{}, "2026-07-01 10:00:00")
+	if err == nil {
+		t.Fatal("the update succeeded, want an error")
+	}
+	return err
+}
+
+// serverMessagesField builds v1's _server_messages: a JSON string holding
+// a JSON array of JSON strings, each an object with a message.
+func serverMessagesField(t *testing.T, messages ...string) string {
+	t.Helper()
+	var entries []string
+	for _, m := range messages {
+		entry, err := json.Marshal(map[string]any{"message": m, "title": "Message", "indicator": "red"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries = append(entries, string(entry))
+	}
+	outer, err := json.Marshal(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(outer)
+}
+
+const traceback = `["Traceback (most recent call last):\n  File \"frappe/model/document.py\"\n"]`
+
+func TestWriteErrorV1TimestampMismatch(t *testing.T) {
+	err := writeFailure(t, http.StatusExpectationFailed, map[string]any{
+		"exc_type": "TimestampMismatchError", "exc": traceback,
+		"_server_messages": serverMessagesField(t, "Error: Document has been modified after you have opened it"),
+	})
+	if !IsTimestampMismatch(err) {
+		t.Errorf("IsTimestampMismatch(%v) = false, want true", err)
+	}
+	if got := ServerMessage(err); got != "Error: Document has been modified after you have opened it" {
+		t.Errorf("ServerMessage = %q", got)
+	}
+}
+
+// A validation failure is a 417 too; only the exception type tells it from
+// a conflict, and its message comes from _server_messages, never from the
+// traceback.
+func TestWriteErrorV1Validation(t *testing.T) {
+	err := writeFailure(t, http.StatusExpectationFailed, map[string]any{
+		"exc_type": "ValidationError", "exc": traceback,
+		"_server_messages": serverMessagesField(t,
+			"<strong>Script</strong> is not valid &amp; was refused", "Second <br>message"),
+	})
+	if IsTimestampMismatch(err) {
+		t.Error("a ValidationError is not a timestamp mismatch")
+	}
+	got := ServerMessage(err)
+	if got != "Script is not valid & was refused; Second message" {
+		t.Errorf("ServerMessage = %q, want the plain messages", got)
+	}
+	if strings.Contains(got, "Traceback") {
+		t.Errorf("ServerMessage carries the traceback: %q", got)
+	}
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Message != traceback {
+		t.Errorf("APIError.Message = %q, want the exc text as before", apiErr.Message)
+	}
+}
+
+func TestWriteErrorV2(t *testing.T) {
+	err := writeFailure(t, http.StatusExpectationFailed, map[string]any{
+		"errors": []map[string]any{
+			{"type": "TimestampMismatchError", "message": "Document has been modified", "exception": "Traceback ..."},
+			{"type": "ValidationError", "message": "<b>Also</b> this"},
+		},
+	})
+	if !IsTimestampMismatch(err) {
+		t.Errorf("IsTimestampMismatch(%v) = false, want true", err)
+	}
+	if got := ServerMessage(err); got != "Document has been modified; Also this" {
+		t.Errorf("ServerMessage = %q", got)
+	}
+}
+
+// Without messages ServerMessage names the exception type, and without
+// that the HTTP status.
+func TestServerMessageFallbacks(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   any
+		want   string
+	}{
+		{
+			"type only", http.StatusExpectationFailed,
+			map[string]any{"exc_type": "LinkValidationError", "exc": traceback},
+			"LinkValidationError",
+		},
+		{"nothing", http.StatusInternalServerError, map[string]any{"exc": traceback}, "HTTP 500"},
+		{"not JSON", http.StatusBadGateway, "<html>bad gateway</html>", "HTTP 502"},
+	}
+	for _, c := range cases {
+		err := writeFailure(t, c.status, c.body)
+		if got := ServerMessage(err); got != c.want {
+			t.Errorf("%s: ServerMessage = %q, want %q", c.name, got, c.want)
+		}
+		if IsTimestampMismatch(err) {
+			t.Errorf("%s: IsTimestampMismatch = true", c.name)
+		}
 	}
 }

@@ -95,6 +95,12 @@ func LoadSiteConfig(dir string) (*SiteConfig, error) {
 	return sitetoml.Load(dir)
 }
 
+// DecodeSiteConfig parses the bytes of a .weg/site.toml, such as one
+// committed at the site branch's start.
+func DecodeSiteConfig(data []byte) (*SiteConfig, error) {
+	return sitetoml.Decode(data)
+}
+
 // ExtractHost extracts hostname from a URL
 func ExtractHost(urlStr string) string {
 	// Simple extraction - handle common cases

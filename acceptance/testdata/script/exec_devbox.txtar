@@ -1,0 +1,31 @@
+# With a devbox.json, exec runs the program inside devbox and its arguments
+# reach it byte for byte: they travel as JSON in WEG_EXEC_ARGV, which the
+# helper (here the bench's python) receives.
+chmod 755 bench/env/bin/python
+cd bench
+exits 0 weg exec -- sh -c 'echo "$0 $1"' 'a $b' 'c  d'
+grep '"sh","-c","echo \\"\$0 \$1\\"","a \$b","c  d"' $CALLS/argv.json
+
+-- bench/devbox.json --
+{"packages": []}
+-- bench/env/bin/python --
+#!/bin/sh
+printf '%s\n' "$WEG_EXEC_ARGV" >"$CALLS/argv.json"
+-- bench/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

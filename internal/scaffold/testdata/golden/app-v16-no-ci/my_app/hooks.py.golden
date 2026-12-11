@@ -1,0 +1,28 @@
+app_name = "my_app"
+app_title = "My App"
+app_publisher = "Ada Lovelace"
+app_description = "A \"quoted\" app"
+app_email = "ada@example.com"
+app_license = "MIT"
+
+# App includes
+# app_include_css = "/assets/my_app/css/app.css"
+# app_include_js = "/assets/my_app/js/app.js"
+
+# Website includes
+# web_include_css = "/assets/my_app/css/website.css"
+# web_include_js = "/assets/my_app/js/website.js"
+
+# Document events
+# doc_events = {
+#     "*": {
+#         "on_update": "method",
+#     }
+# }
+
+# Scheduled tasks
+# scheduler_events = {
+#     "daily": [
+#         "my_app.tasks.daily"
+#     ],
+# }

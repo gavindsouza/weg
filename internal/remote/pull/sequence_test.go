@@ -239,9 +239,12 @@ func TestSnapshotCloneAndPullCommandSequence(t *testing.T) {
 	})
 	s.check("pull git commands", pullArgv, []string{
 		"git check-ref-format --branch weg/site/site",
+		"git symbolic-ref --quiet HEAD",
 		"git for-each-ref --format=%(refname)%00%(objectname) refs/remotes/*/weg/site/site",
 		"git rev-parse --verify --quiet refs/heads/weg/site/site^{commit}",
 		"git ls-tree -r -z <clone-head>",
+		"git cat-file --batch",
+		// modules.txt and site.toml at the site branch's start.
 		"git cat-file --batch",
 		"git rev-parse --verify --quiet HEAD^{commit}",
 		"git diff --name-only -z --relative HEAD -- .",
@@ -327,12 +330,15 @@ var wantCloneArgv = []string{
 // from the clone's tip and merges it in, a fast-forward here.
 var wantPullArgv = []string{
 	"git check-ref-format --branch weg/site/site",
+	"git symbolic-ref --quiet HEAD",
 	"git for-each-ref --format=%(refname)%00%(objectname) refs/remotes/*/weg/site/site",
 	"git rev-parse --verify --quiet refs/heads/weg/site/site^{commit}",
 	"git rev-parse --verify --quiet HEAD^{commit}",
 	"git diff --name-only -z --relative HEAD -- .",
 	"git diff --name-only -z --relative <clone-head> HEAD -- .",
 	"git ls-tree -r -z <clone-head>",
+	"git cat-file --batch",
+	// modules.txt and site.toml at the site branch's start.
 	"git cat-file --batch",
 	"git rev-parse --show-prefix",
 	"git config -z --get-regexp " + replayConfigKeys,

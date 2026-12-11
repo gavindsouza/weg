@@ -459,6 +459,31 @@ func TestDefaultConfigDir(t *testing.T) {
 	}
 }
 
+// ForEnv reads everything from the environment it is handed: the
+// credentials file under that HOME, or that XDG_CONFIG_HOME, and the CI
+// variable that picks the file store. The process environment is not
+// read, so the test leaves it alone and runs in parallel.
+func TestForEnvReadsTheGivenEnvironment(t *testing.T) {
+	t.Parallel()
+	home, xdg := t.TempDir(), t.TempDir()
+	writeCreds(t, filepath.Join(home, ".config", "weg", fileName),
+		"[site.\""+hostA+"\"]\napi_key = \"hk\"\napi_secret = \"hs\"\n")
+	writeCreds(t, filepath.Join(xdg, "weg", fileName),
+		"[site.\""+hostA+"\"]\napi_key = \"xk\"\napi_secret = \"xs\"\n")
+
+	m := ForEnv(envOf(map[string]string{"HOME": home, "CI": "1"}), nil)
+	wantLookup(t, m, Request{Host: hostA}, "hk", "hs", SourceFile)
+	if loc := m.Where(hostA, ""); loc.Path != filepath.Join(home, ".config", "weg", fileName) {
+		t.Errorf("Where = %+v, want the file under the given HOME", loc)
+	}
+
+	m = ForEnv(envOf(map[string]string{"HOME": home, "XDG_CONFIG_HOME": xdg, "CI": "1"}), nil)
+	wantLookup(t, m, Request{Host: hostA}, "xk", "xs", SourceFile)
+
+	m = ForEnv(envOf(map[string]string{"HOME": home, "CI": "1", EnvKeyVar: "ek", EnvSecretVar: "es"}), nil)
+	wantLookup(t, m, Request{Host: hostA}, "ek", "es", SourceEnv)
+}
+
 func TestNoConfigDir(t *testing.T) {
 	m := New(Options{Getenv: envOf(headlessEnv), Keyring: trapKeyring{t}})
 	_, err := m.Lookup(context.Background(), Request{Host: hostA})

@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-03
+status: accepted
+date: 2026-12-08
 decision-makers: repository owner
 ---
 
@@ -27,7 +27,7 @@ Tested on 2026-12-03 on Linux with process-compose 1.124.0 (nixpkgs) and devbox 
 
 ## Decision Outcome
 
-The settled part: the socket flags, `devbox run` instead of `devbox services`, a launcher in its own process group, and `down` over the socket as the first stop step. The rest of the stop procedure is proposed and is settled at the start of phase 10 (bench layout), before its services pull request. macOS is open.
+Accepted at the start of phase 10 (bench layout), on 2026-12-08, with the amendments below. Where an amendment and the text it names differ, the amendment holds. macOS is open.
 
 **Start**
 
@@ -52,22 +52,33 @@ The settled part: the socket flags, `devbox run` instead of `devbox services`, a
 
 **Never** `devbox services`, and never selection by process name. A stale socket file is left to process-compose, which removes it at the next `up`; removing it in weg is optional cleanup.
 
+### Amendments at phase 10 (2026-12-08)
+
+The flags were checked again against process-compose 1.124.0 before phase 10 built on them (evidence below, under "Re-check at phase 10"). These amendments are part of the accepted decision.
+
+1. **Socket path (replaces start step 2).** The socket is the absolute path `<bench>/.weg/run/pc.sock`, passed to every call. A relative `-u` binds against process-compose's own working directory, and a client that passes the same relative path from another directory gets "no such file or directory", so the relative form is dropped. When the absolute path is longer than the platform limit (107 bytes on Linux, from `sun_path`; 103 on darwin), weg uses `<XDG_RUNTIME_DIR or os.TempDir()>/weg-<uid>/<first 16 hex digits of sha256(bench root)>.sock`. That directory is created with mode 0700, and weg refuses it if another uid owns it. The chosen path is recorded in `.weg/run/procs.json`, so stop and status reach the same socket. weg refuses with a message naming the limit only when the fallback path is too long as well. This replaces "refuse, no symlink fallback": the phase requires that a bench in a deep directory can still start.
+2. **New session (amends start step 4).** The launcher starts in a new session (`setsid`, through a new `run.Cmd.Session` field) with stdin from `/dev/null`. It has no controlling terminal, so closing the terminal that ran `weg start` cannot send it a hangup, which headless process-compose would treat as shutdown. Its pid is its process group id and its session id. This settles the `Setsid` against `Setpgid` comparison in favour of `Setsid`.
+3. **Launch command (replaces the command in start step 4).** `devbox run -q -c <bench> -- process-compose up -t=false -U -u <sock> -f <bench>/.weg/run/process-compose.yaml --ordered-shutdown`. A bench without a `devbox.json` runs `process-compose` from `PATH` with the same arguments; the services tests use that form. `--ordered-shutdown` exists in 1.124.0 (a global flag), and the re-check showed that with it a dependant gets SIGTERM and exits before its dependency is signalled, while without it both are signalled together. The generated config makes the app services depend on MariaDB and Redis, so the databases stop last.
+4. **Process records (replaces where start step 5 keeps them).** Records live in `.weg/run/procs.json`, written only by `internal/files/procs` and locked by `.weg/run/procs.lock`. They hold the socket path, the launcher and each child: pid (equal to its group id), start time (field 22 of `/proc/<pid>/stat`) and boot id. `.weg/state.json` holds no process records.
+5. **Stop order and guard** are kept as written. On macOS start times are not read, so the guard never passes: no fallback signal is sent, and stop reports the groups it could not verify and exits 1. This is a macOS-only gap.
+6. **Logs (amends the third consequence).** Each process writes to `.weg/run/logs/<name>.log` through `log_location`, with `log_configuration: {flush_each_line: true}` on the process. `weg logs` reads those files, because `process logs -f` gave no readable output in phase 0. The re-check found that each line is a JSON object with a `message` field, and that without `flush_each_line` nothing reaches the file until shutdown.
+7. **Version change.** The version change ([0014](0014-change-frappe-version-through-sync.md)) stops the app services with `process stop <names>` over the socket. `process stop` takes several names; `process start` takes one per call. Stopping every process ends the daemon unless `up` had `--keep-project`, which weg does not pass; the version change leaves MariaDB and Redis running, so the daemon stays up.
+8. **Pinned version (amends start step 1).** The pinned process-compose version (1.124.0) lives in `internal/frappe/compat/versions.toml`, the one home of version literals. weg writes it into the bench's `devbox.json` and checks `process-compose version` against it before `up`.
+9. **Start over a dead daemon (amends start step 3).** A socket that does not answer is not enough to launch. Under the record's lock, `start` checks every recorded group; one that has members and passes the guard is still this bench's, such as the orphans of a killed daemon or the launcher of a `start` running at the same time, and `start` refuses, names them and points to `stop`. Replacing the record would lose the only handle on them. Groups that are gone or fail the guard are dropped with the old record. The lock is held from that check until the new launcher is recorded, so two starts cannot both launch.
+10. **Watcher and override file (amends the launch command of amendment 3).** The generated file keeps the legacy process set, the asset watcher (`watch`) included; the version change stops it with the other app services. The bench's own `process-compose.override.yaml` is passed as a second `-f` when it exists, and `start --no-watch` adds a last `-f .weg/run/no-watch.yaml` that sets `disabled: true` on `watch`. process-compose 1.124.0 merges later `-f` files over earlier ones field by field; it rejects the legacy `includes:` key as unknown and ignores it, so the override file the legacy generator listed there was never read. The generated file stays the same with or without `--no-watch`, so sync does not see it as out of date.
+
 ### Consequences
 
 - The design's lifecycle text changes: `stop` waits for exit after `down`, the guard is mandatory, and the child-group record has a defined refresh and a stated gap.
 - Recording child groups is required, not optional: quiet servers such as Redis and MariaDB are exactly the children that survive a dead daemon.
-- Logs and `process list` are available to weg's own commands over the socket.
+- `process list` is available to weg's own commands over the socket. Logs are read from files (amendment 6).
+- A bench whose path is too long for a socket keeps its socket outside the bench, in a per-user directory (amendment 1).
 
 ### Confirmation
 
-To be settled in phase 10, before the services pull request:
-
-- **The exact start command in a real project:** run `devbox run -q -- process-compose up -t=false -U -u .weg/run/pc.sock -f <file>` in a bench whose `devbox.json` has real packages and a pinned process-compose. Pass: the pinned version is the one that runs, and the relative socket path binds.
-- **Terminal close:** `weg start` followed by closing the terminal leaves the bench running. Compare a new session (`Setsid`) with a new process group (`Setpgid`) for the launcher; both give a group id equal to the launcher's pid.
-- **Stop timing with real services:** `stop` returns only after MariaDB and Redis have exited. Decide whether `up --ordered-shutdown` is used so MariaDB stops after the processes that use it.
-- **The guard:** run it, including the leader-gone case, and a recorded group whose number has been reused by an unrelated process.
-- **Python services and a dead daemon:** whether `bench serve` and the workers survive SIGKILL of the daemon. Noisy test children died with it, from SIGPIPE by inference; Python ignores SIGPIPE by default.
-- **A child that ignores SIGTERM** under `down`.
+- **The `internal/services` tests,** with real child processes (`sleep` and the like) in temp dirs and the `PATH` form of the launch command, no host services: `stop` returns only after every recorded group has exited; with the socket gone, `stop` leaves no process of the bench and sends no signal to a second bench's processes; a recorded group whose number was reused by an unrelated process is not signalled, nor is a group whose leader is gone and whose members are older than the record; a child that ignores SIGTERM is killed only after the guard passes; `start` survives its controlling terminal closing (a pty test); a bench path over the limit gets the hashed fallback socket.
+- **Greps in the phase gate:** process-compose is only ever invoked with `-U -u`, `devbox services` appears nowhere, and no code selects processes by name or command line.
+- **`scripts/real-frappe-bench.sh`,** in one throwaway container: the devbox launch command with the pinned version, `stop` returning only after MariaDB and Redis have exited under `--ordered-shutdown`, the socket-killed case with `bench serve` and the workers, and a second bench in the same container left running.
 
 Two containment options were not evaluated and stay open: a `systemd-run --user --scope` or cgroup handle, and an inherited marker such as `WEG_BENCH_ID` read from `/proc/<pid>/environ`. Linux abstract sockets were not evaluated either.
 
@@ -115,9 +126,63 @@ devbox services up -b --pcflags=-U --pcflags=-u=<sock>
 devbox services ls -> dial tcp [::1]:<port>: connection refused
 ```
 
+#### Re-check at phase 10 (2026-12-08)
+
+Run on Linux with `nix shell nixpkgs#process-compose`, two `sleep 300` children, the compose file in a scratch directory and the sockets in a temp directory under `$XDG_RUNTIME_DIR`. Only processes the check started were signalled, and every one was gone at the end. devbox was not run on the host.
+
+```
+$ process-compose version
+Version:        v1.124.0
+Commit:         f471d83
+Date (UTC):     2026-10-26T23:37:41Z
+
+$ process-compose up --help
+Usage:
+  process-compose up [PROCESS...] [flags]        trailing process names start those and their dependencies
+      --keep-project             keep the project running even after all processes exit
+Global Flags:
+      --ordered-shutdown     shut down processes in reverse dependency order
+  -u, --unix-socket string   path to unix socket (env: PC_SOCKET_PATH)
+  -U, --use-uds              use unix domain sockets instead of tcp
+
+process stop [PROCESS...]   process start [PROCESS]   process list -o json|wide   down
+up --dry-run with a per-process log_location   -> Validated 2 configured processes, rc=0
+```
+
+```
+up -t=false -U -u /run/user/1000/wegpc.FQs72o/abs.sock (launched with setsid, cwd = scratch dir)
+process list -o json (client cwd /) -> [{"name":"a","status":"Running","pid":268127},{"name":"b","status":"Running","pid":268126}]
+launcher pid=268105 pgid=268105 sid=268105
+child pid=268127 pgid=268127; child pid=268126 pgid=268126
+down (client cwd /) -> rc=0; launcher gone; socket removed
+
+up -U -u run/pc.sock (cwd = temp dir) -> bound at <temp dir>/run/pc.sock, nothing beside the compose file
+client -u run/pc.sock from the launch cwd   -> ["a","b"]
+client -u run/pc.sock from another cwd      -> dial unix run/pc.sock: connect: no such file or directory, rc=1
+
+len=108 -> ERR listen unix <temp dir>/xxx...xxx.sock: bind: invalid argument
+len=107 -> bound
+```
+
+```
+process stop a      (of a, b)          -> daemon alive
+process stop a b    (no --keep-project) -> daemon exited after stopping every process
+process stop a b    (--keep-project)    -> daemon alive; process start a -> a Running, b Completed
+
+--ordered-shutdown, "app" depends_on "db", each child logs SIGTERM and its exit 0.5 s later:
+  without: app term, db term, db exit, app exit
+  with:    app term, app exit, db term, db exit
+
+log_location, default         -> {"level":"info","process":"c","replica":0,"message":"hello from c"}, written at shutdown
+  with flush_each_line: true  -> the same line within 0.5 s
+  top-level log_configuration -> no effect on the per-process file
+  disable_json + no_metadata  -> "<nil> INF hello from b"
+```
+
 ### Not verified
 
 - macOS: the `sun_path` limit (expected 104 bytes, 103 usable), `ps` and start-time equivalents, and orphan reparenting.
 - Which release introduced the socket flags: one search result names v1.2.0, unconfirmed against release notes. devbox's own pinned 1.122.0 was seen accepting `-U -u`.
-- `process logs -f` (follow mode) produced no readable output under a timeout.
+- `process logs -f` (follow mode) produced no readable output under a timeout. weg no longer depends on it (amendment 6).
 - `devbox run` under a different login shell.
+- The devbox launch command with a pinned process-compose in a bench with real packages; the real-Frappe bench run confirms it.

@@ -4,48 +4,32 @@ import (
 	"fmt"
 
 	"github.com/gavindsouza/weg/internal/remote/gitx"
+	"github.com/gavindsouza/weg/internal/remote/progress"
 )
 
-// EventKind says what an Event reports, and so how a Sink renders it.
-type EventKind int
+// The progress types, under the names clone and pull callers use.
+type (
+	// EventKind says what an Event reports.
+	EventKind = progress.EventKind
+	// Event is one piece of progress a clone or pull reports.
+	Event = progress.Event
+	// Sink receives the progress of a clone or pull.
+	Sink = progress.Sink
+)
 
+// The event kinds, under the names clone and pull callers use.
 const (
-	// EventStep is a progress or summary line.
-	EventStep EventKind = iota
-	// EventNote is a status note, such as the site being connected to.
-	EventNote
-	// EventWarn reports something the run worked around or left alone.
-	EventWarn
-	// EventFail reports something that failed while the run went on.
-	EventFail
-	// EventCount is a running counter: N things of the kind Text names.
-	EventCount
+	EventStep  = progress.EventStep
+	EventNote  = progress.EventNote
+	EventWarn  = progress.EventWarn
+	EventFail  = progress.EventFail
+	EventCount = progress.EventCount
 )
-
-// Event is one piece of progress a clone or pull reports.
-type Event struct {
-	Kind EventKind
-	Text string
-	N    int
-}
-
-// Sink receives the progress of a clone or pull. Clone and pull emit one
-// event at a time: the only concurrent emitter, the version-fetch counter,
-// emits under the mutex that guards its counts. So a Sink need not be safe
-// for use from several goroutines.
-type Sink interface {
-	Event(ev Event)
-}
 
 // Prompter asks the person running a clone for a line of input.
 type Prompter interface {
 	Line(prompt string) (string, error)
 }
-
-// discard is the Sink used when the caller passes none.
-type discard struct{}
-
-func (discard) Event(Event) {}
 
 // engine carries what the clone and pull steps report through, and the git
 // they run.
@@ -58,7 +42,7 @@ type engine struct {
 // events is nil.
 func newEngine(events Sink) *engine {
 	if events == nil {
-		events = discard{}
+		events = progress.Discard
 	}
 	return &engine{events: events}
 }

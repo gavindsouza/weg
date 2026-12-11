@@ -22,8 +22,8 @@ import (
 const (
 	// WegDir holds weg's own state: site.toml, credentials and caches.
 	WegDir = ".weg"
-	// PushBaselineFile names the commit the last push sent. Until push
-	// works from the site branch, a pull points it at the site branch.
+	// PushBaselineFile names the commit the last push sent: read once to
+	// start the site branch of an export made before it, then removed.
 	PushBaselineFile = ".weg/last_push_commit"
 	// SiteFile is the export's committed site.toml.
 	SiteFile = ".weg/site.toml"
@@ -52,10 +52,14 @@ func ReadPushBaseline(dir string) (string, bool) {
 	return strings.TrimSpace(string(data)), true
 }
 
-// WritePushBaseline records commit as the push baseline of the export at
-// dir: the hash alone, with no trailing newline.
-func WritePushBaseline(dir, commit string) error {
-	return fsutil.AtomicWrite(filepath.Join(dir, PushBaselineFile), []byte(commit), 0o644)
+// RemovePushBaseline removes the push baseline file of the export at dir
+// once its site branch exists. A missing file is not an error.
+func RemovePushBaseline(dir string) error {
+	err := fsutil.Remove(filepath.Join(dir, PushBaselineFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // CreateModules writes an empty modules file at path.
@@ -173,6 +177,26 @@ func ReadCommittedFilesAt(ctx context.Context, git gitx.Git, dir, rev string) (m
 	return readBlobs(blobs, paths)
 }
 
+// ReadCommittedPathsAt returns those of the files rels of the export at dir
+// that the commit rev holds (path relative to dir -> content), such as its
+// modules.txt and site.toml; an empty rev holds none.
+func ReadCommittedPathsAt(
+	ctx context.Context, git gitx.Git, dir, rev string, rels ...string,
+) (map[string][]byte, error) {
+	if rev == "" || len(rels) == 0 {
+		return map[string][]byte{}, nil
+	}
+	var batch bytes.Buffer
+	for _, rel := range rels {
+		batch.WriteString(rev + ":./" + rel + "\n")
+	}
+	blobs, err := git.Input(ctx, dir, &batch, "cat-file", "--batch")
+	if err != nil {
+		return nil, errs.Failure(errs.CodeGit, "git cat-file failed: could not read the files of "+rev, err)
+	}
+	return readBlobs(blobs, rels)
+}
+
 // committedJSON picks the export's JSON blobs and the sibling files of its
 // documents out of `git ls-tree -r -z` output: their paths, and a `git
 // cat-file --batch` request for them in the same order.
@@ -196,7 +220,8 @@ func committedJSON(lsTree []byte) ([]string, bytes.Buffer) {
 }
 
 // readBlobs splits `git cat-file --batch` output into the contents of paths,
-// which name the requested blobs in order.
+// which name the requested blobs in order. A blob reported missing is left
+// out.
 func readBlobs(blobs []byte, paths []string) (map[string][]byte, error) {
 	files := make(map[string][]byte, len(paths))
 	r := bufio.NewReader(bytes.NewReader(blobs))
@@ -204,6 +229,9 @@ func readBlobs(blobs []byte, paths []string) (map[string][]byte, error) {
 		header, err := r.ReadString('\n')
 		if err != nil {
 			return nil, fmt.Errorf("git cat-file: truncated output at %s", path)
+		}
+		if strings.HasSuffix(header, " missing\n") {
+			continue
 		}
 		var sha, kind string
 		var size int

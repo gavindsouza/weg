@@ -33,12 +33,12 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Run `weg version` and `go version` and paste the output.
+      description: Run `weg version --json` and paste the output.
       render: shell
 
   - type: textarea
     id: logs
     attributes:
       label: Relevant logs
-      description: Paste any error output. Use `weg -vvv <command>` for debug output.
+      description: Paste any error output. Use `weg -v <command>` for debug output.
       render: shell
