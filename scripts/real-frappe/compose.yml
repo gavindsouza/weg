@@ -1,0 +1,41 @@
+# A disposable Frappe site for scripts/real-frappe.sh: a small Debian on
+# which weg new builds a bench with frappe on the pinned tag and weg start
+# runs it, MariaDB and Redis included. Nothing is reachable from the host:
+# the script talks to the site from inside the container.
+#
+# The site is named localhost because Frappe picks the site from the Host
+# header and weg keeps plain http only for hosts that contain localhost.
+#
+# Every exec runs as the user weg (uid 1000, which the script's root setup
+# creates; MariaDB refuses to run as root) unless it names another user.
+# /nix and the user's home are volumes, so the Nix store and the bench are
+# removed with the project. The user's download caches live in a tmpfs:
+# they are only caches, and memory and swap are what the shared host has to
+# spare, not disk. init reaps the daemons weg starts in their own sessions.
+#
+# Under rootless docker the container's root is the host user, so a host
+# process of that user that signals processes by name could end a plain
+# sleep and with it the container. The keep-alive ignores SIGTERM, SIGINT
+# and SIGHUP, and the container stops with SIGKILL instead.
+services:
+  backend:
+    image: debian:bookworm-slim
+    command: [bash, -c, "trap '' TERM INT HUP; while :; do sleep 3600; done"]
+    stop_signal: SIGKILL
+    init: true
+    user: "1000:1000"
+    environment:
+      HOME: /home/weg
+      USER: weg
+      LOGNAME: weg
+      # weg's own tool directory, where it installs devbox and uv.
+      PATH: /home/weg/.local/share/weg/tools/bin:/usr/local/bin:/usr/bin:/bin
+    tmpfs:
+      - /home/weg/.cache:exec,size=12g
+    volumes:
+      - nix:/nix
+      - home:/home/weg
+
+volumes:
+  nix:
+  home:

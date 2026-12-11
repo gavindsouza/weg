@@ -12,6 +12,13 @@
 #
 # Gates may only tighten here. The deliberate way to loosen one is
 # described in docs/maintainers/github-settings.md.
+#
+# A component may gain a dependency on a component that is new in HEAD only
+# when everything the new component may reach, following other new
+# components, was already within the depending component's reach at base.
+# A component that listed a component with anyProjectDeps at base could
+# already reach every project package, so for it only the new component's
+# own flags and vendor use are judged.
 set -euo pipefail
 export LC_ALL=C
 
@@ -282,6 +289,76 @@ compare_golangci() {
 	compare_unknown_settings "$1" "$2"
 }
 
+# known_component <file> <name> succeeds when <file> names component <name>
+# under components or deps.
+known_component() {
+	[[ "$(NAME="$2" yq -r '((.components // {}) | has(strenv(NAME))) or
+		((.deps // {}) | has(strenv(NAME)))' "$1")" == true ]]
+}
+
+# contained <base> <head> <c> <e> succeeds when everything component <e>
+# may reach in head, component <c> could already reach at base. A new
+# component that <e> depends on is followed in turn; the caller's seen set
+# stops a cycle. On failure it sets the caller's reach to the first thing
+# <c> may not reach.
+contained() {
+	local b="$1" h="$2" c="$3" e="$4" x d
+	local -a more
+	[[ -n "${seen[$e]:-}" ]] && return 0
+	seen[$e]=1
+	for x in anyProjectDeps anyVendorDeps; do
+		if [[ "$(DEP="$e" yq -r ".deps[strenv(DEP)].$x" "$h")" == true ]]; then
+			reach="$x"
+			return 1
+		fi
+	done
+	mapfile -t more < <(comm -23 \
+		<(DEP="$e" list "$h" '(.deps[strenv(DEP)].mayDependOn // [])[]') \
+		<(DEP="$c" list "$b" '(.deps[strenv(DEP)].mayDependOn // [])[]'))
+	for d in "${more[@]}"; do
+		if known_component "$b" "$d"; then
+			[[ -n "$any_reach" ]] && continue
+			reach="$d"
+			return 1
+		fi
+		if ! known_component "$h" "$d"; then
+			reach="$d"
+			return 1
+		fi
+		contained "$b" "$h" "$c" "$d" || return 1
+	done
+	mapfile -t more < <(comm -23 \
+		<(DEP="$e" list "$h" '(.deps[strenv(DEP)].canUse // [])[]') \
+		<(DEP="$c" list "$b" '(.deps[strenv(DEP)].canUse // [])[]'))
+	if ((${#more[@]} > 0)); then
+		reach="${more[0]}"
+		return 1
+	fi
+}
+
+# gained_dep judges entry <e> that head added to component <c>'s <x>
+# (mayDependOn or canUse). A component that exists only in head is accepted
+# in mayDependOn when it reaches nothing <c> could not reach at base; any
+# other gained entry loosens the layer map.
+gained_dep() {
+	local b="$1" h="$2" c="$3" x="$4" e="$5" reach='' any_reach='' d
+	local -A seen=()
+	if [[ "$x" == mayDependOn ]] && ! known_component "$b" "$e" && known_component "$h" "$e"; then
+		# contained reads any_reach through dynamic scope.
+		while IFS= read -r d; do
+			if [[ "$(DEP="$d" yq -r '.deps[strenv(DEP)].anyProjectDeps' "$b")" == true ]]; then
+				any_reach="$d"
+				break
+			fi
+		done < <(DEP="$c" list "$b" '(.deps[strenv(DEP)].mayDependOn // [])[]')
+		if ! contained "$b" "$h" "$c" "$e"; then
+			violation ".go-arch-lint.yml: component $c $x gained $e ($e reaches $reach, which $c may not)"
+		fi
+		return 0
+	fi
+	violation ".go-arch-lint.yml: component $c $x gained $e"
+}
+
 compare_archlint() {
 	local b="$1" h="$2" x e c bv hv
 	for x in exclude excludeFiles; do
@@ -304,7 +381,7 @@ compare_archlint() {
 		export COMPONENT="$c"
 		for x in mayDependOn canUse; do
 			while IFS= read -r e; do
-				violation ".go-arch-lint.yml: component $c $x gained $e"
+				gained_dep "$b" "$h" "$c" "$x" "$e"
 			done < <(added "$b" "$h" "(.deps[strenv(COMPONENT)].$x // [])[]")
 		done
 		for x in anyProjectDeps anyVendorDeps; do

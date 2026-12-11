@@ -1,0 +1,150 @@
+# test --frappe runs an app layout's tests against each listed Frappe
+# version in order, each in its own bench under .weg/test/<version>: frappe
+# cloned from the project's url on that version's branch, the app linked
+# from the project root, the site test.localhost allowing tests. Each bench
+# is built the way sync builds one, with its plan on stderr, and its
+# services stop after its run. A failed version does not stop the next;
+# the summary is on stderr, stdout stays empty, and weg exits with the
+# first failed run's status. The benches are kept, so a rerun plans
+# nothing for them; --rm removes one after its run.
+#
+# The frappe url is a local upstream with both version branches, relative
+# to the project's bench as sync_app has it. Each test bench's env/ is
+# pre-seeded as in sync_noop; its python answers new-site, and its
+# run-tests exits 0 on 15 and 1 on 16.
+chmod 755 app/.weg/test/15/env/bin/python
+chmod 755 app/.weg/test/16/env/bin/python
+chmod 755 app/.weg/test/15/.devbox/nix/profile/default/bin/mariadb-admin
+chmod 755 app/.weg/test/16/.devbox/nix/profile/default/bin/mariadb-admin
+exec git init -q -b version-15 upstream
+exec git -C upstream add .
+exec git -C upstream commit -q -m v15
+exec git -C upstream checkout -q -b version-16
+cp v16.py upstream/frappe/__init__.py
+exec git -C upstream commit -q -am v16
+cd app
+
+exits 1 weg test --frappe 15,16
+! stdout .
+stderr 'Apps to install:'
+stderr 'Sites to create:'
+stderr '\+ test\.localhost'
+stderr '^frappe 15: passed$'
+stderr '^frappe 16: failed \(exit 1\)$'
+grep '"run-tests","--app","my_app"\]$' $CALLS/run-tests-15.json
+grep '"run-tests","--app","my_app"\]$' $CALLS/run-tests-16.json
+exec git -C .weg/test/15/apps/frappe symbolic-ref --short HEAD
+stdout '^version-15$'
+exec git -C .weg/test/16/apps/frappe symbolic-ref --short HEAD
+stdout '^version-16$'
+exec readlink .weg/test/16/apps/my_app
+stdout '/app$'
+grep 'allow_tests' .weg/test/15/weg.toml
+grep '"allow_tests": 1' .weg/test/15/sites/test.localhost/site_config.json
+exists .weg/test/15/.weg/state.json
+! exists .weg/test/15/.weg/run/procs.json
+! exists .weg/test/16/.weg/run/procs.json
+! exists .weg/bench
+
+# --json prints one object per version; the exit status stays the first
+# failure's.
+exits 1 weg test --frappe 15,16 --json
+stdout '"frappe": 15'
+stdout '"frappe": 16'
+stdout '"bench": ".*/app/\.weg/test/15"'
+stdout '"exit_code": 1'
+stdout '"passed": false'
+exits 1 weg test --frappe 15,16 --jq '[.[] | .passed]'
+stdout '^\[true,false\]$'
+
+# A rerun of a kept bench plans nothing.
+exits 0 weg test --frappe 15
+! stdout .
+stderr 'Environment is up to date'
+! stderr 'Apps to install:'
+! stderr 'Steps:'
+stderr '^frappe 15: passed$'
+
+# --rm removes the bench after its run.
+exits 0 weg test --frappe 15 --rm
+! exists .weg/test/15
+exists .weg/test/16
+
+# An unsupported version, or one listed twice, is a usage error and
+# builds nothing.
+exits 2 weg test --frappe 14
+! stdout .
+! exists .weg/test/14
+exits 2 weg test --frappe 16,16
+! stdout .
+
+-- app/pyproject.toml --
+[project]
+name = "my-app"
+version = "0.1.0"
+
+[tool.weg.frappe]
+version = "16"
+database = "mariadb"
+
+[tool.weg.apps.frappe]
+url = "../../../upstream"
+branch = "version-16"
+
+[[tool.weg.sites]]
+name = "my-app.localhost"
+default = true
+apps = ["frappe", "my_app"]
+-- app/my_app/__init__.py --
+__version__ = "0.1.0"
+-- upstream/frappe/__init__.py --
+__version__ = "15.0.0"
+-- upstream/package.json --
+{"name": "frappe"}
+-- v16.py --
+__version__ = "16.0.0"
+-- app/.weg/test/15/env/pyvenv.cfg --
+home = /usr/bin
+version = 3.11.0
+-- app/.weg/test/15/env/bin/python --
+#!/bin/sh
+case "$WEG_FRAPPE_ARGV" in
+*'"new-site"'*)
+  rest=${WEG_FRAPPE_ARGV#*'"new-site","'}
+  site=${rest%%'"'*}
+  mkdir -p "sites/$site"
+  printf '{"db_name": "_fake"}\n' >"sites/$site/site_config.json"
+  ;;
+*'"run-tests"'*)
+  printf '%s\n' "$WEG_FRAPPE_ARGV" >"$CALLS/run-tests-15.json"
+  echo 'Ran 1 test' >&2
+  ;;
+esac
+exit 0
+-- app/.weg/test/15/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0
+-- app/.weg/test/15/sites/assets/.keep --
+-- app/.weg/test/16/env/pyvenv.cfg --
+home = /usr/bin
+version = 3.14.0
+-- app/.weg/test/16/env/bin/python --
+#!/bin/sh
+case "$WEG_FRAPPE_ARGV" in
+*'"new-site"'*)
+  rest=${WEG_FRAPPE_ARGV#*'"new-site","'}
+  site=${rest%%'"'*}
+  mkdir -p "sites/$site"
+  printf '{"db_name": "_fake"}\n' >"sites/$site/site_config.json"
+  ;;
+*'"run-tests"'*)
+  printf '%s\n' "$WEG_FRAPPE_ARGV" >"$CALLS/run-tests-16.json"
+  echo 'FAILED (failures=1)' >&2
+  exit 1
+  ;;
+esac
+exit 0
+-- app/.weg/test/16/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0
+-- app/.weg/test/16/sites/assets/.keep --

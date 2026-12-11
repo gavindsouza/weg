@@ -9,7 +9,7 @@
 #   regex              golangci-lint path regexes, one per entry
 #   globs              go-arch-lint package globs for the legacy component
 #   gen                rewrite every generated block in the repository
-#   check              validate the list and the generated blocks
+#   check              validate the list, the generated blocks and the dependency rule
 #   classify <rev>     label each .go file changed since <rev> (informational)
 #   shrink-only <old> <new>
 #                      exit 1 when list <new> adds a path or raises a phase
@@ -126,6 +126,7 @@ gen_targets() {
 
 # render prints file $1 with each generated block refilled from the list:
 # package globs in the go-arch-lint config, path regexes everywhere else.
+# A block with no items holds "[]", so its key stays an empty YAML list.
 render() {
 	local items
 	if [[ "$(basename "$1")" == .go-arch-lint.yml ]]; then
@@ -144,7 +145,9 @@ render() {
 			indent = $0
 			sub(/[^[:space:]].*$/, "", indent)
 			n = split(items, r, "\n")
-			for (i = 1; i <= n; i++) if (r[i] != "") print indent "- " r[i]
+			printed = 0
+			for (i = 1; i <= n; i++) if (r[i] != "") { print indent "- " r[i]; printed++ }
+			if (!printed) print indent "[]"
 			inblock = 1
 			next
 		}
@@ -226,16 +229,46 @@ check_blocks() {
 	return "$fails"
 }
 
-# check verifies the list and the generated blocks only. Go files that are
-# neither legacy nor in a known strict package are caught by go-arch-lint,
-# whose components name every strict package, so this script does not keep
-# a second copy of that map.
+# check_legacy_deps enforces the dependency rule of .go-arch-lint.yml:
+# besides legacy itself, a component may list legacy in mayDependOn only
+# when every package it maps is on the legacy list, so with an empty list
+# no component may list it. A directory "in" path is tested as a
+# directory, so a directory entry covers its subtree.
+check_legacy_deps() {
+	local fails=0 config="$root/.go-arch-lint.yml" comp path n
+	command -v yq >/dev/null || die "the dependency rule check needs yq"
+	while IFS= read -r comp; do
+		[[ "$comp" == legacy ]] && continue
+		n=0
+		while IFS= read -r path; do
+			n=$((n + 1))
+			path="${path%/\*\*}"
+			path="${path%/}"
+			if ! cmd_is_legacy "$path/"; then
+				printf '.go-arch-lint.yml: component %s may not depend on legacy: %s is not on the legacy list\n' \
+					"$comp" "$path" >&2
+				fails=1
+			fi
+		done < <(COMP="$comp" yq -r '.components[strenv(COMP)].in | ((select(tag == "!!seq") | .[]), select(tag == "!!str"))' "$config")
+		if [[ "$n" -eq 0 ]]; then
+			printf '.go-arch-lint.yml: component %s may not depend on legacy: it maps no path\n' "$comp" >&2
+			fails=1
+		fi
+	done < <(yq -r '(.deps // {}) | to_entries | .[] | select((.value.mayDependOn // []) | any_c(. == "legacy")) | .key' "$config")
+	return "$fails"
+}
+
+# check verifies the list, the generated blocks and the dependency rule. Go
+# files that are neither legacy nor in a known strict package are caught by
+# go-arch-lint, whose components name every strict package, so this script
+# does not keep a second copy of that map.
 cmd_check() {
 	local fails=0
 	check_entries || fails=1
 	check_blocks || fails=1
+	check_legacy_deps || fails=1
 	[[ "$fails" -eq 0 ]] || die "check failed"
-	printf 'legacy: %d entries, generated blocks up to date\n' "$(cmd_paths | wc -l)"
+	printf 'legacy: %d entries, generated blocks up to date, dependency rule holds\n' "$(cmd_paths | wc -l)"
 }
 
 cmd_classify() {

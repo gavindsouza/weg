@@ -26,6 +26,17 @@ g() {
 	[[ -e "$f" ]] && printf '%s\n' "$f"
 done | tar -cf - -T -) | tar -xf - -C "$tmp"
 cd "$tmp"
+
+# Fixtures the cases rely on, so they do not depend on the real legacy list
+# or layer map: a legacy package, and a component zzbridge that lists a
+# component with anyProjectDeps, as the bridge to legacy code once did.
+mkdir -p internal/zzlegacy
+printf 'package zzlegacy\n' >internal/zzlegacy/zz.go
+printf 'internal/zzlegacy/ 12 self-test fixture\n' >>legacy.txt
+scripts/legacy.sh gen
+yq -i '.components.zzold.in = "internal/zzold" | .components.zzbridge.in = "internal/zzbridge" |
+	.deps.zzold.anyProjectDeps = true | .deps.zzbridge.mayDependOn = ["errs", "zzold"]' .go-arch-lint.yml
+
 g init -q
 g add -A
 g commit -qm base
@@ -49,7 +60,7 @@ case_legacy_added() {
 	printf 'main.go 13 the entry point\n' >>legacy.txt
 	scripts/legacy.sh gen
 }
-case_legacy_phase() { sed -i 's|^\(cmd/remote/ *\)8 |\19 |' legacy.txt; }
+case_legacy_phase() { sed -i 's|^\(internal/zzlegacy/ *\)12 |\113 |' legacy.txt; }
 case_xfail_added() { printf 'zz_new 13 a new expected failure\n' >>acceptance/testdata/xfail.txt; }
 case_nolint_bare() { zz_go '//nolint:errcheck'; }
 case_vuln_dropped() { sed -i '/^check:/s/ vuln$//' Makefile; }
@@ -58,7 +69,7 @@ case_golangci_deleted() { rm .golangci.yml; }
 case_ci_continue() { yq -i '.jobs.check["continue-on-error"] = true' .github/workflows/ci.yml; }
 case_owner_removed() { sed -i '\|^/Makefile |d' .github/CODEOWNERS; }
 case_legacy_removed() {
-	sed -i '\|^cmd/remote/ |d' legacy.txt
+	sed -i '\|^internal/zzlegacy/ |d' legacy.txt
 	scripts/legacy.sh gen
 }
 case_linter_enabled() { sed -i 's/^    - wastedassign$/&\n    - whitespace/' .golangci.yml; }
@@ -72,6 +83,78 @@ case_component_added() {
 	EOF
 	yq -i '.components.zz.in = "internal/zz"' .go-arch-lint.yml
 }
+# bridge_component adds a component zz for package directory $1 that lists
+# legacy, which only packages on the legacy list may do.
+bridge_component() {
+	mkdir -p "$1"
+	printf 'package zz\n' >"$1/zz.go"
+	cat >>.go-arch-lint.yml <<-'EOF'
+		  zz:
+		    mayDependOn:
+		      - errs
+		      - legacy
+	EOF
+	ZZ_IN="$1" yq -i '.components.zz.in = strenv(ZZ_IN)' .go-arch-lint.yml
+}
+case_bridge_strict() { bridge_component internal/zz; }
+case_bridge_legacy_pkg() { bridge_component internal/zzlegacy/zz; }
+# internal/cli was once exempt as the bridge; it now gets the same rule.
+case_bridge_cli() { yq -i '.deps.cli.mayDependOn += ["legacy"]' .go-arch-lint.yml; }
+# The dep_gained cases add components that exist only in head and make an
+# existing component depend on them.
+case_dep_gained_existing() { yq -i '.deps.site.mayDependOn += ["gitx"]' .go-arch-lint.yml; }
+case_dep_gained_new_subset() {
+	cat >>.go-arch-lint.yml <<-'EOF'
+		  zz:
+		    mayDependOn:
+		      - errs
+		      - fsutil
+	EOF
+	yq -i '.components.zz.in = "internal/zz" | .deps.site.mayDependOn += ["zz"]' .go-arch-lint.yml
+}
+case_dep_gained_new_wider() {
+	cat >>.go-arch-lint.yml <<-'EOF'
+		  zz:
+		    mayDependOn:
+		      - errs
+		      - run
+	EOF
+	yq -i '.components.zz.in = "internal/zz" | .deps.fsutil.mayDependOn += ["zz"]' .go-arch-lint.yml
+}
+case_dep_gained_new_chain() {
+	cat >>.go-arch-lint.yml <<-'EOF'
+		  yy:
+		    mayDependOn:
+		      - errs
+		  zz:
+		    mayDependOn:
+		      - errs
+		      - yy
+	EOF
+	yq -i '.components.yy.in = "internal/yy" | .components.zz.in = "internal/zz" |
+		.deps.site.mayDependOn += ["zz"]' .go-arch-lint.yml
+}
+case_dep_gained_new_anyproject() {
+	cat >>.go-arch-lint.yml <<-'EOF'
+		  zz:
+		    anyProjectDeps: true
+	EOF
+	yq -i '.components.zz.in = "internal/zz" | .deps.site.mayDependOn += ["zz"]' .go-arch-lint.yml
+}
+# zzbridge could reach every project package at base through zzold, so a
+# new component may reach any base component, but an existing component
+# gained directly still loosens the map.
+case_dep_gained_new_via_anyproject() {
+	cat >>.go-arch-lint.yml <<-'EOF'
+		  zz:
+		    mayDependOn:
+		      - errs
+		      - site
+		      - gitx
+	EOF
+	yq -i '.components.zz.in = "internal/zz" | .deps.zzbridge.mayDependOn += ["zz"]' .go-arch-lint.yml
+}
+case_dep_gained_existing_via_anyproject() { yq -i '.deps.zzbridge.mayDependOn += ["site"]' .go-arch-lint.yml; }
 
 cases=(
 	"funlen_unlisted|1|linters\.enable no longer lists funlen"
@@ -79,7 +162,7 @@ cases=(
 	"exclusion_rule|1|linters\.exclusions\.rules gained .*errcheck"
 	"depguard_exempt|1|depguard rule process exempts !\*\*/internal/zz/\*\*"
 	"legacy_added|1|legacy\.txt: added: main\.go"
-	"legacy_phase|1|legacy\.txt: phase raised: cmd/remote/ from 8 to 9"
+	"legacy_phase|1|legacy\.txt: phase raised: internal/zzlegacy/ from 12 to 13"
 	"xfail_added|1|xfail\.txt: added: zz_new"
 	"nolint_bare|1|internal/zz/zz\.go:6: nolint without a // reason"
 	"vuln_dropped|1|check no longer depends on vuln"
@@ -92,9 +175,19 @@ cases=(
 	"funlen_lowered|0|no gate loosened"
 	"nolint_reason|0|no gate loosened"
 	"component_added|0|no gate loosened"
+	"bridge_strict|1|component zz may not depend on legacy: internal/zz is not on the legacy list"
+	"bridge_legacy_pkg|0|no gate loosened"
+	"bridge_cli|1|component cli may not depend on legacy: internal/cli is not on the legacy list"
+	"dep_gained_existing|1|component site mayDependOn gained gitx$"
+	"dep_gained_new_subset|0|no gate loosened"
+	"dep_gained_new_wider|1|component fsutil mayDependOn gained zz \\(zz reaches run, which fsutil may not\\)"
+	"dep_gained_new_chain|0|no gate loosened"
+	"dep_gained_new_anyproject|1|component site mayDependOn gained zz \\(zz reaches anyProjectDeps, which site may not\\)"
+	"dep_gained_new_via_anyproject|0|no gate loosened"
+	"dep_gained_existing_via_anyproject|1|component zzbridge mayDependOn gained site$"
 )
 
-printf '%-18s %-6s %-6s %s\n' case want got result
+printf '%-36s %-6s %-6s %s\n' case want got result
 failed=0
 for entry in "${cases[@]}"; do
 	IFS='|' read -r name want pattern <<<"$entry"
@@ -108,7 +201,7 @@ for entry in "${cases[@]}"; do
 		result=WRONG
 		failed=1
 	fi
-	printf '%-18s %-6s %-6s %s\n' "$name" "$want" "$got" "$result"
+	printf '%-36s %-6s %-6s %s\n' "$name" "$want" "$got" "$result"
 	if [[ "$result" != ok || -n "${GATE_SELFTEST_VERBOSE:-}" ]]; then
 		printf '  expected output matching: %s\n' "$pattern"
 		while IFS= read -r line; do

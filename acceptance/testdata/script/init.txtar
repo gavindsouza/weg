@@ -1,5 +1,7 @@
 # init adopts a traditional bench: it writes weg.toml naming the bench's
-# apps and sites, and records them as the starting state.
+# apps and sites, then ends with sync, which records the starting state.
+chmod 755 bench/env/bin/python
+chmod 755 bench/.devbox/nix/profile/default/bin/mariadb-admin
 cd bench
 exits 0 weg init
 exists weg.toml
@@ -7,12 +9,35 @@ grep '^\[apps\.frappe\]$' weg.toml
 grep '^name = "site1\.localhost"$' weg.toml
 grep '^default = true$' weg.toml
 exists .weg/state.json
-grep 'site1\.localhost' .weg/state.json
-! exists $CALLS/devbox.log
-! exists $CALLS/uv.log
+grep '"frappe": "15"' .weg/state.json
+grep '"apps":' .weg/state.json
+exists sites/site1.localhost/site_config.json
+
+# init now ends with sync: it runs devbox
+# (a site that is already on disk is not created, so state does not list it).
+exists $CALLS/devbox.log
 
 -- bench/apps/frappe/frappe/__init__.py --
 __version__ = "15.0.0"
 -- bench/sites/site1.localhost/site_config.json --
 {"db_name": "site1"}
+-- bench/sites/common_site_config.json --
+{"default_site": "site1.localhost"}
 -- bench/sites/assets/.keep --
+-- bench/env/pyvenv.cfg --
+home = /usr/bin
+version = 3.11.0
+-- bench/env/bin/python --
+#!/bin/sh
+case "$WEG_FRAPPE_ARGV" in
+*'"new-site"'*)
+  rest=${WEG_FRAPPE_ARGV#*'"new-site","'}
+  site=${rest%%'"'*}
+  mkdir -p "sites/$site"
+  printf '{"db_name": "_fake"}\n' >"sites/$site/site_config.json"
+  ;;
+esac
+exit 0
+-- bench/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0

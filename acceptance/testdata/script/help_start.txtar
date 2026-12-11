@@ -1,0 +1,268 @@
+# Help output of every command in this group is compared byte for byte with the
+# golden files below; regenerate with: go test ./acceptance -run TestScripts/help_ -update
+
+exec weg --help
+cmp stdout root-help.golden
+! stderr .
+
+exec weg new --help
+cmp stdout new-help.golden
+! stderr .
+
+exec weg init --help
+cmp stdout init-help.golden
+! stderr .
+
+exec weg doctor --help
+cmp stdout doctor-help.golden
+! stderr .
+
+-- root-help.golden --
+weg is git for your Frappe site, and a way to build reproducible Frappe
+environments.
+
+It keeps a remote site's customisations in a git repository, with their
+history replayed from the site's own Version log, and sends your edits back
+over REST with an API key. It also builds reproducible Frappe environments
+from a weg.toml or pyproject.toml, through Nix and devbox.
+
+Remote site history:
+  weg remote clone https://erp.example.com catalog
+
+Local environment:
+  weg new my_app
+
+Shell access:
+  weg doc get User Administrator
+
+Docs: https://github.com/gavindsouza/weg/tree/main/docs
+
+Usage:
+  weg [flags]
+  weg [command]
+
+Start:
+  doctor      Check the bench and report what is wrong
+  init        Adopt an existing app repository or bench and build its environment
+  new         Create a new app or bench and build its environment
+
+Local environment:
+  add         Add an app to weg.toml and sync it
+  logs        Show the logs of development services
+  remove      Remove an app from the bench
+  restart     Restart development services
+  site        Manage the sites of the bench
+  start       Start development services
+  status      Show the bench's sites, apps and services
+  stop        Stop development services
+  sync        Make the bench match weg.toml
+  test        Run an app's tests in its bench
+
+Remote sites:
+  remote      Work with remote Frappe sites
+
+Shell access:
+  bench       Run Frappe's bench commands
+  call        Call a whitelisted Frappe method
+  db          Run SQL and open the database shell
+  doc         Read, create, change and delete documents
+  exec        Run a command in the bench environment
+  py          Run Python with frappe connected to the site
+
+weg itself:
+  completion  Print the shell completion script
+  self        Manage weg itself and its dependencies
+  version     Show version information
+
+Additional Commands:
+  help        Help about any command
+
+Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -h, --help            help for weg
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+      --version         version for weg
+
+Use "weg [command] --help" for more information about a command.
+-- new-help.golden --
+Create a project from nothing and build its environment.
+
+new creates the directory <name> under the current one and writes a new
+project into it. By default that is an app: the app's repository is the
+project, pyproject.toml carries its weg settings under [tool.weg], and the
+bench lives hidden in .weg/bench. --bench writes a bench instead: weg.toml
+at the root, with apps/ and sites/ beside it once it is built. A directory
+that already exists is used when none of the files new writes are in it.
+
+On a terminal new asks for every value no flag gives, with the default in
+brackets; Enter takes it. Off a terminal, or with --yes, it takes the
+defaults and asks nothing.
+
+new then does what weg sync does: it prints the plan and builds the bench,
+with every step on stderr. The environment needs Nix, devbox and uv. weg
+never installs Nix and refuses without it, naming the command that does.
+devbox and uv weg installs itself, pinned and checksum-verified, into its
+own tool directory; it asks first on a terminal, and off one it refuses
+unless --yes is given. Nothing is written before these checks pass.
+
+Flags:
+  --bench          write a bench (weg.toml, apps/, sites/) instead of an app
+  --frappe N       the Frappe major the project runs: 15 or 16 (default 16)
+  --site NAME      the dev site (default <module>.localhost)
+  --title TEXT     the app's title (default from <name>; app only)
+  --author NAME    the app's author (default git config user.name; app only)
+  --email ADDRESS  the author's email (default git config user.email; app only)
+  --license NAME   the app's license (default MIT; app only)
+  --no-ci          leave out the GitHub Actions workflow (app only)
+  --no-sync        write the files and build nothing; run weg sync later
+  -y, --yes        take every default and install devbox and uv unasked
+  --json           print {"path", "layout", "app", "frappe", "site", "synced"}
+  --jq EXPR        filter that JSON with a jq expression (implies --json)
+
+Without --json, new prints nothing on stdout.
+
+Exit codes:
+  0    the project was created (and built, unless --no-sync)
+  1    a step failed; the files written so far stay
+  2    a bad name, version or flag, or a file new would write exists
+  3    a tool is missing and weg may not install it
+  130  interrupted
+
+Examples:
+  weg new my-app
+  weg new my-app --frappe 15 --author "Ada Lovelace" --email ada@example.com --yes
+  weg new shop-bench --bench --site shop.localhost
+  weg new my-app --no-sync --json
+
+Usage:
+  weg new <name> [flags]
+
+Flags:
+      --author string    Author name (default git config user.name)
+      --bench            Write a bench with apps/ and sites/ instead of an app
+      --email string     Author email (default git config user.email)
+      --frappe int       Frappe major (default the newest supported)
+  -h, --help             help for new
+      --jq string        Filter the JSON result with a jq expression (implies --json)
+      --json             Print the result as JSON
+      --license string   App license (default "MIT")
+      --no-ci            Leave out the CI workflow (app layout only)
+      --no-sync          Write the files only; build nothing
+      --site string      Dev site name (default <module>.localhost)
+      --title string     App title (default from the name)
+  -y, --yes              Take every default and install devbox and uv without asking
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- init-help.golden --
+Adopt an existing app repository or bench and build its environment.
+
+init looks at <dir> (default the current directory) and adopts what it
+finds, in this order:
+
+  an older weg's bench   .weg/ holds weg.toml, apps/, sites/ or devbox.json
+                         directly. init moves .weg to .weg/old, keeping
+                         everything in it, then adopts the app as below.
+  a weg project          weg.toml, or [tool.weg] in pyproject.toml. init
+                         says it is already initialised and syncs it. A
+                         .weg/state.json the legacy engine wrote is moved to
+                         .weg/state.legacy.json first.
+  an app repository      pyproject.toml and a module with hooks.py. init
+                         writes [tool.weg] into pyproject.toml and adds the
+                         anchored /.weg/ lines to .gitignore. A [tool.weg]
+                         an older weg wrote is replaced only after init
+                         shows the diff and you agree, or with --yes.
+  a bench                apps/ and sites/. init writes weg.toml naming the
+                         bench's apps and sites, and adds its lines to
+                         .gitignore.
+
+The app's Frappe major is --frappe, else [tool.weg.dev] frappe from an
+older weg, else the newest version the CI workflows name, else the answer
+on a terminal, else the newest supported. A bench's is that of
+apps/frappe unless --frappe says otherwise.
+
+init then does what weg sync does, with every step on stderr. It needs
+Nix, devbox and uv, and checks them before writing anything, as weg new
+does: devbox and uv weg installs into its own tool directory after asking,
+or under --yes; Nix it never installs.
+
+Flags:
+  --app            adopt <dir> as an app repository
+  --bench          adopt <dir> as a bench
+  --frappe N       the Frappe major the project runs: 15 or 16
+  --site NAME      the dev site: an app's defaults to <module>.localhost; a
+                   bench's becomes its default site, added when missing
+  --no-sync        write the config and build nothing; run weg sync later
+  -y, --yes        move an older weg's .weg, replace [tool.weg] and install
+                   devbox and uv without asking
+  --json           print {"path", "layout", "adopted", "frappe", "synced",
+                   "moved_to", "legacy_state"}
+  --jq EXPR        filter that JSON with a jq expression (implies --json)
+
+Without --json, init prints nothing on stdout.
+
+Exit codes:
+  0    the directory was adopted (and built, unless --no-sync)
+  1    a step failed; what was written so far stays
+  2    nothing to adopt, or a bad version, flag or directory
+  3    a move or replace was not agreed to, or a tool is missing and weg
+       may not install it; nothing was changed
+  130  interrupted
+
+Examples:
+  weg init
+  weg init ../my-app --frappe 15 --yes
+  weg init ~/frappe-bench --bench --no-sync --json
+
+Usage:
+  weg init [dir] [flags]
+
+Flags:
+      --app           Adopt the directory as an app repository
+      --bench         Adopt the directory as a bench
+      --frappe int    Frappe major (default from the project)
+  -h, --help          help for init
+      --jq string     Filter the JSON result with a jq expression (implies --json)
+      --json          Print the result as JSON
+      --no-sync       Write the config only; build nothing
+      --site string   Dev site name
+  -y, --yes           Move, replace and install without asking
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- doctor-help.golden --
+Check the bench and say what is wrong.
+
+doctor checks, without changing anything: weg.toml, devbox, the Python
+environment against the one Frappe's version needs, that each app is
+checked out on its branch, that each site exists, the services and their
+recorded process groups, process-compose's version, .weg/state.json and
+the size of the backups. Outside a project doctor checks only the
+toolchain: nix, devbox and uv.
+
+Text prints one line per check, "✓ Name: message" or "✗ Name: message".
+--json prints {"checks": [{"name", "ok", "message"}], "issues": n}; --jq
+filters it. The report goes to stdout. With any failed check doctor exits 1.
+
+Examples:
+  weg doctor
+  weg doctor --json
+  weg doctor --jq '.checks[] | select(.ok | not) | .name'
+
+Usage:
+  weg doctor [flags]
+
+Flags:
+  -h, --help        help for doctor
+      --jq string   Filter the JSON report with a jq expression (implies --json)
+      --json        Print the checks as JSON
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)

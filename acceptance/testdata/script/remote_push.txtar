@@ -1,9 +1,9 @@
-# A committed edit in the export reaches the site through
-# weg -C <dir> remote push.
+# A committed edit of a script's sibling file in the export reaches the site
+# through weg -C <dir> remote push.
 site-seed 'Server Script' 'Greet' greet.json
 exec weg remote clone $SITE export --api-key k --api-secret s --non-interactive
 
-replace export/custom/server_script/greet.json hello pushed
+replace export/custom/server_script/greet.py hello pushed
 exec git -C export commit -q -am 'edit greet'
 exits 0 weg -C export remote push
 site-get 'Server Script' 'Greet' script

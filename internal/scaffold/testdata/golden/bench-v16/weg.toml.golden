@@ -1,0 +1,23 @@
+[frappe]
+version = "16"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-16"
+
+[apps.hrms]
+url = "https://github.com/frappe/hrms"
+branch = "version-16"
+
+[apps.shop]
+path = "../shop"
+
+[[sites]]
+name = "shop.localhost"
+default = true
+apps = ["frappe", "hrms", "shop"]
+
+[[sites]]
+name = "scratch.localhost"
+

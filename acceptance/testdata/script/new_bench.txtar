@@ -1,0 +1,42 @@
+# A full new --bench against the shims, with the bench seeded at its root.
+chmod 755 tiny/env/bin/python
+chmod 755 tiny/.devbox/nix/profile/default/bin/mariadb-admin
+
+exec git init -q -b version-15 tiny/apps/frappe
+exec git -C tiny/apps/frappe add .
+exec git -C tiny/apps/frappe commit -q -m seed
+
+exits 0 weg new tiny --bench --frappe 15
+! stdout .
+stderr 'Created bench tiny'
+stderr 'Environment is up to date'
+exists tiny/weg.toml
+exists tiny/.weg/state.json
+exists tiny/sites/tiny.localhost/site_config.json
+
+cd tiny
+exits 0 weg sync
+! stdout .
+stderr 'Environment is up to date'
+exits 0 weg stop
+
+-- tiny/env/pyvenv.cfg --
+home = /usr/bin
+version = 3.11.0
+-- tiny/env/bin/python --
+#!/bin/sh
+case "$WEG_FRAPPE_ARGV" in
+*'"new-site"'*)
+  rest=${WEG_FRAPPE_ARGV#*'"new-site","'}
+  site=${rest%%'"'*}
+  mkdir -p "sites/$site"
+  printf '{"db_name": "_fake"}\n' >"sites/$site/site_config.json"
+  ;;
+esac
+exit 0
+-- tiny/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0
+-- tiny/sites/assets/.keep --
+-- tiny/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"

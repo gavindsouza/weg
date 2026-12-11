@@ -1,0 +1,37 @@
+# restart brings the daemon down and starts it again on the same bench:
+# process-compose.log shows both, procs.json is rewritten for the new
+# daemon, and stdout stays empty.
+cd bench
+exits 0 weg start
+! stdout .
+exists .weg/run/procs.json
+exits 0 weg restart
+! stdout .
+grep '^process-compose down -U -u .*/\.weg/run/pc\.sock$' $CALLS/process-compose.log
+grep '^process-compose up -t=false -U -u ' $CALLS/process-compose.log
+grep '"socket": ".*/\.weg/run/pc\.sock"' .weg/run/procs.json
+exits 0 weg stop
+! stdout .
+! exists .weg/run/procs.json
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --
