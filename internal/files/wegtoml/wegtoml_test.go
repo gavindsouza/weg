@@ -91,12 +91,46 @@ func TestDecodePyprojectWithoutWeg(t *testing.T) {
 	}
 }
 
+// Carry-over from phase 9: weg init, weg convert and the new-app template
+// write a top-level [bench] table, and every reader accepts it through the
+// one rule in legacyKey.
+func TestLegacyBenchTableAccepted(t *testing.T) {
+	tests := []struct{ name, file, src string }{
+		{"weg.toml", "weg.toml", "[bench]\nname = \"x\"\n\n[bench.env]\nA = \"b\"\n\n[frappe]\nversion = \"15\"\n"},
+		{"pyproject", "pyproject.toml", "[tool.weg.bench]\nname = \"x\"\n\n[tool.weg.frappe]\nversion = \"15\"\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), tt.file)
+			if err := os.WriteFile(path, []byte(tt.src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.Frappe.Version != "15" {
+				t.Errorf("version = %q, want 15", cfg.Frappe.Version)
+			}
+			d, err := Open(path)
+			if err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			if _, err := d.Config(); err != nil {
+				t.Errorf("Config: %v", err)
+			}
+		})
+	}
+}
+
 func TestUnknownKeys(t *testing.T) {
 	tests := []struct {
 		name, file, src, want string
 	}{
 		{"bench top level", "weg.toml", "version = \"1\"\n", "weg.toml: unknown key version"},
-		{"bench table", "weg.toml", "[bench]\nname = \"x\"\n", "unknown key bench"},
+		{"benchx table", "weg.toml", "[benchx]\nname = \"x\"\n", "unknown key benchx"},
+		{"frappe benchx", "weg.toml", "[frappe]\nbenchx = \"x\"\n", "unknown key frappe.benchx"},
+		{"pyproject benchx", "pyproject.toml", "[tool.weg.benchx]\nname = \"x\"\n", "unknown key tool.weg.benchx"},
 		{"bench env", "weg.toml", "[env]\nA = \"b\"\n", "unknown key env"},
 		{"bench frappe", "weg.toml", "[frappe]\nvrsion = \"15\"\n", "unknown key frappe.vrsion"},
 		{"typo in apps", "weg.toml", "[apps.erpnext]\nurl = \"u\"\nbranc = \"b\"\n", "unknown key apps.erpnext.branc"},
@@ -109,7 +143,6 @@ func TestUnknownKeys(t *testing.T) {
 			"typo in app layout apps", "pyproject.toml", "[tool.weg.apps.mine]\npaht = \".\"\n",
 			"unknown key tool.weg.apps.mine.paht",
 		},
-		{"unknown table in app layout", "pyproject.toml", "[tool.weg.bench]\nname = \"x\"\n", "unknown key tool.weg.bench"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -232,4 +265,78 @@ func TestLoadSitesRejectsTypoInEntry(t *testing.T) {
 	}
 	_, err := LoadSites(path)
 	wantConfigError(t, err, "weg.toml: unknown key sites.default_site")
+}
+
+func TestAppOrderFollowsTheFile(t *testing.T) {
+	dir := t.TempDir()
+	inline := filepath.Join(dir, "weg.toml")
+	src := "[bench]\nname = \"b\"\n\n[apps.zeta]\nurl = \"u\"\n\n[apps.alpha]\nurl = \"u\"\n\n[apps.frappe]\n"
+	if err := os.WriteFile(inline, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Apps written with dotted keys under [apps] have no key of their own,
+	// only their fields'; an inline table has one.
+	dotted := filepath.Join(dir, "dotted.toml")
+	src = "[apps]\nerpnext.url = \"u\"\nerpnext.branch = \"version-15\"\n" +
+		"hrms = { url = \"v\" }\n\n[[sites]]\nname = \"a\"\n"
+	if err := os.WriteFile(dotted, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path string
+		want []string
+	}{
+		{filepath.Join("testdata", "bench.toml"), []string{"frappe", "erpnext", "mine"}},
+		{filepath.Join("testdata", "pyproject.toml"), []string{"mine"}},
+		{inline, []string{"zeta", "alpha", "frappe"}},
+		{dotted, []string{"erpnext", "hrms"}},
+	} {
+		got, err := AppOrder(tc.path)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.path, err)
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: AppOrder = %v, want %v", tc.path, got, tc.want)
+		}
+	}
+	_, err := AppOrder(filepath.Join(dir, "missing.toml"))
+	wantConfigError(t, err, "missing.toml")
+}
+
+// In an app layout the project's own app needs no [apps] table: a site may
+// name it by the module of [project] name, and editing such a file works.
+func TestAppLayoutSitesMayNameTheProjectApp(t *testing.T) {
+	src := "[project]\nname = \"My-App\"\n\n[tool.weg.frappe]\nversion = \"16\"\n\n" +
+		"[[tool.weg.sites]]\nname = \"a.localhost\"\napps = [\"my_app\"]\n"
+	cfg, err := Decode("pyproject.toml", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ProjectApp() != "my_app" {
+		t.Errorf("ProjectApp = %q, want my_app", cfg.ProjectApp())
+	}
+	if err = Validate(cfg); err != nil {
+		t.Errorf("Validate: %v", err)
+	}
+	doc, err := Parse("pyproject.toml", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = doc.AddSite(SiteConfig{Name: "b.localhost", Apps: []string{"my_app"}}); err != nil {
+		t.Errorf("AddSite: %v", err)
+	}
+
+	// weg.toml has no own app, nor has a pyproject without [tool.weg].
+	for name, src := range map[string]string{
+		"weg.toml":       "[project]\nname = \"my_app\"\n\n[frappe]\nversion = \"16\"\n",
+		"pyproject.toml": "[project]\nname = \"my_app\"\n",
+	} {
+		if cfg, err := Decode(name, []byte(src)); err == nil && cfg.ProjectApp() != "" {
+			t.Errorf("%s: ProjectApp = %q, want none", name, cfg.ProjectApp())
+		}
+	}
+	bench := "[frappe]\nversion = \"16\"\n\n[[sites]]\nname = \"a.localhost\"\napps = [\"my_app\"]\n"
+	if cfg, err := Decode("weg.toml", []byte(bench)); err != nil || Validate(cfg) == nil {
+		t.Errorf("weg.toml with a site naming an unlisted app: %v, want it refused", err)
+	}
 }

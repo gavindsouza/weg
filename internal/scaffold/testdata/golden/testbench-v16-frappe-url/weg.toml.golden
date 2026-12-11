@@ -1,0 +1,16 @@
+[frappe]
+version = "16"
+database = "mariadb"
+
+[apps.frappe]
+url = "/work/upstream"
+branch = "version-16"
+
+[apps.my_app]
+path = "/work/my-app"
+
+[[sites]]
+name = "test.localhost"
+default = true
+apps = ["frappe", "my_app"]
+config = { allow_tests = 1 }

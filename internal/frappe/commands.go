@@ -18,6 +18,29 @@ var siteCommands = map[string]bool{
 	"browse": true,
 }
 
+// wholeBenchCommands serve or inspect every site of the bench: serve routes
+// each request by its Host header and doctor reports on all sites. A pinned
+// FRAPPE_SITE would narrow them to one site.
+var wholeBenchCommands = map[string]bool{"serve": true, "doctor": true}
+
+// BenchEnv is the environment `weg bench` adds for args. FRAPPE_SITE names
+// site, which bench_helper reads when no --site is given, so commands
+// outside siteCommands act on it too; commands that act on the whole bench
+// get none.
+func BenchEnv(site string, args []string) []string {
+	cmd := ""
+	if len(args) > 0 {
+		cmd = args[0]
+	}
+	if cmd == "frappe" && len(args) > 1 {
+		cmd = args[1]
+	}
+	if site == "" || wholeBenchCommands[cmd] {
+		return nil
+	}
+	return []string{"FRAPPE_SITE=" + site}
+}
+
 // BenchArgs turns the arguments of `weg bench` into bench_helper arguments.
 // A site command gets `frappe --site <site>` in front unless args already
 // name a site or site is empty. Every other command gets bench_helper's
@@ -50,10 +73,12 @@ func namesSite(args []string) bool {
 
 // BenchCommand builds the process that runs Frappe's bench_helper with args
 // in the bench at benchDir, from its sites directory. The arguments travel
-// as JSON in WEG_FRAPPE_ARGV, so devbox cannot rewrite them. The caller sets
+// as JSON in WEG_FRAPPE_ARGV, so devbox cannot rewrite them. FRAPPE_BENCH_ROOT
+// names the bench, which Frappe would otherwise take from where its package
+// really lives: for a frappe linked by path, another bench. The caller sets
 // the streams and Foreground.
 func BenchCommand(cacheDir, benchDir string, args []string) (run.Cmd, error) {
-	b := benchAt(benchDir)
+	b := BenchAt(benchDir)
 	launch, err := json.Marshal(append([]string{b.SitesDir()}, args...))
 	if err != nil {
 		return run.Cmd{}, errs.Failure(errs.CodeFailure, "encode the bench arguments", err)
@@ -64,7 +89,7 @@ func BenchCommand(cacheDir, benchDir string, args []string) (run.Cmd, error) {
 	}
 	cmd := argvCmd(b.helperArgv(helper))
 	cmd.Dir = b.SitesDir()
-	cmd.Env = helperEnv(frappeArgvEnv + "=" + string(launch))
+	cmd.Env = helperEnv(frappeArgvEnv+"="+string(launch), "FRAPPE_BENCH_ROOT="+b.Dir)
 	return cmd, nil
 }
 

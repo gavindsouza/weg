@@ -11,6 +11,8 @@ import (
 const frappeApp = "frappe"
 
 // Validate checks the values Decode leaves alone. Each error names the key.
+// A site's apps must be frappe, an [apps] table or, in an app layout, the
+// project's own app (see Config.ProjectApp).
 func Validate(cfg Config) error {
 	if _, err := compat.Resolve(cfg.Frappe.Version); err != nil {
 		return invalid("frappe.version: %v", err)
@@ -49,7 +51,7 @@ func validateSites(cfg Config) error {
 
 func validateSiteApps(cfg Config, i int) error {
 	for _, app := range cfg.Sites[i].Apps {
-		if _, ok := cfg.Apps[app]; !ok && app != frappeApp {
+		if _, ok := cfg.Apps[app]; !ok && app != frappeApp && app != cfg.project {
 			return invalid("sites[%d].apps: %q is not in [apps]", i, app)
 		}
 	}

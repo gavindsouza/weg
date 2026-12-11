@@ -770,3 +770,41 @@ func (sc *scenario) rowNames(rev, file string) map[string]any {
 	}
 	return out
 }
+
+// A push run while the site branch itself is checked out refuses, with
+// exit 3 and site_branch_checked_out, before it asks the site anything:
+// recording the push moves the site branch with update-ref, which would
+// leave the index and work tree of the checked-out branch behind it. The
+// branch tip, HEAD, the index and the work tree stay as they were.
+func TestPushRefusesWhileSiteBranchIsCheckedOut(t *testing.T) {
+	sc := cloneSite(t, nil)
+	sc.editCalc()
+	sc.git("switch", "-q", siteBranch)
+	state := func() []string {
+		return []string{
+			sc.git("symbolic-ref", "HEAD"), sc.tip(), sc.git("ls-files", "-s"),
+			sc.git("status", "--porcelain", "--untracked-files=all"), sc.show("HEAD", calcCode),
+		}
+	}
+	before := state()
+	calc, err := os.ReadFile(filepath.Join(sc.dir, calcCode))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := len(sc.site.Requests())
+
+	_, err = sc.push(Options{})
+	e := wantCode(t, err, "site_branch_checked_out")
+	if !strings.Contains(e.Message, siteBranch) || !strings.Contains(e.Hint, "git switch") {
+		t.Errorf("refusal = %q (hint %q), want it to name %s and say to switch away", e.Message, e.Hint, siteBranch)
+	}
+	if got := sc.site.Requests()[requests:]; len(got) != 0 {
+		t.Errorf("the site received %d requests, want none: %+v", len(got), got)
+	}
+	if after := state(); !slices.Equal(after, before) {
+		t.Errorf("the refused push changed the repository:\n got %q\nwant %q", after, before)
+	}
+	if got, err := os.ReadFile(filepath.Join(sc.dir, calcCode)); err != nil || !bytes.Equal(got, calc) {
+		t.Errorf("%s = %q (%v), want the work tree unchanged: %q", calcCode, got, err, calc)
+	}
+}

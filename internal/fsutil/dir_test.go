@@ -72,6 +72,24 @@ func TestRemoveAll(t *testing.T) {
 	}
 }
 
+func TestRenameMovesADirectory(t *testing.T) {
+	tmp := t.TempDir()
+	from, to := filepath.Join(tmp, "env"), filepath.Join(tmp, "env.15")
+	if err := os.MkdirAll(filepath.Join(from, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rename(from, to); err != nil {
+		t.Fatal(err)
+	}
+	if DirExists(from) || !DirExists(filepath.Join(to, "bin")) {
+		t.Errorf("after Rename: %s exists %v, %s/bin exists %v",
+			from, DirExists(from), to, DirExists(filepath.Join(to, "bin")))
+	}
+	if err := Rename(from, to); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Rename of a missing path = %v, want fs.ErrNotExist", err)
+	}
+}
+
 func TestAppendSyncConcatenates(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log")
 	if err := AppendSync(path, []byte("one\n"), 0o644); err != nil {
@@ -150,5 +168,58 @@ func TestCreateTemp(t *testing.T) {
 func TestCreateTempInMissingDirFails(t *testing.T) {
 	if _, err := CreateTemp(filepath.Join(t.TempDir(), "missing"), "x-*"); err == nil {
 		t.Fatal("expected an error for a directory that does not exist")
+	}
+}
+
+func TestChmod(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "d")
+	if err := MkdirAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o700 {
+		t.Errorf("mode = %o, want 700", got)
+	}
+	if err := Chmod(filepath.Join(dir, "missing"), 0o700); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Chmod of a missing path = %v, want fs.ErrNotExist", err)
+	}
+}
+
+func TestOpenAppend(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "out")
+	for _, line := range []string{"one\n", "two\n"} {
+		f, err := OpenAppend(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.WriteString(line); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "one\ntwo\n" {
+		t.Errorf("content = %q, want both lines in order", data)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("mode = %o, want 600", got)
+	}
+	if _, err := OpenAppend(filepath.Join(path, "below-a-file")); err == nil {
+		t.Error("OpenAppend below a regular file succeeded")
 	}
 }

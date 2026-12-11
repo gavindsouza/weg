@@ -24,8 +24,9 @@ type Bench struct {
 	Wrapper []string
 }
 
-// benchAt describes the bench rooted at dir.
-func benchAt(dir string) Bench {
+// BenchAt describes the bench rooted at dir. It checks nothing, so it
+// also describes a bench sync has not built yet.
+func BenchAt(dir string) Bench {
 	b := Bench{Dir: dir}
 	if fsutil.FileExists(filepath.Join(dir, "devbox.json")) {
 		b.Wrapper = []string{"devbox", "run", "-c", dir, "--"}
@@ -51,7 +52,7 @@ func ResolveBench(start string) (Bench, project.Project, error) {
 	if err != nil {
 		return Bench{}, project.Project{}, err
 	}
-	b := benchAt(p.BenchDir)
+	b := BenchAt(p.BenchDir)
 	interpreter := b.Python()
 	if !fsutil.FileExists(interpreter) {
 		return Bench{}, project.Project{}, errs.Failure(errs.CodeConfig,
@@ -74,7 +75,7 @@ func ResolveSite(p project.Project, b Bench, flag string, getenv func(string) st
 	}
 	config := filepath.Join(b.SitesDir(), site, "site_config.json")
 	if !fsutil.FileExists(config) {
-		return "", errs.Usage(errs.CodeNoSite, "site "+site+" has no "+config)
+		return "", errs.Usage(errs.CodeSiteMissing, "site "+site+" has no "+config)
 	}
 	return site, nil
 }

@@ -1,0 +1,74 @@
+# A second sync right after a successful one plans nothing: it exits 0,
+# prints nothing on stdout and applies no step.
+#
+# The app url is a local upstream made here. uv cannot create an interpreter
+# in a script, which is why env/ is pre-seeded with a pyvenv.cfg and a fake
+# python; the python answers new-site by creating the site's site_config.json
+# and every other verb with exit 0.
+chmod 755 bench/env/bin/python
+chmod 755 bench/.devbox/nix/profile/default/bin/mariadb-admin
+exec git init -q -b version-15 upstream
+exec git -C upstream add .
+exec git -C upstream commit -q -m upstream
+cd bench
+
+exits 0 weg sync
+stdout 'Apps to install:'
+stdout '\+ frappe'
+stdout 'Sites to create:'
+stdout '\+ site1\.localhost'
+stderr 'Environment is up to date'
+exists sites/site1.localhost/site_config.json
+exists .weg/state.json
+grep '"frappe": "15"' .weg/state.json
+
+exits 0 weg sync --json
+stdout-json plan applied
+stdout '"steps": \[\]'
+stdout '"applied": false'
+stderr 'Environment is up to date'
+
+exits 0 weg sync
+! stdout .
+stderr 'Environment is up to date'
+
+exits 0 weg stop
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "../upstream"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- upstream/frappe/__init__.py --
+__version__ = "15.0.0"
+-- upstream/package.json --
+{"name": "frappe"}
+-- bench/env/pyvenv.cfg --
+home = /usr/bin
+version = 3.11.0
+-- bench/env/bin/python --
+#!/bin/sh
+case "$WEG_FRAPPE_ARGV" in
+*'"new-site"'*)
+  rest=${WEG_FRAPPE_ARGV#*'"new-site","'}
+  site=${rest%%'"'*}
+  mkdir -p "sites/$site"
+  printf '{"db_name": "_fake"}\n' >"sites/$site/site_config.json"
+  ;;
+esac
+exit 0
+-- bench/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0
+-- bench/sites/assets/.keep --

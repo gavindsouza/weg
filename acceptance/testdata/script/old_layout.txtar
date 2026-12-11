@@ -1,0 +1,30 @@
+# A bench an older weg made, with its files directly in .weg/, is not
+# converted: every local command exits 2 with code old_layout and names
+# weg init.
+cd project
+exits 2 weg sync
+! stdout .
+stderr 'bench made by an older weg'
+stderr 'weg init'
+exits 2 weg start
+! stdout .
+stderr 'weg init'
+exits 2 weg doc get ToDo x
+! stdout .
+stderr 'weg init'
+exits 2 weg sync --json
+! stdout .
+stderr '"code": ?"old_layout"'
+! exists $CALLS/process-compose.log
+
+-- project/.weg/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+-- project/.weg/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- project/.weg/sites/assets/.keep --

@@ -5,20 +5,22 @@ package run
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
 
-// ownGroup starts cmd as the leader of a new process group and makes
-// context cancellation send SIGTERM to that whole group. When c.Foreground
-// applies, the new group also becomes the terminal's foreground group, and
-// the returned function gives the terminal back to weg's group; otherwise
-// it does nothing.
+// ownGroup starts cmd as the leader of a new process group, or of a new
+// session when c.Session is set, and makes context cancellation send
+// SIGTERM to that whole group. When c.Foreground applies, the new group
+// also becomes the terminal's foreground group, and the returned function
+// gives the terminal back to weg's group; otherwise it does nothing.
 func ownGroup(cmd *exec.Cmd, c Cmd) func() error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
@@ -27,6 +29,13 @@ func ownGroup(cmd *exec.Cmd, c Cmd) func() error {
 			return os.ErrProcessDone
 		}
 		return err
+	}
+	if c.Session {
+		// A session leader leads a group of the same number, so the group
+		// signalling above still holds. Ctty counts in the child's
+		// descriptors here: 0 is its standard input.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: isTerminal(c.Stdin), Ctty: 0}
+		return func() error { return nil }
 	}
 	fd, ok := foregroundTerminal(c)
 	if !ok {
@@ -57,6 +66,16 @@ func foregroundTerminal(c Cmd) (int, bool) {
 		return 0, false
 	}
 	return fd, true
+}
+
+// isTerminal reports whether r is an open file on a terminal.
+func isTerminal(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	if !ok || f == nil {
+		return false
+	}
+	_, err := unix.IoctlGetTermios(int(f.Fd()), termiosRequest)
+	return err == nil
 }
 
 // reclaimTerminal makes weg's group the foreground group of the terminal on
@@ -94,4 +113,41 @@ func groupError(pgid int, err error) error {
 		return fmt.Errorf("signal process group %d: %w", pgid, ErrGroupGone)
 	}
 	return fmt.Errorf("signal process group %d: %w", pgid, err)
+}
+
+const (
+	// groupGrace bounds each wait for the members of a cancelled group.
+	groupGrace = 5 * time.Second
+	// groupPoll spaces the probes of a group while waiting.
+	groupPoll = 20 * time.Millisecond
+)
+
+// awaitGroupGone waits until group pgid, whose leader a cancelled Run has
+// reaped, has no members left. Members still there after groupGrace get
+// SIGKILL. The group's number is free for reuse only once the group is
+// empty, and the kernel hands pids out in sequence, so the probes do not
+// reach another group within the seconds this waits.
+func awaitGroupGone(pgid int) error {
+	if waitGroupGone(pgid, groupGrace) {
+		return nil
+	}
+	if err := signalGroup(pgid, syscall.SIGKILL); err != nil && !errors.Is(err, ErrGroupGone) {
+		return err
+	}
+	if waitGroupGone(pgid, groupGrace) {
+		return nil
+	}
+	return fmt.Errorf("process group %d still has members after SIGKILL", pgid)
+}
+
+// waitGroupGone reports whether group pgid becomes empty within d.
+func waitGroupGone(pgid int, d time.Duration) bool {
+	for deadline := time.Now().Add(d); ; time.Sleep(groupPoll) {
+		if err := syscall.Kill(-pgid, 0); errors.Is(err, syscall.ESRCH) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+	}
 }

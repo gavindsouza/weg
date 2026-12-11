@@ -13,15 +13,18 @@ package acceptance
 import (
 	"bufio"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/rogpeppe/go-internal/testscript"
 
@@ -38,7 +41,7 @@ const (
 // shimmed are the tools that must resolve to a shim, and unreachable the
 // ones that must not resolve at all: the machine's real databases.
 var (
-	shimmed     = []string{"devbox", "uv", "process-compose", "bench", "git", "gh"}
+	shimmed     = []string{"devbox", "uv", "yarn", "process-compose", "bench", "git", "gh", "nix"}
 	unreachable = []string{"mysql", "mariadb", "redis-cli"}
 )
 
@@ -55,8 +58,10 @@ func TestMain(m *testing.M) {
 	testscript.Main(m, map[string]func(){
 		"weg":             runWeg,
 		"devbox":          shim("devbox"),
+		"nix":             shim("nix"),
 		"uv":              shim("uv"),
-		"process-compose": shim("process-compose"),
+		"yarn":            shim("yarn"),
+		"process-compose": shimProcessCompose,
 		"bench":           shim("bench"),
 		"git":             shimGit,
 		"gh":              shimGh,
@@ -136,7 +141,7 @@ func setup(env *testscript.Env) error {
 	}
 	home := filepath.Join(env.WorkDir, "home")
 	calls := filepath.Join(env.WorkDir, "calls")
-	for _, dir := range []string{home, calls, filepath.Join(env.WorkDir, "golden")} {
+	for _, dir := range []string{home, calls} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
@@ -170,12 +175,12 @@ func setup(env *testscript.Env) error {
 	if err := checkPath(shimDir, path); err != nil {
 		return err
 	}
-	if err := copyGoldens(filepath.Join(env.WorkDir, "golden")); err != nil {
-		return err
-	}
 	site := newFakeSite(env.T())
 	env.Values[siteKey{}] = site
 	env.Setenv("SITE", site.server.URL)
+	// SITE_PORT is the fake site's port, for a bench whose web port
+	// must reach it.
+	env.Setenv("SITE_PORT", site.server.URL[strings.LastIndex(site.server.URL, ":")+1:])
 	// SITE2 is the same site under a second host name, for scripts that
 	// need two hosts.
 	env.Setenv("SITE2", strings.Replace(site.server.URL, "127.0.0.1", "localhost", 1))
@@ -244,40 +249,38 @@ func findIn(name string, dirs []string) (string, bool) {
 	return "", false
 }
 
-// copyGoldens copies the legacy help goldens into $WORK/golden, so help
-// scripts compare against the same files the legacy golden test reads.
-func copyGoldens(dst string) error {
-	files, err := filepath.Glob("../tests/testdata/*.golden")
-	if err != nil {
-		return err
+// workRoot returns the directory the scripts' $WORK directories go in:
+// a fresh one under /tmp with a short name, removed when the test ends.
+// The default, under TMPDIR, can be deep enough to push a bench's
+// .weg/run/pc.sock past the bytes a unix socket path may have (107 on
+// Linux, 103 on macOS, where $WORK also gains /private), which would move
+// the socket out of the bench.
+func workRoot(t *testing.T) string {
+	t.Helper()
+	dir := "/tmp/wacc-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if len(files) == 0 {
-		return fmt.Errorf("no golden files under ../tests/testdata")
-	}
-	root, err := os.OpenRoot(dst)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	for _, f := range files {
-		data, err := os.ReadFile(f)
-		if err != nil {
-			return err
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("remove the script directories: %v", err)
 		}
-		if err := root.WriteFile(filepath.Base(f), data, 0o644); err != nil {
-			return err
-		}
-	}
-	return nil
+	})
+	return dir
 }
 
-func params(files []string) testscript.Params {
+// update rewrites the cmp files held in each script.
+var update = flag.Bool("update", false, "rewrite the cmp files held in each script")
+
+func params(root string, files []string) testscript.Params {
 	return testscript.Params{
+		WorkdirRoot:         root,
 		Files:               files,
 		Setup:               setup,
 		Cmds:                commands(),
 		RequireExplicitExec: true,
 		RequireUniqueNames:  true,
+		UpdateScripts:       *update,
 	}
 }
 
@@ -350,6 +353,7 @@ func TestScripts(t *testing.T) {
 			t.Errorf("%s names %s, which has no script", xfailFile, name)
 		}
 	}
+	root := workRoot(t)
 	var passing []string
 	for _, name := range all {
 		if _, ok := expected[name]; !ok {
@@ -357,7 +361,7 @@ func TestScripts(t *testing.T) {
 		}
 	}
 	if len(passing) > 0 {
-		testscript.Run(t, params(passing))
+		testscript.Run(t, params(root, passing))
 	}
 	t.Run("xfail", func(t *testing.T) {
 		t.Parallel()
@@ -367,7 +371,7 @@ func TestScripts(t *testing.T) {
 			}
 			t.Run(x.script, func(t *testing.T) {
 				t.Parallel()
-				runExpectedFailure(t, x)
+				runExpectedFailure(t, root, x)
 			})
 		}
 	})
@@ -380,10 +384,10 @@ var scriptLineFailure = regexp.MustCompile(`(?m)^FAIL: \S+:([1-9]\d*): .*$`)
 // runExpectedFailure runs one listed script and passes only when it fails
 // at a script line. A pass means the listed phase landed early or the
 // script stopped testing anything; either way the entry must go.
-func runExpectedFailure(t *testing.T, x xfail) {
+func runExpectedFailure(t *testing.T, root string, x xfail) {
 	t.Helper()
 	rec := &recorder{}
-	rec.do(func() { testscript.RunT(rec, params([]string{scriptFile(x.script)})) })
+	rec.do(func() { testscript.RunT(rec, params(root, []string{scriptFile(x.script)})) })
 	log := rec.String()
 	switch {
 	case rec.skipped:
@@ -467,7 +471,7 @@ func (r *recorder) String() string {
 // name starts with its slug.
 var ownerCommands = []string{
 	// Local environment.
-	"new", "init", "sync", "start", "stop",
+	"new", "init", "sync", "start", "stop", "test",
 	// Remote sites.
 	"remote_clone", "remote_pull", "remote_push",
 	// Shell access.

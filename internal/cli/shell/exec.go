@@ -69,7 +69,7 @@ func runExec(ctx context.Context, o *ExecOptions) error {
 	// The site is optional: a command that needs none runs without one.
 	site, err := frappe.ResolveSite(p, bench, o.Site, o.Getenv)
 	if err != nil {
-		if o.Site != "" || !isNoSite(err) {
+		if !isNoSite(err) {
 			return err
 		}
 		site = ""
@@ -95,7 +95,7 @@ func runExec(ctx context.Context, o *ExecOptions) error {
 	return frappe.ExitStatus(err)
 }
 
-// isNoSite reports whether err is the resolver's "no site chosen" error.
+// isNoSite reports whether err is the resolver's "no site chosen" error, not a named site that is missing.
 func isNoSite(err error) bool {
 	var e *errs.Error
 	return errors.As(err, &e) && e.Code == errs.CodeNoSite

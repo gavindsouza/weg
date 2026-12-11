@@ -1,0 +1,89 @@
+# Contract: a command run with --json that fails with exit 1 or exit 3
+# prints the one JSON error shape on stderr and nothing on stdout, in more
+# than one command group.
+
+# Shell access: exit 3, read_only.
+chmod 755 dbbench/env/bin/python
+cd dbbench
+env FAKE_REFUSE=1
+exits 3 weg db query 'UPDATE tabToDo SET x = 1' --json
+! stdout .
+stderr-error read_only
+cd ..
+
+# Local environment: exit 1, legacy_state.
+cd legacy
+exits 1 weg sync --json
+! stdout .
+stderr-error legacy_state
+cd ..
+
+# Local environment: exit 3, needs_confirmation. The plan goes to stdout.
+cd mismatch
+exits 3 weg sync --json
+stderr-error needs_confirmation
+
+-- dbbench/env/bin/python --
+#!/bin/sh
+cat >"$CALLS/request.json"
+if [ "$FAKE_REFUSE" = 1 ]; then
+  printf '%s\n' '{"ok":false,"channel":"fd3","error":{"type":"WegReadOnlyError","message":"the statement writes","traceback":""}}' >&3
+else
+  printf '%s\n' '{"ok":true,"channel":"fd3","data":{"columns":[],"rows":[]}}' >&3
+fi
+-- dbbench/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- dbbench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- dbbench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- dbbench/sites/assets/.keep --
+-- legacy/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- legacy/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- legacy/sites/assets/.keep --
+-- legacy/.weg/state.json --
+{"version": "1", "frappe": "15"}
+-- mismatch/weg.toml --
+[frappe]
+version = "16"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- mismatch/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- mismatch/sites/assets/.keep --
+-- mismatch/.weg/state.json --
+{"version": 1, "frappe": "15"}

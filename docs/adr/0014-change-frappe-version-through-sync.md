@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-03
+status: accepted
+date: 2026-12-08
 decision-makers: repository owner
 ---
 
@@ -31,7 +31,7 @@ Tested on 2026-12-03 on Linux, bench layout, in containers: Frappe 15.129.0 and 
 
 ## Decision Outcome
 
-The settled part: there is no `weg upgrade` command, and a version change is a config edit plus `weg sync`. The rest, the order of sync's steps and what is listed under Confirmation, is proposed and is settled at the start of phase 10 (bench layout), before its version-change pull request.
+There is no `weg upgrade` command, and a version change is a config edit plus `weg sync`. The order of sync's steps was accepted at the start of phase 10 (bench layout), on 2026-12-08, with the amendments below. Where an amendment and the text it names differ, the amendment holds.
 
 **No upgrade command (owner's decision).** The user edits the Frappe version in `weg.toml` or `[tool.weg]` from 15 to 16 and runs `weg sync`. Sync prints the plan like any other sync. A version change needs terminal confirmation or `--allow-version-change`, because sync cannot reverse it. Porting an app's own code to a new Frappe version is outside weg's code: a documented workflow and a repo-provided skill, with `weg test --frappe 15,16` as the check.
 
@@ -66,7 +66,30 @@ The settled part: there is no `weg upgrade` command, and a version change is a c
 3. Per site: copy the saved `site_config.json` back, then restore the database and files from `.weg/backups/<site>/` with `weg site restore`.
 4. Rebuild assets with the v15 Node, start the services and check ping.
 
-How sync and `weg site restore` divide steps 2 to 4, and how sync recognises that a site has been restored, is decided in phase 10. Default: setting the version back makes sync do step 2 (switch code, clean, rebuild the environment) and stop before starting services; `weg site restore` does step 3 for each site; the next sync does step 4.
+How sync and `weg site restore` divide steps 2 to 4, and how sync recognises that a site has been restored, was left to phase 10; amendment 3 adopts the default.
+
+### Amendments at phase 10 (2026-12-08)
+
+The order and the preflight above were checked against the tree as phase 9 left it (`internal/files/state`, `internal/frappe/compat`, the output contract of [0006](0006-output-and-exit-code-contract.md)) and against the process-compose re-check in [0016](0016-process-compose-on-a-unix-socket.md). These amendments are part of the accepted decision.
+
+1. **Confirmation is the flag (replaces "terminal confirmation or `--allow-version-change`").** Sync prints the plan on stdout first. Without `--allow-version-change`, sync exits 3 with the code `needs_confirmation`, names the flag, and changes nothing: no service is stopped, no file is written and no branch is fetched, so the preflight runs only once the flag is given. `--dry-run` prints the plan and stops. A terminal prompt is not offered: the change takes minutes and sync cannot reverse it, so it is asked for the same way on and off a terminal.
+2. **State shape.** `.weg/state.json` holds the change under `version_change`, written through `internal/files/state` under its lock:
+   - `from`, `to`: the two Frappe majors.
+   - `done`: step ids in the order they finished: `stop-app-services`, `backup:<site>`, `switch:<app>`, `python-env`, `node:<app>`, `build`, `check-services`, `migrate:<site>`, `start`. A step in `done` is not run again for this change.
+   - `backups`: per site, `{dir, database, public_files, private_files, site_config}`. This replaces the single path per site that the file holds today.
+   - `apps`: per app, the pre-change `{branch, commit}`.
+   - `flow_server_existed`: whether `sites/flow-server` was there before the change.
+   - `awaiting_restore`: the sites that going back has left for `weg site restore`.
+   - `completed`: set when `start` and the ping checks have passed. A completed record stays, because going back needs its backups and commits; the next version change replaces it.
+3. **Going back adopts the default division.**
+   - Setting the version back and running `weg sync --allow-version-change` switches each app to its recorded commit (lockfile-only changes are checked out again first, as in step 5; any other change refuses), lists the untracked paths and then runs `git clean -fd`, rebuilds the old Python environment and node_modules, and removes `sites/flow-server` when it was new. It marks every site awaiting restore and stops before starting services. MariaDB and Redis stay up.
+   - `weg site restore <site> --from-version-change --overwrite` puts back the saved `site_config.json`, then restores the database and files from the recorded backup, and takes the site off `awaiting_restore`.
+   - The next `weg sync` builds assets, starts the services, checks ping and clears the record.
+   - "Refused" means exit 3 without the flag; exit 3 when any site has no recorded backup; and the app services and migrate never run while a site is awaiting restore.
+   - Going back's code steps (switch to a recorded commit, clean, rebuild) are idempotent, so an interrupted run is simply run again; `awaiting_restore` is the only progress it records.
+4. **Locks.** weg's per-site lock is `.weg/run/migrate-<site>.lock`, held across a site's migrate step. Frappe's own lock, `sites/<site>/locks/bench_migrate.lock`, is probed non-blocking before each migrate step and is never deleted; a held lock stops the step with "a migrate is still running".
+5. **Backups and ignores.** Backups go in `.weg/backups/<site>/<UTC stamp>/`, so a second change never overwrites the first one's files. Sync writes `.weg/.gitignore` with `/state.json`, `/run/`, `/backups/`. Every lock weg takes lives under `.weg/run/`, so no lock file sits in a tracked path; `internal/files/state` moves its lock from `.weg/state.lock` to `.weg/run/state.lock` for the same reason.
+6. **Open items move to the phase 10 real-Frappe run.** A concurrent migrate while the first provably holds bench's lock (the phase 0 notes also record rc=1, "Failed to aquire lock", when `flock` held the lock file, against the logged concurrent run that returned 0), switching back from a tree left dirty by `yarn install`, and Python 3.14 and Node 24 resolved through devbox.
 
 ### Consequences
 
@@ -77,11 +100,14 @@ How sync and `weg site restore` divide steps 2 to 4, and how sync recognises tha
 
 ### Confirmation
 
-To be settled in phase 10, before the version-change pull request lands:
+- **Acceptance scripts against the fake shims:** without `--allow-version-change`, sync exits 3 with `needs_confirmation`, names the flag, and leaves the tree, the state file and every app's refs unchanged; `--dry-run` prints the plan; a second sync after a completed change plans nothing.
+- **`scripts/real-frappe-bench.sh`,** in one throwaway container with MariaDB and Redis in the compose project, covers the items below, which phase 0 left open, and records its output in the commit bodies.
+
+The real-Frappe items:
 
 - **The order above, run with weg-managed Redis:** the real-Frappe gate changes a bench with ERPNext and seeded records from 15 to 16 and runs sync. Pass: it ends on v16 with the records intact and every site answering ping, with the app services stopped and Redis up during backup and migrate, and every output saved.
 - **Kill points:** killed during migrate, once during model sync and once during patches with no other migrate running, a rerun finishes.
-- **Going back:** the documented steps return the bench to v15 with the seeded records; `git status --porcelain` is empty in every app and the `/banking` page is gone. This includes a record added after the change being gone, and the final v15 build exiting 0.
+- **Going back:** the documented steps, divided between sync and `weg site restore --from-version-change` as amendment 3 says, return the bench to v15 with the seeded records; `git status --porcelain` is empty in every app and the `/banking` page is gone. This includes a record added after the change being gone, and the final v15 build exiting 0.
 - **Results with no saved output from phase 0:** the post-change record check, the v16 serve checks, the v16 `site_config.json` additions and the post-restore record check. The gate above produces them.
 - **Concurrent migrate:** the logged concurrent run returned 0, so bench's lock is not shown to block. weg's own per-site lock does not depend on the answer; a rerun with the second migrate started while the first provably holds bench's lock settles it.
 - **Switching back from a tree left dirty by `yarn install`.**

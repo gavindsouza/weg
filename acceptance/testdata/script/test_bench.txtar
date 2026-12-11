@@ -1,0 +1,63 @@
+# In the bench layout test needs to know the app: outside every apps/<name>
+# and without --app it is a usage error that lists the bench's apps and
+# runs nothing. Inside apps/<name> it tests that app, from any depth, and
+# weg exits with the test run's own status.
+chmod 755 bench/env/bin/python
+chmod 755 bench/.devbox/nix/profile/default/bin/mariadb-admin
+cd bench
+
+exits 2 weg test
+! stdout .
+stderr 'name the app to test with --app.*frappe, shop'
+! exists $CALLS/argv.json
+
+exits 2 weg test --app hrms
+stderr 'the bench has no app hrms'
+
+cd apps/shop/shop
+env FAKE_EXIT=0
+exits 0 weg test --doctype Order --test test_total
+! stdout .
+grep '"run-tests","--app","shop","--doctype","Order","--test","test_total"\]$' $CALLS/argv.json
+
+env FAKE_EXIT=5
+exits 5 weg test -- --skip-before-tests
+! stdout .
+grep '"run-tests","--app","shop","--skip-before-tests"\]$' $CALLS/argv.json
+
+cd $WORK/bench
+env FAKE_EXIT=0
+exits 0 weg test --app frappe --site site1.localhost
+grep '"--site","site1.localhost","run-tests","--app","frappe"\]$' $CALLS/argv.json
+! exists .weg/run/procs.json
+
+-- bench/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[apps.shop]
+url = "https://example.com/shop"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe", "shop"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/apps/shop/shop/__init__.py --
+__version__ = "0.1.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1", "allow_tests": true}
+-- bench/sites/assets/.keep --
+-- bench/env/bin/python --
+#!/bin/sh
+printf '%s\n' "$WEG_FRAPPE_ARGV" >"$CALLS/argv.json"
+exit "${FAKE_EXIT:-0}"
+-- bench/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0

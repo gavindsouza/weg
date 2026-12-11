@@ -40,6 +40,9 @@ func (Exec) Output(ctx context.Context, c Cmd) ([]byte, error) {
 
 // Start starts c in its own process group and returns without waiting.
 func (Exec) Start(ctx context.Context, c Cmd) (Process, error) {
+	if err := validate(c); err != nil {
+		return nil, err
+	}
 	cmd, release := command(ctx, c)
 	if err := cmd.Start(); err != nil {
 		return nil, withRelease(fmt.Errorf("start %s: %w", c.Name, err), release)
@@ -58,6 +61,9 @@ func (Exec) Stream(ctx context.Context, c Cmd) (Stream, error) {
 	if c.Foreground {
 		return nil, fmt.Errorf("stream to %s: Cmd.Foreground must be false", c.Name)
 	}
+	if err := validate(c); err != nil {
+		return nil, err
+	}
 	var stderr *bytes.Buffer
 	if c.Stderr == nil {
 		stderr = &bytes.Buffer{}
@@ -74,12 +80,31 @@ func (Exec) Stream(ctx context.Context, c Cmd) (Stream, error) {
 	return &stream{ctx: ctx, name: c.Name, cmd: cmd, in: in, stderr: stderr}, nil
 }
 
+// validate refuses a Cmd whose fields contradict each other.
+func validate(c Cmd) error {
+	if c.Session && c.Foreground {
+		return fmt.Errorf("start %s: Cmd.Session and Cmd.Foreground exclude each other", c.Name)
+	}
+	return nil
+}
+
 func run(ctx context.Context, c Cmd, stderr *bytes.Buffer) error {
+	if err := validate(c); err != nil {
+		return err
+	}
 	cmd, release := command(ctx, c)
 	if err := cmd.Start(); err != nil {
 		return withRelease(fmt.Errorf("start %s: %w", c.Name, err), release)
 	}
 	err := cmd.Wait()
+	if ctx.Err() != nil {
+		// Wait returns once the leader exits; the rest of the group, such
+		// as the program a wrapper started, may still be shutting down
+		// and holding its locks.
+		if gerr := awaitGroupGone(cmd.Process.Pid); gerr != nil {
+			err = errors.Join(err, gerr)
+		}
+	}
 	var captured []byte
 	if stderr != nil {
 		captured = stderr.Bytes()
@@ -147,7 +172,7 @@ func (p *process) Wait() error {
 }
 
 // Signal sends sig to the group the process leads. The group id is the
-// leader's pid, because the leader was started with Setpgid.
+// leader's pid, because the leader was started with Setpgid or Setsid.
 func (p *process) Signal(sig syscall.Signal) error {
 	return signalGroup(p.cmd.Process.Pid, sig)
 }

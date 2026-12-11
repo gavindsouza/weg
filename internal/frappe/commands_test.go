@@ -107,6 +107,19 @@ func TestBenchCommandBehindDevbox(t *testing.T) {
 	}
 }
 
+// Frappe takes its bench from FRAPPE_BENCH_ROOT, else from where its
+// package really lives, which for a frappe linked by path is another bench.
+func TestBenchCommandNamesTheBenchRoot(t *testing.T) {
+	f := newHelperFixture(t, "")
+	cmd, err := BenchCommand(t.TempDir(), f.dir, []string{"frappe", "build"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(cmd.Env, "FRAPPE_BENCH_ROOT="+f.dir) {
+		t.Errorf("env lacks FRAPPE_BENCH_ROOT=%s", f.dir)
+	}
+}
+
 func TestBenchCommandRunsBenchHelperFromSites(t *testing.T) {
 	f := newHelperFixture(t, "")
 	out := filepath.Join(t.TempDir(), "bench.json")

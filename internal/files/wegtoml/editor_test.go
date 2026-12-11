@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,6 +40,33 @@ func editCases() []editCase {
 	hrms := AppSettings{URL: "https://github.com/frappe/hrms", Branch: "version-15"}
 	newSite := SiteConfig{Name: "new.localhost", Apps: []string{"payments"}, Config: map[string]any{"developer_mode": 1}}
 	return []editCase{
+		{
+			op: "add-app-bench", layout: "weg",
+			edit:  func(d *Doc) error { return d.AddApp("hrms", hrms) },
+			added: []string{"[apps.hrms]", `url = "https://github.com/frappe/hrms"`, `branch = "version-15"`},
+		},
+		{
+			op: "set-default", layout: "weg",
+			edit:    func(d *Doc) error { return d.SetDefaultSite("scratch.localhost") },
+			dropped: []string{"default = true"},
+			added:   []string{"default = true"},
+		},
+		{
+			op: "set-default", layout: "pyproject",
+			edit:    func(d *Doc) error { return d.SetDefaultSite("scratch.localhost") },
+			dropped: []string{"default = true"},
+			added:   []string{"default = true"},
+		},
+		{
+			op: "set-site-apps", layout: "weg",
+			edit:  func(d *Doc) error { return d.SetSiteApps("scratch.localhost", []string{"erpnext", "payments"}) },
+			added: []string{`apps = ["erpnext", "payments"]`},
+		},
+		{
+			op: "set-site-apps", layout: "pyproject",
+			edit:  func(d *Doc) error { return d.SetSiteApps("scratch.localhost", []string{"payments"}) },
+			added: []string{`apps = ["payments"]`},
+		},
 		{
 			op: "add-app", layout: "weg",
 			edit:  func(d *Doc) error { return d.AddApp("hrms", hrms) },
@@ -477,5 +505,88 @@ func TestEditOpenMissingFile(t *testing.T) {
 	var e *errs.Error
 	if !errors.As(err, &e) || e.Code != errs.CodeConfig {
 		t.Fatalf("error = %v, want a config error", err)
+	}
+}
+
+// A file that still carries the legacy [bench] table keeps its bytes when
+// the editor changes something else.
+func TestEditKeepsLegacyBenchTable(t *testing.T) {
+	in := read(t, filepath.Join("edit", "add-app-bench.weg.in"))
+	d, err := Parse("weg.toml", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.AddApp("hrms", AppSettings{URL: "https://github.com/frappe/hrms"}); err != nil {
+		t.Fatal(err)
+	}
+	const block = "[bench]\nname = \"shop\" # legacy\n\n[bench.env]\nA = \"b\"\n"
+	if !bytes.Contains(d.Bytes(), []byte(block)) {
+		t.Errorf("the [bench] bytes changed:\n%s", d.Bytes())
+	}
+}
+
+func TestEditSetDefaultSite(t *testing.T) {
+	in := read(t, filepath.Join("edit", "set-default.weg.in"))
+	d, err := Parse("weg.toml", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = d.SetDefaultSite("nope.localhost"); err == nil || !strings.Contains(err.Error(), "not in [[sites]]") {
+		t.Errorf("missing site error = %v", err)
+	}
+	if err = d.SetDefaultSite("shop.localhost"); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(d.Bytes(), in) {
+		t.Errorf("setting the current default changed the file:\n%s", d.Bytes())
+	}
+	if err = d.SetDefaultSite("scratch.localhost"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := d.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Sites[0].DefaultSite || !cfg.Sites[1].DefaultSite {
+		t.Errorf("defaults = %v %v, want false true", cfg.Sites[0].DefaultSite, cfg.Sites[1].DefaultSite)
+	}
+	// A false default is flipped in place.
+	const flip = "[frappe]\nversion = \"15\"\n\n[[sites]]\nname = \"a\"\n%s\n[[sites]]\nname = \"b\"\n%s"
+	d, err = Parse("weg.toml", fmt.Appendf(nil, flip, "default = true\n", "default = false\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = d.SetDefaultSite("b"); err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf(flip, "", "default = true\n"); string(d.Bytes()) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", d.Bytes(), want)
+	}
+}
+
+func TestEditSetSiteApps(t *testing.T) {
+	in := read(t, filepath.Join("edit", "set-site-apps.weg.in"))
+	d, err := Parse("weg.toml", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = d.SetSiteApps("nope.localhost", nil); err == nil {
+		t.Error("missing site: want an error")
+	}
+	if err = d.SetSiteApps("shop.localhost", []string{"erpnext", "payments"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(d.Bytes()), `apps = ["erpnext", "payments"]`) {
+		t.Errorf("apps not replaced:\n%s", d.Bytes())
+	}
+	if err = d.SetSiteApps("shop.localhost", nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := d.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Sites[0].Apps) != 0 {
+		t.Errorf("apps = %v, want none", cfg.Sites[0].Apps)
 	}
 }

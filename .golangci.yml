@@ -1,5 +1,5 @@
-# Strict lint for every path outside legacy.txt. Legacy paths are exempt
-# until the phase named in legacy.txt removes them. Run through make check.
+# Strict lint for every path. The generated blocks mirror legacy.txt, which
+# is empty, so no path is exempt. Run through make check.
 version: "2"
 
 run:
@@ -223,61 +223,7 @@ linters:
         text: file writes go through
     paths:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
-      - ^internal/config/
-      - ^cmd/app/
-      - ^cmd/log/
-      - ^cmd/site/
-      - ^internal/apps/
-      - ^internal/runtime/
-      - ^internal/services/
-      - ^internal/state/
-      - ^cmd/add\.go$
-      - ^cmd/remove\.go$
-      - ^cmd/restart\.go$
-      - ^cmd/start\.go$
-      - ^cmd/status\.go$
-      - ^cmd/stop\.go$
-      - ^cmd/update\.go$
-      - ^cmd/sync\.go$
-      - ^cmd/sync_changes\.go$
-      - ^cmd/sync_helpers\.go$
-      - ^cmd/sync_helpers_test\.go$
-      - ^cmd/sync_services\.go$
-      - ^cmd/sync_sites_test\.go$
-      - ^tools/
-      - ^cmd/bootstrap\.go$
-      - ^cmd/bootstrap_app\.go$
-      - ^cmd/bootstrap_config\.go$
-      - ^cmd/bootstrap_config_test\.go$
-      - ^cmd/bootstrap_detect\.go$
-      - ^cmd/bootstrap_test\.go$
-      - ^cmd/convert\.go$
-      - ^cmd/convert_test\.go$
-      - ^cmd/init\.go$
-      - ^cmd/new\.go$
-      - ^cmd/new_devbox\.go$
-      - ^cmd/new_helpers\.go$
-      - ^cmd/new_workflows\.go$
-      - ^cmd/scaffold\.go$
-      - ^cmd/templates\.go$
-      - ^cmd/test\.go$
-      - ^internal/completion/
-      - ^internal/errors/
-      - ^internal/output/
-      - ^internal/prompt/
-      - ^internal/testutil/
-      - ^tests/
-      - ^cmd/configure_output_test\.go$
-      - ^cmd/doctor\.go$
-      - ^cmd/doctor_test\.go$
-      - ^cmd/helpers\.go$
-      - ^cmd/helpers_test\.go$
-      - ^cmd/root\.go$
-      - ^cmd/root_test\.go$
-      - ^cmd/self\.go$
-      - ^cmd/version\.go$
-      - ^cmd/version_test\.go$
-      - ^scripts/check-output-usage\.sh$
+      []
       # END GENERATED legacy paths
 
 formatters:
@@ -291,59 +237,5 @@ formatters:
   exclusions:
     paths:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
-      - ^internal/config/
-      - ^cmd/app/
-      - ^cmd/log/
-      - ^cmd/site/
-      - ^internal/apps/
-      - ^internal/runtime/
-      - ^internal/services/
-      - ^internal/state/
-      - ^cmd/add\.go$
-      - ^cmd/remove\.go$
-      - ^cmd/restart\.go$
-      - ^cmd/start\.go$
-      - ^cmd/status\.go$
-      - ^cmd/stop\.go$
-      - ^cmd/update\.go$
-      - ^cmd/sync\.go$
-      - ^cmd/sync_changes\.go$
-      - ^cmd/sync_helpers\.go$
-      - ^cmd/sync_helpers_test\.go$
-      - ^cmd/sync_services\.go$
-      - ^cmd/sync_sites_test\.go$
-      - ^tools/
-      - ^cmd/bootstrap\.go$
-      - ^cmd/bootstrap_app\.go$
-      - ^cmd/bootstrap_config\.go$
-      - ^cmd/bootstrap_config_test\.go$
-      - ^cmd/bootstrap_detect\.go$
-      - ^cmd/bootstrap_test\.go$
-      - ^cmd/convert\.go$
-      - ^cmd/convert_test\.go$
-      - ^cmd/init\.go$
-      - ^cmd/new\.go$
-      - ^cmd/new_devbox\.go$
-      - ^cmd/new_helpers\.go$
-      - ^cmd/new_workflows\.go$
-      - ^cmd/scaffold\.go$
-      - ^cmd/templates\.go$
-      - ^cmd/test\.go$
-      - ^internal/completion/
-      - ^internal/errors/
-      - ^internal/output/
-      - ^internal/prompt/
-      - ^internal/testutil/
-      - ^tests/
-      - ^cmd/configure_output_test\.go$
-      - ^cmd/doctor\.go$
-      - ^cmd/doctor_test\.go$
-      - ^cmd/helpers\.go$
-      - ^cmd/helpers_test\.go$
-      - ^cmd/root\.go$
-      - ^cmd/root_test\.go$
-      - ^cmd/self\.go$
-      - ^cmd/version\.go$
-      - ^cmd/version_test\.go$
-      - ^scripts/check-output-usage\.sh$
+      []
       # END GENERATED legacy paths

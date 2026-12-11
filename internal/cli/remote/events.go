@@ -29,8 +29,8 @@ type stderrSink struct {
 }
 
 // newStderrSink returns a Sink that renders events on ios.ErrOut, as much
-// of them as chatter allows: quiet keeps only failures, JSON drops notes,
-// and a counter is drawn only on a terminal.
+// of them as chatter allows: quiet keeps only failures, and a counter is
+// drawn only on a terminal.
 func newStderrSink(ios *iostreams.IOStreams, chatter cmdutil.Chatter) *stderrSink {
 	return &stderrSink{ios: ios, chatter: chatter}
 }
@@ -39,10 +39,8 @@ func (s *stderrSink) shown(kind progress.EventKind) bool {
 	switch kind {
 	case progress.EventFail:
 		return true
-	case progress.EventStep, progress.EventWarn:
+	case progress.EventStep, progress.EventNote, progress.EventWarn:
 		return !s.chatter.Quiet
-	case progress.EventNote:
-		return !s.chatter.Quiet && !s.chatter.JSON
 	case progress.EventCount:
 		return !s.chatter.Quiet && s.ios.IsStderrTTY()
 	}

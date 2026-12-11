@@ -33,6 +33,15 @@ func RemoveAll(path string) error {
 	return nil
 }
 
+// Rename moves oldpath to newpath, which must not be an existing
+// directory, on the same file system.
+func Rename(oldpath, newpath string) error {
+	if err := os.Rename(oldpath, newpath); err != nil {
+		return fmt.Errorf("rename %s to %s: %w", oldpath, newpath, err)
+	}
+	return nil
+}
+
 // AppendSync appends data to the file at path and syncs it to disk. A file
 // that does not exist is created with perm. With nil data it only creates
 // the file.
@@ -51,6 +60,25 @@ func AppendSync(path string, data []byte, perm os.FileMode) error {
 		werr = errors.Join(werr, fmt.Errorf("close %s: %w", path, err))
 	}
 	return werr
+}
+
+// Chmod sets the permission bits of path to mode.
+func Chmod(path string, mode os.FileMode) error {
+	if err := os.Chmod(path, mode); err != nil {
+		return fmt.Errorf("set permissions on %s: %w", path, err)
+	}
+	return nil
+}
+
+// OpenAppend opens the file at path for appending, creating it with mode
+// 0600 when it does not exist. The caller closes it. It suits a log that a
+// started process writes to directly.
+func OpenAppend(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open %s for append: %w", path, err)
+	}
+	return f, nil
 }
 
 // CreateTemp creates a new, empty file with mode 0600 in dir (the system

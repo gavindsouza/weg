@@ -58,6 +58,9 @@ const (
 	// CodeSiteBranchBehind is a refusal (exit 3): the team's git remote
 	// holds site branch commits the export's site branch lacks.
 	CodeSiteBranchBehind = "site_branch_behind"
+	// CodeSiteBranchCheckedOut is a refusal (exit 3): HEAD names the site
+	// branch, which a pull or push moves without touching the work tree.
+	CodeSiteBranchCheckedOut = "site_branch_checked_out"
 	// CodeUnknownPushBaseline is a refusal (exit 3) of the one-way
 	// migration of an export made before the site branch: its push
 	// baseline file is not a commit, or not an ancestor of HEAD, so the
@@ -90,6 +93,10 @@ const (
 	// CodeNoSite is a local command with no site to act on: no --site, no
 	// WEG_SITE, no default site and not exactly one site (exit 2).
 	CodeNoSite = "no_site"
+	// CodeSiteMissing is a site that was named, by --site, WEG_SITE or the
+	// default in weg.toml, but has no site_config.json (exit 2). Unlike
+	// CodeNoSite it must never fall back to running without a site.
+	CodeSiteMissing = "site_missing"
 	// CodeHelperNoReply is a helper call that exited without a reply on
 	// either channel (exit 1). weg never reruns it, because it may have
 	// written to the database.
@@ -110,6 +117,52 @@ const (
 	// CodeExitStatus is a child process weg ran for the user, such as a
 	// bench command, that exited non-zero. The exit status is the child's.
 	CodeExitStatus = "exit_status"
+	// CodePreflightFailed is a refusal (exit 3): a check that runs before
+	// a Frappe version change found something that would stop it, and
+	// nothing was changed. The message lists every failed check.
+	CodePreflightFailed = "preflight_failed"
+	// CodeNoBackup is a refusal (exit 3): going back to an earlier Frappe
+	// version needs a backup the change took of every site, and one has
+	// none. The message names the sites.
+	CodeNoBackup = "no_backup"
+	// CodeAwaitingRestore is a refusal (exit 3): going back left sites
+	// that weg site restore --from-version-change has not restored yet,
+	// so sync starts no service and migrates nothing. The message names
+	// them with the command.
+	CodeAwaitingRestore = "awaiting_restore"
+	// CodeChangeUnfinished is a refusal (exit 3): a Frappe version change
+	// stopped part way and weg.toml no longer asks for the version it was
+	// heading to, so sync moves nothing. The message names the ways on.
+	CodeChangeUnfinished = "version_change_unfinished"
+	// CodeOldLayout is a usage error (exit 2): the project's .weg holds a
+	// bench an older weg made, with its files directly in .weg/. weg does
+	// not convert it; the message names weg init, which re-initialises it.
+	CodeOldLayout = "old_layout"
+	// CodeLegacyState is a .weg/state.json the legacy engine wrote, which
+	// this weg cannot read (exit 1). weg init records the bench again.
+	CodeLegacyState = "legacy_state"
+	// CodeChecksumMismatch is a download whose sha256 is not the one weg
+	// pins for it (exit 1). Nothing from it was written.
+	CodeChecksumMismatch = "checksum_mismatch"
+	// CodeMissingTool is a refusal (exit 3): a tool the environment needs,
+	// Nix, devbox or uv, is not installed and weg was not allowed to, or
+	// cannot, install it. The message names the command that installs it.
+	CodeMissingTool = "missing_tool"
+	// CodeNotReleaseBuild is a refusal (exit 3): weg self update replaces
+	// only a release build, and this weg was built from source. The hint
+	// names go install.
+	CodeNotReleaseBuild = "not_release_build"
+	// CodeManagedInstall is a refusal (exit 3): Nix or a package manager
+	// installed this weg, so weg self update leaves it to that tool. The
+	// hint names the command that updates it.
+	CodeManagedInstall = "managed_install"
+	// CodeNotWritable is a refusal (exit 3): the directory that holds weg
+	// cannot be written, so weg self update cannot replace it.
+	CodeNotWritable = "not_writable"
+	// CodeAttestationFailed is a release whose build provenance attestation
+	// gh rejected, or could not check when it was required (exit 1).
+	// Nothing was replaced.
+	CodeAttestationFailed = "attestation_failed"
 )
 
 // Error is a failure with a stable code and an exit status.

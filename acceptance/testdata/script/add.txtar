@@ -1,0 +1,85 @@
+# add edits weg.toml, keeping its comments and the legacy [bench] table, and
+# then plans and applies like sync: the plan is on stdout and lists the new
+# app, the progress is on stderr. --dry-run prints the plan and writes
+# nothing. A second sync plans nothing.
+chmod 755 bench/env/bin/python
+chmod 755 bench/.devbox/nix/profile/default/bin/mariadb-admin
+exec git init -q -b version-15 upstream
+exec git -C upstream add .
+exec git -C upstream commit -q -m upstream
+exec git init -q -b main shop
+exec git -C shop add .
+exec git -C shop commit -q -m shop
+cd bench
+exits 0 weg sync
+exits 0 weg stop
+
+cp weg.toml weg.toml.before
+exits 0 weg add shop --url ../shop --branch main --dry-run
+stdout 'shop'
+stderr 'Dry run'
+cmp weg.toml weg.toml.before
+! exists apps/shop
+
+exits 0 weg add shop --url ../shop --branch main
+stdout '\+ shop'
+stderr 'Added shop to weg.toml'
+stderr 'Environment is up to date'
+exists apps/shop/hooks.py
+grep '^# Frappe itself\.' weg.toml
+grep '^\[apps\.shop\]' weg.toml
+grep 'url = "../shop"' weg.toml
+grep '^\[bench\]' weg.toml
+
+exits 0 weg sync
+! stdout .
+exits 0 weg stop
+
+exits 2 weg add shop --url ../shop
+! stdout .
+stderr 'already'
+
+exits 2 weg add other
+stderr '\-\-url'
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+# Frappe itself.
+[apps.frappe]
+url = "../upstream"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- upstream/frappe/__init__.py --
+__version__ = "15.0.0"
+-- upstream/package.json --
+{"name": "frappe"}
+-- bench/env/pyvenv.cfg --
+home = /usr/bin
+version = 3.11.0
+-- bench/env/bin/python --
+#!/bin/sh
+case "$WEG_FRAPPE_ARGV" in
+*'"new-site"'*)
+  rest=${WEG_FRAPPE_ARGV#*'"new-site","'}
+  site=${rest%%'"'*}
+  mkdir -p "sites/$site"
+  printf '{"db_name": "_fake"}\n' >"sites/$site/site_config.json"
+  ;;
+esac
+exit 0
+-- bench/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0
+-- bench/sites/assets/.keep --
+-- shop/hooks.py --
+app_name = "shop"
