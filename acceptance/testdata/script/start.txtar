@@ -1,0 +1,40 @@
+# start launches process-compose on the bench's unix socket, in the order
+# ADR 0016 gives, records its process groups and exits 0 once the services
+# run. The bench has no devbox.json, so devbox is never called. stop then
+# brings the daemon down over the same socket.
+cd bench
+exits 0 weg start
+! stdout .
+stderr 'running on .*/\.weg/run/pc\.sock'
+grep '^process-compose up -t=false -U -u .*/\.weg/run/pc\.sock -f .*/\.weg/run/process-compose\.yaml' $CALLS/process-compose.log
+exists .weg/run/procs.json
+exists .weg/run/process-compose.yaml
+! exists $CALLS/devbox.log
+
+exits 0 weg stop
+! stdout .
+grep '^process-compose down -U -u .*/\.weg/run/pc\.sock$' $CALLS/process-compose.log
+! exists .weg/run/procs.json
+! exists $CALLS/devbox.log
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

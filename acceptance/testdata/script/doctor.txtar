@@ -1,0 +1,34 @@
+# Contract: doctor exits 1 when a check fails. --json gives the checks as
+# one JSON object on stdout; plain doctor off a terminal stays text.
+cd bench
+exits 1 weg doctor --json
+stdout-json checks issues
+exits 1 weg doctor
+! stdout '^\{'
+stdout 'Services'
+# The toolchain rows find the shims, never the host's tools.
+stdout '✓ nix: '
+stdout '✓ devbox: '
+stdout '✓ uv: '
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

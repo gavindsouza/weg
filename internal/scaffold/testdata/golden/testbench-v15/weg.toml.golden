@@ -1,0 +1,20 @@
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[apps.payments]
+url = "https://github.com/frappe/payments"
+branch = "version-15"
+
+[apps.shop]
+path = "/work/shop"
+
+[[sites]]
+name = "test.localhost"
+default = true
+apps = ["frappe", "payments", "shop"]
+config = { allow_tests = 1 }

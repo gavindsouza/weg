@@ -1,0 +1,59 @@
+# site backup prints the new backup directory on stdout and nothing else;
+# --json prints the record. The fake python writes the three files Frappe
+# writes into --backup-path.
+chmod 755 bench/env/bin/python
+chmod 755 bench/.devbox/nix/profile/default/bin/mariadb-admin
+cd bench
+exits 0 weg site backup
+stdout '/\.weg/backups/site1\.localhost/[0-9]{8}T[0-9]{6}Z\n$'
+stdout '^/'
+exists .weg/backups/site1.localhost
+stderr 'Backing up site1.localhost'
+
+exec sleep 1
+exits 0 weg site backup site1.localhost --json
+stdout-json dir database site_config
+stdout '"dir": ".weg/backups/site1.localhost/'
+
+exits 0 weg stop
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+
+-- bench/env/pyvenv.cfg --
+home = /usr/bin
+version = 3.11.0
+-- bench/env/bin/python --
+#!/bin/sh
+case "$WEG_FRAPPE_ARGV" in
+*'"backup"'*)
+  rest=${WEG_FRAPPE_ARGV#*'--backup-path='}
+  dir=${rest%%'"'*}
+  echo db >"$dir/20260101_000000-site1_localhost-database.sql.gz"
+  echo pub >"$dir/20260101_000000-site1_localhost-files.tar"
+  echo priv >"$dir/20260101_000000-site1_localhost-private-files.tar"
+  ;;
+esac
+exit 0
+-- bench/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

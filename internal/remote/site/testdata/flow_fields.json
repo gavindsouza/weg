@@ -1,0 +1,93 @@
+{
+  "frappe": "v16.63.1",
+  "source": "frappe/frappe at tag v16.63.1: frappe/flow/doctype/<doctype>/<doctype>.json and frappe/core/doctype/has_role/has_role.json, fieldname and fieldtype only",
+  "doctypes": {
+    "Flow Agent": [
+      {"fieldname":"title","fieldtype":"Data"},
+      {"fieldname":"description","fieldtype":"Small Text"},
+      {"fieldname":"enabled","fieldtype":"Check"},
+      {"fieldname":"is_system_generated","fieldtype":"Check"},
+      {"fieldname":"app","fieldtype":"Data"},
+      {"fieldname":"column_break_meta","fieldtype":"Column Break"},
+      {"fieldname":"model","fieldtype":"Link"},
+      {"fieldname":"max_iterations","fieldtype":"Int"},
+      {"fieldname":"token_budget","fieldtype":"Int"},
+      {"fieldname":"section_break_instructions","fieldtype":"Section Break"},
+      {"fieldname":"instructions","fieldtype":"Long Text"},
+      {"fieldname":"section_break_tools","fieldtype":"Section Break"},
+      {"fieldname":"tools","fieldtype":"Table MultiSelect"},
+      {"fieldname":"section_break_sub_agents","fieldtype":"Section Break"},
+      {"fieldname":"sub_agents","fieldtype":"Table MultiSelect"},
+      {"fieldname":"section_break_skills","fieldtype":"Section Break"},
+      {"fieldname":"skills","fieldtype":"Table MultiSelect"},
+      {"fieldname":"section_break_knowledge","fieldtype":"Section Break"},
+      {"fieldname":"knowledge_bases","fieldtype":"Table MultiSelect"},
+      {"fieldname":"section_break_access","fieldtype":"Section Break"},
+      {"fieldname":"roles","fieldtype":"Table MultiSelect"},
+      {"fieldname":"public","fieldtype":"Check"}
+    ],
+    "Flow Tool": [
+      {"fieldname":"title","fieldtype":"Data"},
+      {"fieldname":"slug","fieldtype":"Data"},
+      {"fieldname":"column_break_meta","fieldtype":"Column Break"},
+      {"fieldname":"type","fieldtype":"Select"},
+      {"fieldname":"enabled","fieldtype":"Check"},
+      {"fieldname":"requires_confirmation","fieldtype":"Check"},
+      {"fieldname":"background","fieldtype":"Check"},
+      {"fieldname":"is_system_generated","fieldtype":"Check"},
+      {"fieldname":"section_break_description","fieldtype":"Section Break"},
+      {"fieldname":"description","fieldtype":"Long Text"},
+      {"fieldname":"summary","fieldtype":"Small Text"},
+      {"fieldname":"section_break_definition","fieldtype":"Section Break"},
+      {"fieldname":"import_path","fieldtype":"Data"},
+      {"fieldname":"code","fieldtype":"Code"}
+    ],
+    "Flow Trigger": [
+      {"fieldname":"title","fieldtype":"Data"},
+      {"fieldname":"enabled","fieldtype":"Check"},
+      {"fieldname":"is_system_generated","fieldtype":"Check"},
+      {"fieldname":"app","fieldtype":"Data"},
+      {"fieldname":"column_break_meta","fieldtype":"Column Break"},
+      {"fieldname":"agent","fieldtype":"Link"},
+      {"fieldname":"event","fieldtype":"Select"},
+      {"fieldname":"run_as","fieldtype":"Link"},
+      {"fieldname":"section_break_when","fieldtype":"Section Break"},
+      {"fieldname":"target_doctype","fieldtype":"Link"},
+      {"fieldname":"doc_event","fieldtype":"Select"},
+      {"fieldname":"column_break_when","fieldtype":"Column Break"},
+      {"fieldname":"cron_expression","fieldtype":"Data"},
+      {"fieldname":"last_fired_at","fieldtype":"Datetime"},
+      {"fieldname":"section_break_filter","fieldtype":"Section Break"},
+      {"fieldname":"condition","fieldtype":"Code"},
+      {"fieldname":"section_break_prompt","fieldtype":"Section Break"},
+      {"fieldname":"prompt_template","fieldtype":"Code"}
+    ],
+    "Flow Skill": [
+      {"fieldname":"title","fieldtype":"Data"},
+      {"fieldname":"enabled","fieldtype":"Check"},
+      {"fieldname":"is_global","fieldtype":"Check"},
+      {"fieldname":"user_invocable","fieldtype":"Check"},
+      {"fieldname":"is_system_generated","fieldtype":"Check"},
+      {"fieldname":"app","fieldtype":"Data"},
+      {"fieldname":"section_break_description","fieldtype":"Section Break"},
+      {"fieldname":"description","fieldtype":"Small Text"},
+      {"fieldname":"section_break_instructions","fieldtype":"Section Break"},
+      {"fieldname":"instructions","fieldtype":"Long Text"}
+    ],
+    "Flow Agent Tool": [
+      {"fieldname":"tool","fieldtype":"Link"}
+    ],
+    "Flow Agent Skill": [
+      {"fieldname":"skill","fieldtype":"Link"}
+    ],
+    "Flow Agent Sub Agent": [
+      {"fieldname":"agent","fieldtype":"Link"}
+    ],
+    "Flow Agent Knowledge Base": [
+      {"fieldname":"knowledge_base","fieldtype":"Link"}
+    ],
+    "Has Role": [
+      {"fieldname":"role","fieldtype":"Link"}
+    ]
+  }
+}
