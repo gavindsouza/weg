@@ -6,6 +6,7 @@ package sitebranch
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -160,5 +161,39 @@ func TestMergeFastForwardsAndReportsConflicts(t *testing.T) {
 	err := Merge(ctx, git, dir, ref)
 	if err == nil || !strings.Contains(err.Error(), "conflict") {
 		t.Fatalf("want a conflict error, got %v", err)
+	}
+}
+
+// Open refuses, with exit 3 and site_branch_checked_out, while HEAD names
+// the site branch: a pull or push moves that branch with update-ref, which
+// would leave the index and work tree behind it. A HEAD detached at the
+// branch's commit has no branch checked out, so Open lets it through.
+func TestOpenRefusesCheckedOutSiteBranch(t *testing.T) {
+	dir := newRepo(t)
+	git := gitx.New(run.Exec{})
+	ctx := context.Background()
+	commitFile(t, dir, "a.txt", "one\n")
+	gitIn(t, dir, "branch", "weg/site/s")
+
+	gitIn(t, dir, "switch", "-q", "weg/site/s")
+	for _, op := range []string{"pull", "push"} {
+		_, err := Open(ctx, git, dir, siteConfig("s"), op)
+		e, ok := errors.AsType[*errs.Error](err)
+		if !ok || e.Code != "site_branch_checked_out" || errs.ExitCode(err) != 3 {
+			t.Fatalf("%s: got %v, want a refusal with site_branch_checked_out and exit 3", op, err)
+		}
+		if !strings.Contains(e.Message, "weg/site/s") || !strings.Contains(e.Hint, "git switch") ||
+			!strings.Contains(e.Hint, op+" again") {
+			t.Errorf("%s: refusal = %q (hint %q)", op, e.Message, e.Hint)
+		}
+	}
+
+	gitIn(t, dir, "switch", "-q", "--detach", "weg/site/s")
+	ref, err := Open(ctx, git, dir, siteConfig("s"), "pull")
+	if err != nil {
+		t.Fatalf("a HEAD detached at the site branch's commit must not be refused: %v", err)
+	}
+	if !ref.Exists {
+		t.Errorf("got %+v, want the existing site branch", ref)
 	}
 }

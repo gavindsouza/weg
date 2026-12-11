@@ -30,7 +30,8 @@ To share it with a team, send the branch to your git remote yourself (a plain gi
 Pull refuses before it contacts the site, changes nothing, and exits 3 when:
 
 - **`uncommitted_changes`**: a file the pull would change has staged, unstaged or untracked changes. The message names the files. Commit them or put them aside, then pull again. Edits to files the pull does not touch are left alone, except that when your branch has local commits, so the pull ends in a merge commit, anything staged stops it: git does not merge over staged changes.
-- **`site_branch_behind`**: a git remote's copy of the site branch holds commits the local one lacks, because a teammate pulled since. The hint is the `git fetch` that brings it up to date, or the merge when the two have diverged.
+- **`site_branch_behind`**: a git remote's copy of the site branch holds commits the local one lacks, because a teammate pulled since. The hint is the `git fetch` that brings it up to date, or the merge when the two have diverged, after which you switch back to your working branch.
+- **`site_branch_checked_out`**: `HEAD` is on the site branch itself, for example after merging a teammate's copy into it. A pull or push moves that branch without touching your files, so it refuses. Switch to the branch you work on, then pull or push again. A `HEAD` detached at the branch's commit is not refused.
 - **`unknown_push_baseline`**: only while an export made before the site branch is migrated (see [Existing exports](#existing-exports)): its `.weg/last_push_commit` is not a commit, or not an ancestor of `HEAD` (after an amend, a rebase or a branch switch), so there is no known commit to start the site branch at. Create it yourself at the last commit whose files match the site (`git branch weg/site/<name> <commit>`), or remove the file if `HEAD` holds no unpushed work, then pull or push again. Push refuses the same way, before it contacts the site.
 
 ## The window
@@ -104,7 +105,7 @@ Files with local work not yet pushed always stay, and files of entity types swit
 | 0 | Done | |
 | 1 | The site or git failed | `site_unreachable` (no answer, retryable), `site_auth` (the API key was refused), `site_error` (any other error status); on push also `push_incomplete` (stopped partway, a rerun sends the rest) and `missing_modified` |
 | 2 | Wrong usage | `unknown_module` on clone |
-| 3 | Refused, nothing changed | `uncommitted_changes`, `site_branch_behind`, `unknown_push_baseline` (only when migrating an export made before the site branch), `unknown_module` on pull; on push also `site_changed`, `missing_link_target`, `doctype_missing`, `needs_confirmation`, `needs_pull` and `invalid_document` |
+| 3 | Refused, nothing changed | `uncommitted_changes`, `site_branch_checked_out`, `site_branch_behind`, `unknown_push_baseline` (only when migrating an export made before the site branch), `unknown_module` on pull; on push also `site_changed`, `missing_link_target`, `doctype_missing`, `needs_confirmation`, `needs_pull` and `invalid_document` |
 | 130 | Interrupted | |
 
 [Exit and error codes](push.md#exit-and-error-codes) says when push and sync return each one. A `site_changed` that Frappe returns during a push, rather than in the preflight, stops the push after the documents already written.
