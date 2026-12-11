@@ -1,0 +1,30 @@
+# pyproject.toml for the shop app.
+
+[project]
+name = "shop"
+version = "0.1.0" # the app's version, not Frappe's
+
+[build-system]
+requires = ["flit_core >=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+[tool.weg.frappe]
+version = "16"
+database = "mariadb"
+
+[tool.weg.apps.shop]
+path = "."
+
+[[tool.weg.sites]]
+name = "shop.localhost"
+default = true
+apps = ["frappe", "shop"]
+
+# Lint settings sit between weg's tables.
+[tool.ruff]
+line-length = 99 # matches black
+
+[tool.bench.frappe-dependencies]
+frappe = ">=15.0.0,<16.0.0"
+
+# Trailing note about the file.

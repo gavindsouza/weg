@@ -1,0 +1,40 @@
+# site use moves the default in weg.toml and keeps its comments.
+cd bench
+exits 0 weg site use site2.localhost
+! stdout .
+grep '# keep this comment' weg.toml
+exits 0 weg site list --jq '.[] | select(.default) | .name'
+stdout 'site2\.localhost'
+! stdout 'site1'
+
+exits 2 weg site use nope.localhost
+stderr .
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+# keep this comment
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+
+[[sites]]
+name = "site2.localhost"
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/site2.localhost/site_config.json --
+{"db_name": "site2"}
+-- bench/sites/assets/.keep --

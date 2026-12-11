@@ -1,0 +1,141 @@
+# A Frappe version change through sync, against the fake tools: weg builds
+# a bench on Frappe 15, weg.toml then asks for 16, and sync
+# --allow-version-change runs the change in ADR 0014's order. The first run
+# stops in migrate; the rerun starts at that step, takes no second backup
+# and finishes, and the sync after it plans nothing.
+#
+# The fake python stands in for the bench's interpreter: it logs every
+# bench command, answers new-site and backup with the files Frappe writes,
+# and fails migrate while $WORK/fail-migrate exists. The fake uv makes the
+# new env/ with a copy of it. The fake site answers ping on the web port.
+chmod 755 fakepython
+chmod 755 bench/.devbox/nix/profile/default/bin/mariadb-admin
+cp fakepython bench/env/bin/python
+chmod 755 bench/env/bin/python
+exec git init -q -b version-15 upstream
+exec git -C upstream add .
+exec git -C upstream commit -q -m v15
+exec git -C upstream checkout -q -b version-16
+cp v16/pyproject.toml upstream/pyproject.toml
+cp v16/package.json upstream/package.json
+exec git -C upstream commit -q -am v16
+exec git -C upstream checkout -q version-15
+replace bench/weg.toml @PORT@ $SITE_PORT
+env FAKE_UV_PYTHON=$WORK/fakepython
+cd bench
+
+exits 0 weg sync
+grep '"frappe": "15"' .weg/state.json
+exec git -C apps/frappe rev-parse HEAD
+cp stdout $WORK/v15.head
+
+replace weg.toml 'version = "15"' 'version = "16"'
+cp $WORK/fakepython $WORK/fail-migrate
+exits 1 weg sync --allow-version-change
+stdout 'Frappe version change 15 -> 16:'
+stderr '==> stop-app-services'
+stderr '==> backup site1\.localhost'
+stderr '==> switch frappe'
+stderr '==> python-env'
+stderr 'Moving env/ aside to env\.15'
+stderr '==> migrate site1\.localhost'
+stderr 'migrate site1\.localhost'
+grep '"check-services"' .weg/state.json
+! grep '"migrate:site1.localhost"' .weg/state.json
+! grep '"completed"' .weg/state.json
+grep '"frappe": "15"' .weg/state.json
+grep -count=1 '"backup"' $CALLS/python.log
+
+rm $WORK/fail-migrate
+exits 0 weg sync --allow-version-change
+stdout '1\. migrate site1\.localhost'
+stdout '2\. start'
+! stderr '==> backup'
+stderr '==> migrate site1\.localhost'
+stderr 'site1\.localhost answers ping'
+stderr 'The bench runs Frappe v16'
+grep '"frappe": "16"' .weg/state.json
+grep '"completed": true' .weg/state.json
+grep '"database": ".weg/backups/site1.localhost/' .weg/state.json
+grep -count=1 '"backup"' $CALLS/python.log
+grep -count=2 '"migrate"' $CALLS/python.log
+grep 'version_info = 3\.14' env/pyvenv.cfg
+grep 'version = 3\.11' env.15/pyvenv.cfg
+exec git -C apps/frappe symbolic-ref --short HEAD
+stdout '^version-16$'
+! grep 'migrate-env|switch-to-branch' $CALLS/python.log
+
+exits 0 weg sync
+! stdout .
+stderr 'Environment is up to date'
+exits 0 weg sync --json
+stdout '"steps": \[\]'
+stdout '"version_change": null'
+
+exits 0 weg stop
+
+-- fakepython --
+#!/bin/sh
+if [ -n "$WEG_FRAPPE_ARGV" ]; then
+  printf '%s\n' "$WEG_FRAPPE_ARGV" >>"$CALLS/python.log"
+fi
+case "$WEG_FRAPPE_ARGV" in
+*'"new-site"'*)
+  rest=${WEG_FRAPPE_ARGV#*'"new-site","'}
+  site=${rest%%'"'*}
+  mkdir -p "sites/$site"
+  printf '{"db_name": "_fake"}\n' >"sites/$site/site_config.json"
+  ;;
+*'"backup"'*)
+  rest=${WEG_FRAPPE_ARGV#*'--backup-path='}
+  dir=${rest%%'"'*}
+  echo db >"$dir/20260101_000000-site1_localhost-database.sql.gz"
+  echo pub >"$dir/20260101_000000-site1_localhost-files.tar"
+  echo priv >"$dir/20260101_000000-site1_localhost-private-files.tar"
+  ;;
+*'"migrate"'*)
+  if [ -e "$WORK/fail-migrate" ]; then
+    echo 'migrate failed (fake)' >&2
+    exit 1
+  fi
+  ;;
+esac
+exit 0
+-- upstream/pyproject.toml --
+[project]
+name = "frappe"
+requires-python = ">=3.11,<3.15"
+-- upstream/package.json --
+{"name": "frappe", "engines": {"node": ">=18"}}
+-- upstream/frappe/__init__.py --
+__version__ = "15.0.0"
+-- v16/pyproject.toml --
+[project]
+name = "frappe"
+requires-python = ">=3.14,<3.15"
+-- v16/package.json --
+{"name": "frappe", "engines": {"node": ">=24"}}
+-- bench/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "../upstream"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+
+[services.web]
+port = @PORT@
+-- bench/env/bin/python --
+replaced by fakepython
+-- bench/env/pyvenv.cfg --
+home = /usr/bin
+version = 3.11.0
+-- bench/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0
+-- bench/sites/assets/.keep --

@@ -1,0 +1,77 @@
+# Release build: static binaries for Linux and Apple silicon, one archive
+# each, a sha256 checksums file and an SBOM per archive. The release
+# workflow attests the checksums file and publishes the draft only after
+# verifying it (docs/adr/0018-attest-release-checksums.md).
+#
+# Local proof without publishing: make snapshot
+version: 2
+
+project_name: weg
+
+builds:
+  - main: .
+    binary: weg
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    ignore:
+      - goos: darwin
+        goarch: amd64
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -s -w
+      - -X github.com/gavindsouza/weg/internal/build.Version={{ .Version }}
+      - -X github.com/gavindsouza/weg/internal/build.Commit={{ .FullCommit }}
+      - -X github.com/gavindsouza/weg/internal/build.Date={{ .CommitDate }}
+
+archives:
+  - formats: [tar.gz]
+    name_template: "weg_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - src: LICENSE
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: README.md
+        info:
+          mtime: "{{ .CommitDate }}"
+    builds_info:
+      mtime: "{{ .CommitDate }}"
+
+checksum:
+  name_template: "weg_{{ .Version }}_checksums.txt"
+  algorithm: sha256
+
+sboms:
+  - artifacts: archive
+    env:
+      - SYFT_CHECK_FOR_APP_UPDATE=false
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot+{{ .ShortCommit }}"
+
+release:
+  github:
+    owner: gavindsouza
+    name: weg
+  draft: true
+  replace_existing_draft: true
+  prerelease: auto
+
+changelog:
+  use: git
+  sort: asc
+  groups:
+    - title: Breaking changes
+      regexp: '^.*?(\([[:word:]-]+\))?!:.+$'
+      order: 0
+    - title: Features
+      regexp: '^.*?feat(\([[:word:]-]+\))?:.+$'
+      order: 1
+    - title: Fixes
+      regexp: '^.*?fix(\([[:word:]-]+\))?:.+$'
+      order: 2
+    - title: Other changes
+      order: 999

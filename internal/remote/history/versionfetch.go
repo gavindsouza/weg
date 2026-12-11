@@ -4,9 +4,10 @@ Copyright © 2025 Gavin <me@gavv.in>
 Parallel, resumable fetch of Version records to disk as per-doctype JSONL.
 
 Each versioned doctype is paginated on its own goroutine and streamed to
-.weg/tmp/versions/<slug>.jsonl, with a <slug>.cursor recording how many records
-have been durably written. Memory stays flat (one page per doctype); a crash
-resumes from the cursor instead of refetching.
+.weg/tmp/versions/<slug>.jsonl, with a <slug>.cursor recording the keyset
+reached and how many records have been durably written. Memory stays flat
+(one page per doctype); a crash resumes from the cursor instead of
+refetching.
 */
 
 package history
@@ -78,6 +79,10 @@ func (w HistoryWindow) Contains(t time.Time) bool {
 	return true
 }
 
+// cacheFormat leads the window marker: a cache staged with cursors of
+// another form is discarded rather than resumed.
+const cacheFormat = "v2"
+
 // marker identifies the window's fetch filter for the resume cache. Until is
 // left out on purpose: raising it only appends records, so a cache fetched
 // with an earlier Until is still a valid prefix.
@@ -86,7 +91,64 @@ func (w HistoryWindow) marker() string {
 	if !w.Since.IsZero() {
 		since = w.Since.UTC().Format(time.RFC3339Nano)
 	}
-	return since + " " + w.location().String() + "\n"
+	return cacheFormat + " " + since + " " + w.location().String() + "\n"
+}
+
+// WindowEnd returns where a window starting at w.Since ends, by the site's
+// clock: the creation time of the newest Version or Deleted Document row
+// of the enabled doctypes after w.Since, read in w.Location, or the site's
+// own time when there is none. It is never before w.Since. A list the site
+// does not answer counts as having no row, since the site's time is a sound
+// end too. Taken before the fetch, it leaves a change made while the fetch
+// runs to the next pull.
+func (f *Fetcher) WindowEnd(ctx context.Context, w HistoryWindow) (time.Time, error) {
+	var newest time.Time
+	f.checkPresence(ctx)
+	if doctypes := f.enabledVersionedDoctypes(); len(doctypes) > 0 {
+		for _, list := range []struct{ doctype, field string }{
+			{"Version", "ref_doctype"}, {"Deleted Document", "deleted_doctype"},
+		} {
+			if t, ok := f.newestCreation(ctx, list.doctype, list.field, doctypes, w); ok && t.After(newest) {
+				newest = t
+			}
+		}
+	}
+	if newest.IsZero() {
+		var err error
+		if newest, err = f.Client.ServerTime(ctx); err != nil {
+			return time.Time{}, err
+		}
+	}
+	if newest.Before(w.Since) {
+		return w.Since, nil
+	}
+	return newest, nil
+}
+
+// newestCreation returns the creation time of doctype's newest row whose
+// field is one of doctypes and that is newer than w.Since.
+func (f *Fetcher) newestCreation(
+	ctx context.Context, doctype, field string, doctypes []string, w HistoryWindow,
+) (time.Time, bool) {
+	filters := []any{[]any{doctype, field, "in", doctypes}}
+	if !w.Since.IsZero() {
+		filters = append(filters, []any{doctype, "creation", ">", w.Since.In(w.location()).Format(frappeFilterLayout)})
+	}
+	body, err := f.Client.GetListPage(ctx, doctype, site.ListQuery{
+		Filters: filters, Fields: []string{"creation"}, OrderBy: "creation desc", Length: 1,
+	})
+	if err != nil {
+		return time.Time{}, false
+	}
+	var page struct {
+		Data []struct {
+			Creation string `json:"creation"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &page) != nil || len(page.Data) == 0 {
+		return time.Time{}, false
+	}
+	return w.ParseSiteTime(page.Data[0].Creation)
 }
 
 // parseFrappeTime parses a Frappe datetime ("2025-01-21 14:31:36.892644") in loc.
@@ -120,6 +182,7 @@ func (f *Fetcher) FetchVersionsToDisk(
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	f.checkPresence(ctx)
 	doctypes := f.enabledVersionedDoctypes()
 	errs := make([]error, len(doctypes))
 	done := make(chan int, len(doctypes))
@@ -166,47 +229,78 @@ func versionCursorPath(tmpDir, doctype string) string {
 }
 
 // fetchDoctypeVersions stages one doctype's Version records, a page at a
-// time, resuming after the records its cursor acknowledges.
+// time in creation order, resuming after the records its cursor
+// acknowledges. Each page starts at the cursor's creation, less the
+// Versions taken at it, so a Version pruned or added before it, or one
+// taken at it and pruned since, shifts nothing.
 func (f *Fetcher) fetchDoctypeVersions(
 	ctx context.Context, tmpDir, doctype string, window HistoryWindow, progress func(string, int),
 ) error {
 	jsonlPath := versionJSONLPath(tmpDir, doctype)
 	cursorPath := versionCursorPath(tmpDir, doctype)
 
-	// Resume: trust the cursor, discard any JSONL written past it (a crash may
-	// have flushed rows the cursor never acknowledged).
-	offset := readCursor(cursorPath)
-	if err := truncateJSONL(jsonlPath, offset); err != nil {
-		return fmt.Errorf("%s: resume truncate: %w", doctype, err)
-	}
-	// The replay reads every doctype's stream, so it exists even when no page
-	// comes back.
-	if err := fsutil.AppendSync(jsonlPath, nil, 0o644); err != nil {
+	cur, err := resumeStream(jsonlPath, cursorPath)
+	if err != nil {
 		return fmt.Errorf("%s: %w", doctype, err)
 	}
 
 	// A cancelled ctx means another fetcher failed; its error carries the cause.
 	for ctx.Err() == nil {
-		page, err := f.getVersionPage(ctx, doctype, offset, window)
+		page, err := f.getVersionPage(ctx, cur.page("Version", buildVersionFilters(doctype, window)))
 		if err != nil {
 			return fmt.Errorf("%s: %w", doctype, err)
 		}
-		if err := appendVersionPage(jsonlPath, page); err != nil {
+		if err := stagePage(jsonlPath, cursorPath, &cur, page); err != nil {
 			return fmt.Errorf("%s: %w", doctype, err)
 		}
-
-		offset += len(page)
-		// Cursor written only after data is durable — JSONL never lags the cursor.
-		if err := writeCursor(cursorPath, offset); err != nil {
-			return fmt.Errorf("%s: cursor: %w", doctype, err)
-		}
 		if progress != nil {
-			progress(doctype, offset)
+			progress(doctype, cur.total)
 		}
-
 		if len(page) < versionPageSize {
 			return nil
 		}
+	}
+	return nil
+}
+
+// resumeStream returns the cursor a stream resumes from. It trusts the
+// cursor and discards any JSONL written past it (a crash may have flushed
+// rows the cursor never acknowledged), and makes sure the stream exists:
+// the replay reads every doctype's stream, even one no page came back for.
+func resumeStream(jsonlPath, cursorPath string) (versionCursor, error) {
+	cur := readCursor(cursorPath)
+	if err := truncateJSONL(jsonlPath, cur.total); err != nil {
+		return cur, fmt.Errorf("resume truncate: %w", err)
+	}
+	if cur.atCreation > 0 {
+		taken, err := stagedAt(jsonlPath, cur.creation)
+		if err != nil {
+			return cur, fmt.Errorf("resume: %w", err)
+		}
+		cur.taken = taken
+	}
+	return cur, fsutil.AppendSync(jsonlPath, nil, 0o644)
+}
+
+// stagePage appends the rows of page the cursor has not taken to the
+// stream, then moves the cursor past them.
+func stagePage(jsonlPath, cursorPath string, cur *versionCursor, page []site.VersionRecord) error {
+	fresh := page[:0:0]
+	for _, rec := range page {
+		if cur.take(rec.Name, rec.Creation) {
+			fresh = append(fresh, rec)
+		}
+	}
+	if len(page) == versionPageSize && len(fresh) == 0 {
+		return errNoProgress
+	}
+	if err := appendVersionPage(jsonlPath, fresh); err != nil {
+		return err
+	}
+	cur.total += len(fresh)
+	// Cursor written only after data is durable — JSONL never lags the cursor.
+	if err := writeCursor(cursorPath, *cur); err != nil {
+		return fmt.Errorf("cursor: %w", err)
 	}
 	return nil
 }
@@ -245,16 +339,13 @@ func buildVersionFilters(doctype string, window HistoryWindow) []any {
 	return filters
 }
 
-// getVersionPage fetches one page of Version rows for a doctype, ordered oldest
-// first so the on-disk stream is sorted for the k-way merge.
-func (f *Fetcher) getVersionPage(
-	ctx context.Context, doctype string, offset int, window HistoryWindow,
-) ([]site.VersionRecord, error) {
+// getVersionPage fetches the first page of Version rows matching filters,
+// ordered oldest first so the on-disk stream is sorted for the k-way merge.
+func (f *Fetcher) getVersionPage(ctx context.Context, filters []any) ([]site.VersionRecord, error) {
 	body, err := f.Client.GetListPage(ctx, "Version", site.ListQuery{
-		Filters: buildVersionFilters(doctype, window),
+		Filters: filters,
 		Fields:  versionFetchFields,
 		OrderBy: "creation asc, name asc",
-		Start:   offset,
 		Length:  versionPageSize,
 	})
 	if err != nil {
@@ -273,25 +364,6 @@ func (f *Fetcher) getVersionPage(
 // slugifyDoctype turns a doctype name into a filesystem-safe stem.
 func slugifyDoctype(doctype string) string {
 	return strings.ToLower(strings.ReplaceAll(doctype, " ", "_"))
-}
-
-// readCursor returns the record count recorded for a stream, 0 if absent/invalid.
-func readCursor(path string) int {
-	data, err := os.ReadFile(filepath.Clean(path))
-	if err != nil {
-		return 0
-	}
-	var n int
-	if _, err := fmt.Sscanf(strings.TrimSpace(string(data)), "%d", &n); err != nil || n < 0 {
-		return 0
-	}
-	return n
-}
-
-// writeCursor persists the cursor atomically: a torn write would leave an empty
-// cursor, and resume would truncate the JSONL to zero and refetch everything.
-func writeCursor(path string, n int) error {
-	return fsutil.AtomicWrite(path, []byte(fmt.Sprintf("%d\n", n)), 0o644)
 }
 
 // truncateJSONL keeps the first n complete lines of path and drops the rest.

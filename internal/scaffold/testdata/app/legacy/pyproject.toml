@@ -1,0 +1,11 @@
+[project]
+name = "my-app"
+version = "0.0.1"
+
+[tool.weg.compatibility]
+frappe = ["15", "16"]
+databases = ["mariadb"]
+
+[tool.weg.dev]
+frappe = "15"
+database = "mariadb"

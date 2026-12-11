@@ -25,44 +25,40 @@ type HistoryEntry struct {
 	EntityData  map[string]any // Current entity data for metadata extraction
 }
 
-// DoctypeToEntityType maps Frappe doctype names to our entity types
-var DoctypeToEntityType = map[string]site.EntityType{
-	"DocType":         site.EntityDocType,
-	"Custom Field":    site.EntityCustomField,
-	"Property Setter": site.EntityPropertySetter,
-	"Client Script":   site.EntityClientScript,
-	"Server Script":   site.EntityServerScript,
-	"Report":          site.EntityReport,
-	"Print Format":    site.EntityPrintFormat,
-	"Workflow":        site.EntityWorkflow,
-	"Notification":    site.EntityNotification,
-	"Letter Head":     site.EntityLetterHead,
+// shippedDoctype returns the registry row of the shipped entity type whose
+// Versions carry doctype.
+func shippedDoctype(doctype string) (site.EntityDef, bool) {
+	def, ok := site.ByDoctype(doctype)
+	return def, ok && def.Shipped
 }
 
-// VersionedDoctypes returns the list of doctypes we track versions for
+// shippedType returns the registry row of et when weg exports it.
+func shippedType(et site.EntityType) (site.EntityDef, bool) {
+	def, ok := site.Lookup(et)
+	return def, ok && def.Shipped
+}
+
+// VersionedDoctypes returns the doctypes whose Versions are replayed: every
+// shipped entity type's, in registry order.
 func VersionedDoctypes() []string {
-	return []string{
-		"DocType",
-		"Custom Field",
-		"Property Setter",
-		"Client Script",
-		"Server Script",
-		"Report",
-		"Print Format",
-		"Workflow",
-		"Notification",
-		"Letter Head",
+	var result []string
+	for _, def := range site.Entities() {
+		if def.Shipped {
+			result = append(result, def.Doctype)
+		}
 	}
+	return result
 }
 
 // enabledVersionedDoctypes filters VersionedDoctypes down to the entity types
 // enabled in the site config, so disabled entities (e.g. notifications, off by
-// default) are neither fetched nor replayed into history.
+// default) are neither fetched nor replayed into history, and to those the
+// site has (checkPresence).
 func (f *Fetcher) enabledVersionedDoctypes() []string {
 	var result []string
-	for _, dt := range VersionedDoctypes() {
-		if f.Config.Sync.Entities.Enabled(DoctypeToEntityType[dt]) {
-			result = append(result, dt)
+	for _, def := range site.Entities() {
+		if def.Shipped && site.Enabled(f.Config, def.Type) && f.present(def) {
+			result = append(result, def.Doctype)
 		}
 	}
 	return result

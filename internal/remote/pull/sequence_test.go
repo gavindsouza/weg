@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,6 +30,11 @@ func (r *argvRecorder) Run(ctx context.Context, c run.Cmd) error {
 func (r *argvRecorder) Output(ctx context.Context, c run.Cmd) ([]byte, error) {
 	r.argv = append(r.argv, strings.Join(append([]string{c.Name}, c.Args...), " "))
 	return r.Runner.Output(ctx, c)
+}
+
+func (r *argvRecorder) Stream(ctx context.Context, c run.Cmd) (run.Stream, error) {
+	r.argv = append(r.argv, strings.Join(append([]string{c.Name}, c.Args...), " "))
+	return r.Runner.Stream(ctx, c)
 }
 
 // serveClone answers what a clone and a pull read besides the history: the
@@ -115,8 +121,12 @@ func newSequence(t *testing.T) *sequence {
 	dir := filepath.Join(t.TempDir(), "site")
 	return &sequence{
 		t: t, site: site, srv: srv, dir: dir, calc: calc, berlin: berlin,
-		git:  &argvRecorder{Runner: run.Exec{}},
-		subs: []string{srv.URL, "<url>", dir, "<dir>"},
+		git: &argvRecorder{Runner: run.Exec{}},
+		// The replay's scratch ref is named after this process.
+		subs: []string{
+			srv.URL, "<url>", dir, "<dir>",
+			"refs/weg/replay/" + fmt.Sprint(os.Getpid()), "refs/weg/replay/<pid>",
+		},
 	}
 }
 
@@ -135,8 +145,7 @@ func (s *sequence) clone(opts CloneOptions) (argv []string, events *recorder) {
 	return argv, events
 }
 
-// change has Bob edit the script on the site now. His commit date reads as
-// <pull-date>.
+// change has Bob edit the script on the site now.
 func (s *sequence) change() {
 	s.t.Helper()
 	when := time.Now().In(s.berlin)
@@ -146,7 +155,6 @@ func (s *sequence) change() {
 		Owner: "bob@example.com", Creation: when.Format("2006-01-02 15:04:05.000000"),
 		Data: `{"changed":[["script","x = 2","x = 3"]]}`,
 	})
-	s.subs = append(s.subs, when.Format(time.RFC3339), "<pull-date>")
 }
 
 // pull pulls in s.dir and returns the git commands it ran and the events it
@@ -196,6 +204,7 @@ func TestCloneAndPullCommandSequence(t *testing.T) {
 	cloneArgv, cloneEvents := s.clone(CloneOptions{})
 	s.change()
 	pullArgv, pullEvents := s.pull(PullOptions{})
+	logReplay(t, s.dir, "")
 
 	s.check("clone git commands", cloneArgv, wantCloneArgv)
 	s.check("pull git commands", pullArgv, wantPullArgv)
@@ -205,6 +214,8 @@ func TestCloneAndPullCommandSequence(t *testing.T) {
 
 // A clone without history and a pull with a message (one snapshot commit
 // each) run exactly these git commands and report exactly these events.
+// They read the site's time zone too: the last_sync they record is a time
+// the site gives, read in its zone.
 func TestSnapshotCloneAndPullCommandSequence(t *testing.T) {
 	s := newSequence(t)
 	cloneArgv, cloneEvents := s.clone(CloneOptions{NoHistory: true})
@@ -213,25 +224,49 @@ func TestSnapshotCloneAndPullCommandSequence(t *testing.T) {
 
 	s.check("clone git commands", cloneArgv, []string{
 		"git init",
-		"git add -A",
-		"git commit --message=Initial clone from <url>\n\nFrappe version: 15.1.0\nEntities: 1",
+		"git check-ref-format --branch weg/site/site",
+		"git rev-parse --show-prefix",
+		"git config -z --get-regexp " + replayConfigKeys,
+		"git var GIT_COMMITTER_IDENT",
+		"git var GIT_AUTHOR_IDENT",
+		"git fast-import --done --quiet --force --date-format=raw",
+		"git rev-parse --verify --quiet refs/weg/replay/<pid>^{commit}",
+		"git rev-parse --show-object-format",
+		"git update-ref -m weg: replay 1 commits refs/heads/weg/site/site <clone-head> " + zeroOID,
+		"git update-ref -d refs/weg/replay/<pid>",
 		"git rev-parse --verify --quiet HEAD^{commit}",
+		"git merge --quiet --no-edit --no-verify --no-gpg-sign --no-autostash --ff-only refs/heads/weg/site/site",
 	})
 	s.check("pull git commands", pullArgv, []string{
+		"git check-ref-format --branch weg/site/site",
+		"git symbolic-ref --quiet HEAD",
+		"git for-each-ref --format=%(refname)%00%(objectname) refs/remotes/*/weg/site/site",
+		"git rev-parse --verify --quiet refs/heads/weg/site/site^{commit}",
+		"git ls-tree -r -z <clone-head>",
+		"git cat-file --batch",
+		// modules.txt and site.toml at the site branch's start.
+		"git cat-file --batch",
 		"git rev-parse --verify --quiet HEAD^{commit}",
-		"git status --porcelain -- .",
-		"git rev-parse --verify --quiet HEAD^{commit}",
-		"git rev-parse --verify --quiet <clone-head>^{commit}",
 		"git diff --name-only -z --relative HEAD -- .",
 		"git diff --name-only -z --relative <clone-head> HEAD -- .",
-		"git rev-parse --verify --quiet HEAD^{commit}",
-		"git ls-tree -r -z HEAD",
+		"git rev-parse --show-prefix",
+		"git config -z --get-regexp " + replayConfigKeys,
+		"git var GIT_COMMITTER_IDENT",
+		"git ls-tree -r -z <clone-head>",
 		"git cat-file --batch",
-		"git status --porcelain -- .",
-		"git add -A -- .",
-		"git commit --message=sync from the site -- .",
+		"git var GIT_AUTHOR_IDENT",
+		"git fast-import --done --quiet --force --date-format=raw",
+		"git rev-parse --verify --quiet refs/weg/replay/<pid>^{commit}",
 		"git rev-parse --verify --quiet HEAD^{commit}",
-		"git diff --name-only -z --relative --diff-filter=D <clone-head> <pull-head> -- .",
+		"git merge-base --is-ancestor <pull-head> <clone-head>",
+		"git diff --name-only -z --relative <clone-head>...<pull-head> -- .",
+		"git rev-parse --show-toplevel --show-prefix",
+		"git status --porcelain=v1 -z --untracked-files=all --no-renames -- .weg/site.toml " + calcCode,
+		"git merge-base --is-ancestor <clone-head> <pull-head>",
+		"git update-ref -m weg: replay 1 commits refs/heads/weg/site/site <pull-head> <clone-head>",
+		"git update-ref -d refs/weg/replay/<pid>",
+		"git rev-parse --verify --quiet HEAD^{commit}",
+		"git merge --quiet --no-edit --no-verify --no-gpg-sign --no-autostash --ff refs/heads/weg/site/site",
 	})
 	s.check("clone events", lines(cloneEvents), []string{
 		"1 Connecting to <url>...\n",
@@ -239,9 +274,8 @@ func TestSnapshotCloneAndPullCommandSequence(t *testing.T) {
 		"0 Frappe version: 15.1.0",
 		"0 Initializing git repository...",
 		"0 Fetching customizations...",
+		"0 Site time zone: Europe/Berlin",
 		"0 Creating initial commit...",
-		"0 Initializing workspace...",
-		"0 Workspace initialized",
 		"0 ",
 		"0 Cloned to <dir>/",
 		"0 ",
@@ -257,50 +291,81 @@ func TestSnapshotCloneAndPullCommandSequence(t *testing.T) {
 		"1 Connecting to <url>...\n",
 		"0 Connected",
 		"0 Fetching customizations...",
+		"0 Site time zone: Europe/Berlin",
 		"1 Updating 1 entities...\n",
 		"0 Changes committed",
 	})
 }
 
-// wantCloneArgv replays the one Version as Alice's commit, then commits
-// the reconcile and reads HEAD for the baseline.
+// wantCloneArgv checks the site branch's name, reads the export's prefix,
+// the config and the identities the commits need, streams Carol's create
+// of Calc, the one Version as Alice's commit and the reconcile commit into
+// fast-import on a scratch ref, creates the site branch at its tip and
+// checks it out on the unborn branch. Nothing touches the index or the working tree before that merge,
+// and no git add or git commit runs: the reconcile commit is built from the
+// fetch.
 var wantCloneArgv = []string{
 	"git init",
-	"git add -- projects/server_script/calc.json",
-	"git diff --cached --quiet -- projects/server_script/calc.json",
-	"git commit --quiet --no-verify --author=Alice <alice@example.com> --date=2025-03-01T09:00:00+01:00 " +
-		"--message=fix(api): update calc endpoint --only -- projects/server_script/calc.json",
-	"git add -A -- .",
-	"git diff --cached --quiet -- .",
-	"git commit --quiet --no-verify --author=Weg <noreply@weg.io> " +
-		"--message=chore(sync): reconcile to current site state\n\nSource: <url> --only -- .",
+	"git check-ref-format --branch weg/site/site",
+	"git rev-parse --show-prefix",
+	"git config -z --get-regexp " + replayConfigKeys,
+	"git var GIT_COMMITTER_IDENT",
+	"git var GIT_AUTHOR_IDENT",
+	"git fast-import --done --quiet --force --date-format=raw",
+	"git var GIT_AUTHOR_IDENT",
+	"git var GIT_AUTHOR_IDENT",
+	"git rev-parse --verify --quiet refs/weg/replay/<pid>^{commit}",
+	"git rev-parse --show-object-format",
+	"git update-ref -m weg: replay 3 commits refs/heads/weg/site/site <clone-head> " + zeroOID,
+	"git update-ref -d refs/weg/replay/<pid>",
 	"git rev-parse --verify --quiet HEAD^{commit}",
+	"git merge --quiet --no-edit --no-verify --no-gpg-sign --no-autostash --ff-only refs/heads/weg/site/site",
 }
 
-// wantPullArgv reads the start, the local work and the committed export,
-// replays Bob's change, commits the reconcile and checks the baseline.
+// wantPullArgv lists the team's copies of the site branch (none here),
+// finds the site branch's tip, reads the local work since it
+// and the export at it, reads what the replay needs and the tip's tree,
+// streams Bob's change and the reconcile commit into fast-import, checks
+// the paths the pull changes for uncommitted changes, moves the site branch
+// from the clone's tip and merges it in, a fast-forward here.
 var wantPullArgv = []string{
+	"git check-ref-format --branch weg/site/site",
+	"git symbolic-ref --quiet HEAD",
+	"git for-each-ref --format=%(refname)%00%(objectname) refs/remotes/*/weg/site/site",
+	"git rev-parse --verify --quiet refs/heads/weg/site/site^{commit}",
 	"git rev-parse --verify --quiet HEAD^{commit}",
-	"git status --porcelain -- .",
-	"git rev-parse --verify --quiet HEAD^{commit}",
-	"git rev-parse --verify --quiet HEAD^{commit}",
-	"git rev-parse --verify --quiet <clone-head>^{commit}",
 	"git diff --name-only -z --relative HEAD -- .",
 	"git diff --name-only -z --relative <clone-head> HEAD -- .",
-	"git rev-parse --verify --quiet HEAD^{commit}",
-	"git ls-tree -r -z HEAD",
+	"git ls-tree -r -z <clone-head>",
 	"git cat-file --batch",
-	"git add -- projects/server_script/calc.json",
-	"git diff --cached --quiet -- projects/server_script/calc.json",
-	"git commit --quiet --no-verify --author=Bob <bob@example.com> --date=<pull-date> " +
-		"--message=fix(api): update calc endpoint --only -- projects/server_script/calc.json",
-	"git add -A -- .",
-	"git diff --cached --quiet -- .",
-	"git commit --quiet --no-verify --author=Weg <noreply@weg.io> " +
-		"--message=chore(sync): reconcile to current site state\n\nSource: <url> --only -- .",
+	// modules.txt and site.toml at the site branch's start.
+	"git cat-file --batch",
+	"git rev-parse --show-prefix",
+	"git config -z --get-regexp " + replayConfigKeys,
+	"git var GIT_COMMITTER_IDENT",
+	"git ls-tree -r -z <clone-head>",
+	"git cat-file --batch",
+	"git var GIT_AUTHOR_IDENT",
+	"git fast-import --done --quiet --force --date-format=raw",
+	"git var GIT_AUTHOR_IDENT",
+	"git rev-parse --verify --quiet refs/weg/replay/<pid>^{commit}",
 	"git rev-parse --verify --quiet HEAD^{commit}",
-	"git diff --name-only -z --relative --diff-filter=D <clone-head> <pull-head> -- .",
+	"git merge-base --is-ancestor <pull-head> <clone-head>",
+	"git diff --name-only -z --relative <clone-head>...<pull-head> -- .",
+	"git rev-parse --show-toplevel --show-prefix",
+	"git status --porcelain=v1 -z --untracked-files=all --no-renames -- .weg/site.toml " + calcCode,
+	"git merge-base --is-ancestor <clone-head> <pull-head>",
+	"git update-ref -m weg: replay 2 commits refs/heads/weg/site/site <pull-head> <clone-head>",
+	"git update-ref -d refs/weg/replay/<pid>",
+	"git rev-parse --verify --quiet HEAD^{commit}",
+	"git merge --quiet --no-edit --no-verify --no-gpg-sign --no-autostash --ff refs/heads/weg/site/site",
 }
+
+// zeroOID is the all-zero object ID that makes git update-ref create a ref.
+const zeroOID = "0000000000000000000000000000000000000000"
+
+// replayConfigKeys is the pattern of the commit config the replay reads.
+const replayConfigKeys = `^(commit\.cleanup|core\.commentchar|core\.commentstring|i18n\.commitencoding|core\.filemode)$`
 
 // The event lines are what lines renders.
 var wantCloneEvents = []string{
@@ -314,9 +379,7 @@ var wantCloneEvents = []string{
 	"4 fetched version records =1",
 	"0 Reconstructing history...",
 	"0 Fetching user information...",
-	"0 Reconstructed 1 commits from version history",
-	"0 Initializing workspace...",
-	"0 Workspace initialized",
+	"0 Reconstructed 2 commits from version history",
 	"0 ",
 	"0 Cloned to <dir>/",
 	"0 ",

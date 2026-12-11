@@ -60,6 +60,14 @@ func (g Git) Output(ctx context.Context, dir string, args ...string) ([]byte, er
 	return g.output(ctx, g.cmd(dir, args...))
 }
 
+// outputEnv is Output with env added to the command's environment, where
+// a later entry overrides an earlier one of the same name.
+func (g Git) outputEnv(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
+	c := g.cmd(dir, args...)
+	c.Env = append(c.Env, env...)
+	return g.output(ctx, c)
+}
+
 // Input runs a git command in dir with stdin as its standard input and
 // returns its standard output.
 func (g Git) Input(ctx context.Context, dir string, stdin io.Reader, args ...string) ([]byte, error) {
@@ -96,9 +104,21 @@ func failure(args []string, out string, err error) error {
 // some commands (git rm) add the current directory as a pathspec of their
 // own and then refuse --pathspec-from-file.
 func (g Git) RunPaths(ctx context.Context, dir string, paths []string, args ...string) error {
+	top, prefix, err := g.workTree(ctx, dir)
+	if err != nil {
+		return err
+	}
+	c := g.cmd(top, append(args, "--pathspec-from-file=-", "--pathspec-file-nul")...)
+	c.Stdin = strings.NewReader(strings.Join(prefixed(prefix, paths), "\x00"))
+	return g.run(ctx, c)
+}
+
+// workTree returns the top of dir's work tree and dir's place in it, ""
+// or ending in "/".
+func (g Git) workTree(ctx context.Context, dir string) (string, string, error) {
 	out, err := g.r.Output(ctx, g.cmd(dir, "rev-parse", "--show-toplevel", "--show-prefix"))
 	if err != nil {
-		return errs.Failure(errs.CodeGit, "git rev-parse failed: could not locate the work tree of "+dir, err)
+		return "", "", errs.Failure(errs.CodeGit, "git rev-parse failed: could not locate the work tree of "+dir, err)
 	}
 	// --show-prefix prints an empty line at the top of the work tree.
 	lines := strings.SplitN(strings.TrimRight(string(out), "\n"), "\n", 2)
@@ -106,13 +126,17 @@ func (g Git) RunPaths(ctx context.Context, dir string, paths []string, args ...s
 	if len(lines) == 2 {
 		prefix = lines[1]
 	}
+	return top, prefix, nil
+}
+
+// prefixed returns paths (relative to dir) relative to the top of the work
+// tree, given dir's prefix there.
+func prefixed(prefix string, paths []string) []string {
 	full := make([]string, len(paths))
 	for i, p := range paths {
 		full[i] = prefix + filepath.ToSlash(p)
 	}
-	c := g.cmd(top, append(args, "--pathspec-from-file=-", "--pathspec-file-nul")...)
-	c.Stdin = strings.NewReader(strings.Join(full, "\x00"))
-	return g.run(ctx, c)
+	return full
 }
 
 // Head returns the commit HEAD points at, or "" for an unborn branch.
@@ -144,8 +168,8 @@ func (g Git) HasStaged(ctx context.Context, dir string, paths ...string) (bool, 
 // CommitAuthored commits staged changes (only paths, when given) with an
 // optional author and date (any format git accepts; the committer date is
 // set to match). Hooks are skipped: these commits record the site's state,
-// and a workspace-collapse hook must not rewrite them. The author, date and
-// message travel joined to their option, so none of them can be read as one.
+// and a pre-commit hook must not rewrite them. The author, date and message
+// travel joined to their option, so none of them can be read as one.
 func (g Git) CommitAuthored(ctx context.Context, dir, author, date, msg string, paths ...string) error {
 	args := []string{"commit", "--quiet", "--no-verify"}
 	if author != "" {

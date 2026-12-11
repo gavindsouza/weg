@@ -1,0 +1,32 @@
+# A .weg/state.json the legacy engine wrote, with a string version, is
+# refused with a message that names weg init; nothing is applied.
+cd bench
+exits 1 weg sync
+! stdout .
+stderr 'written by the legacy engine'
+stderr 'weg init'
+exits 1 weg sync --json
+stderr '"code": ?"legacy_state"'
+! exists $CALLS/process-compose.log
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/assets/.keep --
+-- bench/.weg/state.json --
+{"version": "1", "frappe": "15"}

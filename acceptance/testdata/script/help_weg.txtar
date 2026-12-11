@@ -1,0 +1,178 @@
+# Help output of every command in this group is compared byte for byte with the
+# golden files below; regenerate with: go test ./acceptance -run TestScripts/help_ -update
+
+exec weg version --help
+cmp stdout version-help.golden
+! stderr .
+
+exec weg self --help
+cmp stdout self-help.golden
+! stderr .
+
+exec weg self install-tools --help
+cmp stdout self-install-tools-help.golden
+! stderr .
+
+exec weg self update --help
+cmp stdout self-update-help.golden
+! stderr .
+
+exec weg completion --help
+cmp stdout completion-help.golden
+! stderr .
+
+-- version-help.golden --
+Show the version of weg.
+
+Output: text by default, in the same form on a terminal or not. --json
+prints one object with version, commit, build_date, go_version and
+platform; --jq filters it. commit and build_date are empty strings when
+the build did not stamp them.
+
+Examples:
+  weg version
+  weg version --json
+  weg version --jq .version
+
+Usage:
+  weg version [flags]
+
+Flags:
+  -h, --help        help for version
+      --jq string   Filter the JSON version with a jq expression (implies --json)
+      --json        Print the version as JSON
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- self-help.golden --
+Manage the weg CLI tool and its system-level dependencies.
+
+update replaces a release build of weg with the latest release, after
+checking the download against the release checksums and, when gh is
+installed, its build provenance.
+
+install-tools installs the pinned devbox and uv into weg's own prefix. Nix
+is only checked: weg prints the command that installs it and never runs it.
+
+Examples:
+  weg self update --check
+  weg self install-tools
+
+Usage:
+  weg self [flags]
+  weg self [command]
+
+Available Commands:
+  install-tools Install the pinned devbox and uv
+  update        Update weg to the latest release
+
+Flags:
+  -h, --help   help for self
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+
+Use "weg self [command] --help" for more information about a command.
+-- self-install-tools-help.golden --
+Install the pinned devbox and uv that are missing.
+
+Each download is one pinned release archive, checked against its sha256
+before anything is written. Tools already installed are skipped, so the
+command is safe to run again. Nix is only checked: when it is missing,
+weg prints the command that installs it and never runs it.
+
+Every line goes to standard error; standard output stays empty. The exit
+code is 0 unless an install fails.
+
+Examples:
+  weg self install-tools
+
+Usage:
+  weg self install-tools [flags]
+
+Flags:
+  -h, --help   help for install-tools
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- completion-help.golden --
+Print the shell completion script for bash, zsh or fish.
+
+weg only prints the script; it writes no file. Load it from the shell's
+startup file.
+
+bash, which needs the bash-completion package; add to ~/.bashrc:
+  source <(weg completion bash)
+
+zsh, after compinit has run; add to ~/.zshrc:
+  source <(weg completion zsh)
+
+fish; add to ~/.config/fish/config.fish:
+  weg completion fish | source
+
+Completion reads only local files: site names come from the project's
+weg.toml or pyproject.toml, and nothing reaches the network or a site.
+
+Examples:
+  weg completion bash
+  weg completion fish | source
+
+Usage:
+  weg completion <bash|zsh|fish> [flags]
+
+Flags:
+  -h, --help   help for completion
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- self-update-help.golden --
+Replace this weg with the latest release, once the release is proven intact.
+
+weg contacts GitHub only: the GitHub API, with no credentials, to find the
+latest release, and that release's downloads. It sends no telemetry.
+
+The archive is always checked against the release's sha256 checksums file
+before anything is written. The checksum proves an intact download, not
+its origin. When gh, the GitHub CLI, is installed, weg also runs
+gh attestation verify to check the release's build provenance, bound to
+the release workflow at the exact tag; without gh that check is skipped
+and the output says so. --verify-attestation makes it required.
+
+weg refuses (exit 3) a weg built from source, one installed by Nix or a
+package manager, and one in a directory it cannot write; each refusal
+names the command that updates that install. The old binary is kept until
+the new one runs weg version successfully, and is put back otherwise.
+
+Progress goes to standard error; the result goes to standard output.
+--json prints one object with current, latest, update_available, updated,
+path, checksum (verified or not_checked) and attestation (verified,
+skipped or not_checked); --jq filters it.
+
+Examples:
+  weg self update --check
+  weg self update
+  weg self update --verify-attestation
+  weg self update --check --jq .update_available
+
+Usage:
+  weg self update [flags]
+
+Flags:
+      --check                Report whether a newer release exists; change nothing
+  -h, --help                 help for update
+      --jq string            Filter the JSON result with a jq expression (implies --json)
+      --json                 Print the result as JSON
+      --verify-attestation   Require the release's provenance attestation to verify; fails when gh is missing
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)

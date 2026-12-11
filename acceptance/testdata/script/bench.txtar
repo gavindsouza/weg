@@ -1,21 +1,23 @@
-# bench passes its arguments to Frappe's bench unchanged: the tool's output
-# reaches stdout and its exit code becomes weg's.
-env FAKE_BENCH_STDOUT=$WORK/bench-version.txt
+# bench hands its arguments to Frappe's bench_helper in the bench's Python
+# and its exit code becomes weg's.
+chmod 755 bench/env/bin/python
 cd bench
 exits 0 weg bench --version
 stdout '^5\.25\.0$'
-grep '^bench --version$' $CALLS/bench.log
+grep '"frappe","--version"\]$' $CALLS/argv.json
 
-env FAKE_BENCH_EXIT=3
+env FAKE_EXIT=3
 exits 3 weg bench x
-grep '^bench x$' $CALLS/bench.log
+grep '"frappe","x"\]$' $CALLS/argv.json
 
--- bench-version.txt --
-5.25.0
+-- bench/env/bin/python --
+#!/bin/sh
+printf '%s\n' "$WEG_FRAPPE_ARGV" >"$CALLS/argv.json"
+case "$WEG_FRAPPE_ARGV" in
+  *--version*) echo 5.25.0 ;;
+esac
+exit "${FAKE_EXIT:-0}"
 -- bench/weg.toml --
-[bench]
-name = "bench"
-
 [frappe]
 version = "15"
 database = "mariadb"

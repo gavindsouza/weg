@@ -1,0 +1,38 @@
+# The Quickstart in docs/push.md, step by step: clone a site, read the
+# history, edit a Server Script, see what a push would send, push it.
+site-seed 'Server Script' 'Greet' greet.json
+
+# 1. Clone the site into a new export.
+exec weg remote clone $SITE export --api-key k --api-secret s --non-interactive
+
+# 2. Every commit names the files it changed.
+exec git -C export log --stat
+stdout 'custom/server_script/greet\.py'
+
+# 3. Edit the Server Script's code and commit it.
+replace export/custom/server_script/greet.py hello pushed
+exec git -C export commit -q -am 'greet: say pushed'
+
+# 4. A dry run lists what the push would send, and sends nothing.
+cd export
+exits 0 weg remote push --dry-run
+stdout '^would update +Server Script Greet$'
+site-get 'Server Script' 'Greet' script
+stdout 'hello'
+site-requests
+! stdout '^PUT '
+
+# 5. The push sends it.
+exits 0 weg remote push
+stdout '^updated +Server Script Greet$'
+site-get 'Server Script' 'Greet' script
+stdout 'pushed'
+
+-- greet.json --
+{
+  "script_type": "API",
+  "api_method": "greet",
+  "module": "Custom",
+  "disabled": 0,
+  "script": "frappe.response['message'] = 'hello'"
+}

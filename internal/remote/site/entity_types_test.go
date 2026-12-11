@@ -2,7 +2,7 @@ package site
 
 import "testing"
 
-func TestEntitySyncSettingsEnabled(t *testing.T) {
+func TestRegistryEnabled(t *testing.T) {
 	cases := []struct {
 		et  EntityType
 		set func(*EntitySyncSettings)
@@ -24,15 +24,15 @@ func TestEntitySyncSettingsEnabled(t *testing.T) {
 		{EntityDashboardChart, func(e *EntitySyncSettings) { e.DashboardChart = true }},
 	}
 	for _, c := range cases {
-		var only EntitySyncSettings
-		c.set(&only)
+		var only SiteConfig
+		c.set(&only.Sync.Entities)
 		for _, other := range cases {
-			if got, want := only.Enabled(other.et), other.et == c.et; got != want {
+			if got, want := Enabled(&only, other.et), other.et == c.et; got != want {
 				t.Errorf("with only %s on, Enabled(%s) = %v, want %v", c.et, other.et, got, want)
 			}
 		}
 	}
-	if (EntitySyncSettings{DocType: true}).Enabled("unknown") {
+	if Enabled(&SiteConfig{Sync: SyncSettings{Entities: EntitySyncSettings{DocType: true}}}, "unknown") {
 		t.Error("an unknown entity type must not be enabled")
 	}
 }

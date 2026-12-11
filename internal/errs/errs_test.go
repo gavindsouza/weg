@@ -21,6 +21,10 @@ func TestConstructors(t *testing.T) {
 		{"usage", Usage(CodeUsage, "bad flag"), CodeUsage, ExitUsage, "bad flag", nil},
 		{"refused", Refused(CodeNeedsPull, "pull first"), CodeNeedsPull, ExitRefused, "pull first", nil},
 		{"failure", Failure(CodeFailure, "write", cause), CodeFailure, ExitFailure, "write: disk full", cause},
+		{
+			"cause already in the message", Failure(CodeFrappeError, "Frappe error: disk full", cause),
+			CodeFrappeError, ExitFailure, "Frappe error: disk full", cause,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

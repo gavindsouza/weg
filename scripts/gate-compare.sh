@@ -16,6 +16,9 @@
 # A component may gain a dependency on a component that is new in HEAD only
 # when everything the new component may reach, following other new
 # components, was already within the depending component's reach at base.
+# A component that listed a component with anyProjectDeps at base could
+# already reach every project package, so for it only the new component's
+# own flags and vendor use are judged.
 set -euo pipefail
 export LC_ALL=C
 
@@ -313,7 +316,12 @@ contained() {
 		<(DEP="$e" list "$h" '(.deps[strenv(DEP)].mayDependOn // [])[]') \
 		<(DEP="$c" list "$b" '(.deps[strenv(DEP)].mayDependOn // [])[]'))
 	for d in "${more[@]}"; do
-		if known_component "$b" "$d" || ! known_component "$h" "$d"; then
+		if known_component "$b" "$d"; then
+			[[ -n "$any_reach" ]] && continue
+			reach="$d"
+			return 1
+		fi
+		if ! known_component "$h" "$d"; then
 			reach="$d"
 			return 1
 		fi
@@ -333,9 +341,16 @@ contained() {
 # in mayDependOn when it reaches nothing <c> could not reach at base; any
 # other gained entry loosens the layer map.
 gained_dep() {
-	local b="$1" h="$2" c="$3" x="$4" e="$5" reach=''
+	local b="$1" h="$2" c="$3" x="$4" e="$5" reach='' any_reach='' d
 	local -A seen=()
 	if [[ "$x" == mayDependOn ]] && ! known_component "$b" "$e" && known_component "$h" "$e"; then
+		# contained reads any_reach through dynamic scope.
+		while IFS= read -r d; do
+			if [[ "$(DEP="$d" yq -r '.deps[strenv(DEP)].anyProjectDeps' "$b")" == true ]]; then
+				any_reach="$d"
+				break
+			fi
+		done < <(DEP="$c" list "$b" '(.deps[strenv(DEP)].mayDependOn // [])[]')
 		if ! contained "$b" "$h" "$c" "$e"; then
 			violation ".go-arch-lint.yml: component $c $x gained $e ($e reaches $reach, which $c may not)"
 		fi

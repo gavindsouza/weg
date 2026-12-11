@@ -122,3 +122,72 @@ func TestFakeVerify(t *testing.T) {
 		t.Errorf("Verify reported %q, want only the git fetch stub", r.errors)
 	}
 }
+
+func TestFakeStream(t *testing.T) {
+	t.Parallel()
+	f := &Fake{}
+	f.Register(`^git rev-parse`, "abc\n", 0)
+	f.Register(`^git fast-import`, "imported\n", 0)
+	ctx := t.Context()
+	if _, err := f.Output(ctx, Cmd{Name: "git", Args: []string{"rev-parse", "HEAD"}}); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	s, err := f.Stream(ctx, Cmd{Name: "git", Args: []string{"fast-import", "--quiet"}, Stdout: &out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, chunk := range []string{"blob\n", "data 0\n"} {
+		if _, err := s.Write([]byte(chunk)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out.String() != "" {
+		t.Errorf("stdout written before Close: %q", out.String())
+	}
+	if err := s.Close(); err != nil || out.String() != "imported\n" {
+		t.Errorf("Close = %v, stdout %q", err, out.String())
+	}
+	if got := string(f.StreamInput(1)); got != "blob\ndata 0\n" {
+		t.Errorf("StreamInput(1) = %q", got)
+	}
+	if got := f.StreamInput(0); got != nil {
+		t.Errorf("StreamInput of an Output call = %q, want nil", got)
+	}
+	if calls := f.Calls(); len(calls) != 2 || calls[1].Args[0] != "fast-import" {
+		t.Errorf("Calls = %+v", calls)
+	}
+	f.Verify(t)
+}
+
+func TestFakeStreamUnmatched(t *testing.T) {
+	t.Parallel()
+	f := &Fake{}
+	s, err := f.Stream(t.Context(), Cmd{Name: "git", Args: []string{"fast-import"}})
+	if err == nil || s != nil || !strings.Contains(err.Error(), `"git fast-import"`) {
+		t.Errorf("Stream = %v, %v; want an error naming the command", s, err)
+	}
+	if len(f.Calls()) != 1 {
+		t.Errorf("unmatched Stream was not recorded: %d", len(f.Calls()))
+	}
+}
+
+func TestFakeStreamFailure(t *testing.T) {
+	t.Parallel()
+	f := &Fake{}
+	f.Register(`^git fast-import`, "", 128)
+	s, err := f.Stream(t.Context(), Cmd{Name: "git", Args: []string{"fast-import"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Write([]byte("malformed\n")); err != nil {
+		t.Fatal(err)
+	}
+	var ee *ExitError
+	if err := s.Close(); !errors.As(err, &ee) || ee.Code != 128 || ee.Name != "git" {
+		t.Errorf("Close = %v, want *ExitError git/128", err)
+	}
+	if got := string(f.StreamInput(0)); got != "malformed\n" {
+		t.Errorf("StreamInput(0) = %q", got)
+	}
+}

@@ -1,0 +1,100 @@
+# Dropping a site is destructive: off a terminal without --destroy it exits
+# 3 and changes nothing. With --destroy it drops the site, and weg.toml and
+# the state forget it. sync would only have kept it.
+chmod 755 bench/env/bin/python
+chmod 755 bench/.devbox/nix/profile/default/bin/mariadb-admin
+cd bench
+exits 3 weg site drop site2.localhost
+! stdout .
+stderr '\-\-destroy'
+cmp weg.toml weg.toml.before
+cmp .weg/state.json state.before
+exists sites/site2.localhost/site_config.json
+
+exits 0 weg site drop site2.localhost --destroy --no-backup
+! stdout .
+! exists sites/site2.localhost
+! grep 'site2' .weg/state.json
+! grep 'site2' weg.toml
+grep 'drop-site' $CALLS/argv.log
+
+exits 0 weg stop
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+
+[[sites]]
+name = "site2.localhost"
+apps = ["frappe"]
+-- bench/weg.toml.before --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+
+[[sites]]
+name = "site2.localhost"
+apps = ["frappe"]
+-- bench/.weg/state.json --
+{
+  "version": 1,
+  "frappe": "15",
+  "sites": ["site1.localhost", "site2.localhost"]
+}
+-- bench/state.before --
+{
+  "version": 1,
+  "frappe": "15",
+  "sites": ["site1.localhost", "site2.localhost"]
+}
+-- bench/env/pyvenv.cfg --
+home = /usr/bin
+version = 3.11.0
+-- bench/env/bin/python --
+#!/bin/sh
+printf '%s\n' "$WEG_FRAPPE_ARGV" >>"$CALLS/argv.log"
+case "$WEG_FRAPPE_ARGV" in
+*'"drop-site"'*)
+  rest=${WEG_FRAPPE_ARGV#*'"drop-site","'}
+  site=${rest%%'"'*}
+  sites=${WEG_FRAPPE_ARGV#'["'}
+  sites=${sites%%'"'*}
+  rm -rf "$sites/$site"
+  ;;
+esac
+exit 0
+-- bench/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/site2.localhost/site_config.json --
+{"db_name": "site2"}
+-- bench/sites/assets/.keep --

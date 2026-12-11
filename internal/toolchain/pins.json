@@ -1,0 +1,52 @@
+{
+  "devbox": {
+    "version": "0.23.0",
+    "assets": {
+      "linux/amd64": {
+        "url": "https://github.com/jetify-com/devbox/releases/download/0.23.0/devbox_0.23.0_linux_amd64.tar.gz",
+        "sha256": "c6a853f6b7b4bb3d575299528459a534d5a70fa5ff84210c39dfc1899c32a108",
+        "member": "devbox"
+      },
+      "linux/arm64": {
+        "url": "https://github.com/jetify-com/devbox/releases/download/0.23.0/devbox_0.23.0_linux_arm64.tar.gz",
+        "sha256": "9428ae5c91292aff8800bc8effa2fb94b51ce0e8a6226ffb61e62431a23aa901",
+        "member": "devbox"
+      },
+      "darwin/amd64": {
+        "url": "https://github.com/jetify-com/devbox/releases/download/0.23.0/devbox_0.23.0_darwin_amd64.tar.gz",
+        "sha256": "f3ebf482a23946bff5671dcb5025fa1cd30a98015dcbe99682970084ac94f8c1",
+        "member": "devbox"
+      },
+      "darwin/arm64": {
+        "url": "https://github.com/jetify-com/devbox/releases/download/0.23.0/devbox_0.23.0_darwin_arm64.tar.gz",
+        "sha256": "97c627576b5faf79e850669b3c90594633709c1f95924da7adf96e3b2fae245c",
+        "member": "devbox"
+      }
+    }
+  },
+  "uv": {
+    "version": "0.13.10",
+    "assets": {
+      "linux/amd64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-unknown-linux-gnu.tar.gz",
+        "sha256": "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c",
+        "member": "uv-x86_64-unknown-linux-gnu/uv"
+      },
+      "linux/arm64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-aarch64-unknown-linux-gnu.tar.gz",
+        "sha256": "14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2",
+        "member": "uv-aarch64-unknown-linux-gnu/uv"
+      },
+      "darwin/amd64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-apple-darwin.tar.gz",
+        "sha256": "153e03197588204c04fc4c81cc4bafbfa4280222a385e4ee36a87aeec0ae63b4",
+        "member": "uv-x86_64-apple-darwin/uv"
+      },
+      "darwin/arm64": {
+        "url": "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-aarch64-apple-darwin.tar.gz",
+        "sha256": "e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a8639958d",
+        "member": "uv-aarch64-apple-darwin/uv"
+      }
+    }
+  }
+}
