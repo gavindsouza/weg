@@ -93,6 +93,8 @@ nix develop -c scripts/real-frappe-new.sh
 
 Each takes an optional weg binary as its argument; `real-frappe.sh` also takes `--compare-with <reference-binary>`.
 
+When `REAL_FRAPPE_GITHUB_TOKEN` is set (CI passes `github.token`), the container's Nix gets it as a github.com access token through `NIX_CONFIG`, so devbox's GitHub lookups are not rate limited; unset, nothing is passed.
+
 * **Disk.** A run needs 12 GB free on `/home` and refuses to start with less. It stops and removes its container when free space falls under 6 GB, and reports the least it saw.
 * **Isolation.** Each run is a compose project named `wegv2-<name>-<random>` with no published ports, so it cannot reach or clash with anything on the host.
 * **Clean-up.** On exit the script removes its project with its volumes, and the base image when the run pulled it. Images it did not pull stay.
