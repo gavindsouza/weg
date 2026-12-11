@@ -1,0 +1,42 @@
+# db query sends the SQL to the helper as data, read-only by default. Rows
+# print as a header and tab-separated lines, or as JSON objects with --json,
+# and stderr stays empty.
+chmod 755 bench/env/bin/python
+cd bench
+exits 0 weg db query 'SELECT name, enabled FROM tabUser' --site site1.localhost
+stdout '^name\tenabled$'
+stdout '^Administrator\t1$'
+stdout '^Guest\t0$'
+! stderr .
+grep '"verb":"query"' $CALLS/request.json
+grep '"site":"site1.localhost"' $CALLS/request.json
+grep '"sql":"SELECT name, enabled FROM tabUser"' $CALLS/request.json
+grep '"write":false' $CALLS/request.json
+
+exits 0 weg db query 'SELECT name, enabled FROM tabUser' --json
+stdout '"name": "Guest"'
+stdout '"enabled": 1'
+! stderr .
+
+-- bench/env/bin/python --
+#!/bin/sh
+cat >"$CALLS/request.json"
+printf '%s\n' '{"ok":true,"channel":"fd3","data":{"columns":["name","enabled"],"rows":[["Administrator",1],["Guest",0]]}}' >&3
+-- bench/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

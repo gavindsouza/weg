@@ -1,0 +1,22 @@
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        frappe_version: [version-15, version-16, develop]
+        include:
+          - frappe_version: version-15
+            python_version: '3.11'
+            node_version: 18
+          - frappe_version: version-16
+            python_version: '3.14'
+            node_version: 24
+          - frappe_version: develop
+            python_version: '3.14'
+            node_version: 24
+    services:
+      mariadb:
+        image: mariadb:11.8
+      redis-cache:
+        image: redis:alpine

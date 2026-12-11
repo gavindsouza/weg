@@ -5,76 +5,105 @@ on:
     branches: [main]
   pull_request:
 
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  format:
-    name: Format
-    runs-on: ubuntu-latest
+  check:
+    name: check (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.27"
+          persist-credentials: false
+          fetch-depth: 0
 
-      - name: Check formatting
-        run: test -z "$(gofmt -l .)"
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          github_access_token: ${{ github.token }}
 
-  lint:
-    name: Lint
-    runs-on: ubuntu-latest
+      - name: Check
+        run: nix develop -c make check
+
+  # Fails when the pull request, or the push, loosens a gate against what
+  # it lands on. Needs the full history to find the merge base.
+  gates:
+    name: gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.27"
+          persist-credentials: false
+          fetch-depth: 0
 
-      - name: Vet
-        run: go vet ./...
-
-      - name: Output package lint
-        run: bash scripts/check-output-usage.sh
-
-  test:
-    name: Test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
         with:
-          go-version: "1.27"
+          github_access_token: ${{ github.token }}
 
-      - name: Test
-        run: go test -race ./...
-
-  vuln:
-    name: Vulnerability check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: "1.27"
-
-      - name: Run govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
-
-  build:
-    name: Build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: "1.27"
-
-      - name: Build
-        run: go build -o weg .
-
-      - name: Cross-compile (darwin)
+      - name: Compare gates with the base
         env:
-          GOOS: darwin
-        run: go build ./...
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            base="origin/$BASE_REF"
+          elif [ -z "$(printf '%s' "$BEFORE" | tr -d 0)" ]; then
+            echo "No earlier commit to compare with: the push created the branch."
+            exit 0
+          else
+            base="$BEFORE"
+          fi
+          nix develop -c scripts/gate-compare.sh "$base"
+
+  macos:
+    name: build and test (macos, non-blocking)
+    runs-on: macos-15
+    continue-on-error: true
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          github_access_token: ${{ github.token }}
+
+      - name: Build and test
+        run: nix develop -c make build test
+
+  # Builds the release targets without publishing, and checks the Linux
+  # binary is static.
+  snapshot:
+    name: snapshot build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          github_access_token: ${{ github.token }}
+
+      - name: Build the release targets
+        run: |
+          nix develop -c goreleaser build --snapshot --clean
+          file dist/weg_linux_amd64_v1/weg | grep -q 'statically linked'

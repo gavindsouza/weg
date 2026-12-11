@@ -1,0 +1,21 @@
+# Cloning a site writes its Server Script into a git-backed export and
+# commits it, its script in a sibling file.
+site-seed 'Server Script' 'Greet' greet.json
+exec weg remote clone $SITE export --api-key k --api-secret s --non-interactive
+exists export/custom/server_script/greet.json
+grep '"api_method": "greet"' export/custom/server_script/greet.json
+! grep 'hello' export/custom/server_script/greet.json
+exists export/custom/server_script/greet.py
+grep 'hello' export/custom/server_script/greet.py
+exists export/.weg/site.toml
+exec git -C export log --oneline
+stdout '^[0-9a-f]+ '
+
+-- greet.json --
+{
+  "script_type": "API",
+  "api_method": "greet",
+  "module": "Custom",
+  "disabled": 0,
+  "script": "frappe.response['message'] = 'hello'"
+}

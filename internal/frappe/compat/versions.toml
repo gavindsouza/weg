@@ -1,0 +1,78 @@
+# Toolchain per supported Frappe major. This is the only place version
+# literals live; internal/frappe/compat/literals_test.go rejects them elsewhere.
+#
+# The Python and Node values are checked against each branch's
+# pyproject.toml and package.json (testdata/frappe). v16 uses yarn 1, as the
+# phase 0 spike found. v13 and v14 are dropped; develop is best-effort and
+# resolves to the newest profile (see Resolve).
+
+[frappe.15]
+branch = "version-15"
+python = "3.11"
+node = "20"            # engines allow 18+, v15 defaults to 20
+# The devbox spec for Node. nixpkgs marked Node 20 end of life after
+# 20.20.1, and builds of a package marked insecure are not in the binary
+# cache: nodejs@20 resolves to 20.20.2 and compiles Node from source. 20.20.1
+# is the last one the cache holds.
+node_devbox = "20.20.1"
+package_manager = "yarn"
+package_manager_version = "1"
+mariadb = "10.6"
+redis = "6.2"
+wkhtmltopdf = "0.12.6"
+
+[frappe.16]
+branch = "version-16"
+python = "3.14"
+node = "24"
+node_devbox = "24"
+package_manager = "yarn"
+package_manager_version = "1"
+mariadb = "10.11"
+redis = "7"
+wkhtmltopdf = "0.12.6"
+
+# The first Frappe version with each optional feature. Flow (the Flow Agent,
+# Tool, Trigger and Skill doctypes) first shipped in v16.60.0; v16.56.0 has
+# none and no v16.57 to v16.59 tags exist (ADR 0013). A site's own answer
+# decides whether it has a feature; this records the minimum for docs and
+# test selection.
+[features]
+flow = "16.60.0"
+
+# The MariaDB versions a Frappe major's setup_db accepts without a warning,
+# recorded only where its code states them: v16 warns outside 10.6 to 11.8
+# (ADR 0014).
+[mariadb_supported]
+16 = ">=10.6,<11.9"
+
+# Devbox packages a Frappe major's Python dependencies need to build, by
+# their devbox names. Frappe 16 depends on mysqlclient, which has no Linux
+# wheel: uv builds it against MariaDB Connector/C, whose headers and
+# libmariadb.pc are in libmysqlclient's dev output, and pkg-config finds
+# them through PKG_CONFIG_PATH.
+[[python_build.16]]
+name = "pkg-config"
+version = "latest"
+
+[[python_build.16]]
+name = "libmysqlclient"
+version = "latest"
+outputs = ["out", "dev"]
+
+# Devbox package name for each tool.
+[devbox]
+python = "python"
+node = "nodejs"
+yarn = "yarn"
+mariadb = "mariadb"
+redis = "redis"
+wkhtmltopdf = "wkhtmltopdf-bin"
+process-compose = "process-compose"
+uv = "uv"
+
+# Versions of the tools every bench gets whatever its Frappe major. The
+# process-compose pin is the one ADR 0016 tested; uv has always been unpinned.
+[tools]
+process_compose = "1.124.0"
+uv = "latest"

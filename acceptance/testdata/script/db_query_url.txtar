@@ -1,0 +1,35 @@
+# Contract: db query is local only. --url is a usage error (exit 2) that
+# never reaches the site or the bench's Python.
+chmod 755 bench/env/bin/python
+cd bench
+exits 2 weg db query 'SELECT 1' --url $SITE
+stderr 'url'
+! exists $CALLS/python.log
+site-requests
+! stdout .
+
+-- bench/env/bin/python --
+#!/bin/sh
+printf '%s\n' "$*" >>"$CALLS/python.log"
+printf '%s\n' '[]'
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

@@ -1,0 +1,4 @@
+pre-push:
+  commands:
+    check:
+      run: nix develop -c make check

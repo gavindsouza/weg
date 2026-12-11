@@ -1,0 +1,241 @@
+# Strict lint for every path. The generated blocks mirror legacy.txt, which
+# is empty, so no path is exempt. Run through make check.
+version: "2"
+
+run:
+  tests: true
+  timeout: 5m
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  # Only the linters listed below run. varnamelen stays off (decision 13).
+  # depguard and forbidigo confine side effects to their named packages;
+  # .go-arch-lint.yml holds the layer map between project packages.
+  default: none
+  enable:
+    - asasalint
+    - bidichk
+    - bodyclose
+    - contextcheck
+    - copyloopvar
+    - depguard
+    - durationcheck
+    - errcheck
+    - errchkjson
+    - errorlint
+    - exhaustive
+    - fatcontext
+    - forbidigo
+    - funlen
+    - gocheckcompilerdirectives
+    - gocognit
+    - gocyclo
+    - gosec
+    - govet
+    - ineffassign
+    - lll
+    - misspell
+    - nestif
+    - nilerr
+    - nilnil
+    - noctx
+    - nolintlint
+    - reassign
+    - staticcheck
+    - thelper
+    - tparallel
+    - unconvert
+    - unparam
+    - unused
+    - usestdlibvars
+    - usetesting
+    - wastedassign
+    - wrapcheck
+
+  settings:
+    # Each rule denies an import everywhere except the package that owns it.
+    # Paths are absolute, hence the **/ prefixes.
+    depguard:
+      rules:
+        process:
+          files: ["$all", "!**/internal/run/**"]
+          deny:
+            - pkg: os/exec
+              desc: start processes through internal/run
+        cobra:
+          files: ["$all", "!**/internal/cli/**"]
+          deny:
+            - pkg: github.com/spf13/cobra
+              desc: commands are built in internal/cli
+            - pkg: github.com/spf13/pflag
+              desc: flags are defined in internal/cli
+        yaml:
+          files: ["$all", "!**/internal/files/compose/**"]
+          deny:
+            - pkg: gopkg.in/yaml.v3
+              desc: YAML is read and written by internal/files/compose
+            - pkg: go.yaml.in/yaml
+              desc: YAML is read and written by internal/files/compose
+            - pkg: sigs.k8s.io/yaml
+              desc: YAML is read and written by internal/files/compose
+        toml:
+          # compat decodes only its embedded, read-only versions.toml.
+          files: ["$all", "!**/internal/files/**", "!**/internal/project/**", "!**/internal/frappe/compat/**"]
+          deny:
+            - pkg: github.com/BurntSushi/toml
+              desc: TOML is read and written by internal/files and internal/project
+            - pkg: github.com/pelletier/go-toml
+              desc: TOML is read and written by internal/files and internal/project
+        http:
+          # net/http is a prefix match, so it also denies net/http/httptest.
+          files:
+            - "$all"
+            - "!$test"
+            - "!**/internal/remote/site/**"
+            - "!**/internal/toolchain/**"
+            - "!**/internal/selfupdate/**"
+          deny:
+            - pkg: net/http
+              desc: HTTP belongs to internal/remote/site, internal/toolchain and internal/selfupdate
+        keyring:
+          files: ["$all", "!**/internal/creds/**"]
+          deny:
+            - pkg: github.com/zalando/go-keyring
+              desc: the keyring is reached through internal/creds
+        terminal:
+          files: ["$all", "!**/internal/iostreams/**"]
+          deny:
+            - pkg: golang.org/x/term
+              desc: terminal detection belongs to internal/iostreams
+        jq:
+          files: ["$all", "!**/internal/result/**"]
+          deny:
+            - pkg: github.com/itchyny/gojq
+              desc: --jq is evaluated by internal/result
+    # Each msg is matched by the path exclusions below, so keep them stable.
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: write through iostreams
+        - pattern: ^os\.(Stdin|Stdout|Stderr)$
+          msg: standard streams belong to iostreams
+        - pattern: ^os\.Exit$
+          msg: only main and iostreams exit
+        - pattern: ^(os\.StartProcess|syscall\.(Exec|ForkExec|StartProcess))$
+          msg: start processes through internal/run
+        - pattern: ^os\.(WriteFile|Create|CreateTemp|OpenFile|Rename|Remove|RemoveAll|Mkdir|MkdirAll|MkdirTemp|Chmod|Chown|Lchown|Chtimes|Symlink|Link|Truncate)$
+          msg: file writes go through fsutil or files/*
+    errcheck:
+      check-type-assertions: true
+    exhaustive:
+      # This golangci-lint names the map-literal check "mapliteral".
+      check:
+        - switch
+        - mapliteral
+      default-signifies-exhaustive: false
+    funlen:
+      lines: 60
+      statements: 40
+      ignore-comments: true
+    gocognit:
+      min-complexity: 15
+    gocyclo:
+      min-complexity: 15
+    nestif:
+      min-complexity: 4
+    lll:
+      line-length: 120
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+      allow-unused: false
+    wrapcheck:
+      # Errors from this module pass through unwrapped; errors crossing in
+      # from any other package must be wrapped with context.
+      ignore-package-globs:
+        - github.com/gavindsouza/weg/*
+    gosec:
+      config:
+        # Project directories are created 0755 as before.
+        G301: "0755"
+    staticcheck:
+      checks:
+        - all
+
+  exclusions:
+    rules:
+      # Table-driven tests run long and return fixture errors as they are.
+      - path: _test\.go$
+        linters:
+          - funlen
+          - gocognit
+          - wrapcheck
+      # Tests read fixtures by variable path and write scratch files in
+      # t.TempDir with default permissions.
+      - path: _test\.go$
+        linters:
+          - gosec
+        text: G304|G306
+      # run is the one place that starts processes, and it always receives
+      # argv, never a shell string.
+      - path: ^internal/run/
+        linters:
+          - gosec
+        text: G204
+      # These packages exist to read user-named files.
+      - path: ^internal/(fsutil|files/)
+        linters:
+          - gosec
+        text: G304
+      # iostreams owns the standard streams, printing and the exit path.
+      - path: ^internal/iostreams/
+        linters:
+          - forbidigo
+        text: write through iostreams|standard streams|only main and iostreams exit
+      # main wires the standard streams into iostreams and sets the exit code.
+      - path: ^main\.go$
+        linters:
+          - forbidigo
+        text: standard streams|only main and iostreams exit
+      # testscript commands are process entry points: the test binary runs
+      # as weg and each fake tool, and each must set its exit status.
+      - path: ^acceptance/.*_test\.go$
+        linters:
+          - forbidigo
+        text: only main and iostreams exit
+      # These packages own writes to the file system.
+      - path: ^internal/(fsutil|files/.+|remote/export|remote/gitx)/
+        linters:
+          - forbidigo
+        text: file writes go through
+      # Tests write their fixtures directly.
+      - path: _test\.go$
+        linters:
+          - forbidigo
+        text: file writes go through
+    paths:
+      # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
+      []
+      # END GENERATED legacy paths
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/gavindsouza/weg
+  exclusions:
+    paths:
+      # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
+      []
+      # END GENERATED legacy paths

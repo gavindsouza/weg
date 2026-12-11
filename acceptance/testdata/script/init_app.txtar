@@ -1,0 +1,36 @@
+# init adopts an app repository an older weg set up. Replacing its
+# [tool.weg.dev] needs agreement: off a terminal without --yes it exits 3,
+# shows the diff on stderr and leaves pyproject.toml as it was.
+cd my-app
+cp pyproject.toml ../pyproject.before
+exits 3 weg init --no-sync
+! stdout .
+stderr '--- pyproject.toml'
+stderr '-\[tool\.weg\.dev\]'
+stderr '--yes'
+cmp pyproject.toml ../pyproject.before
+! exists .gitignore
+
+# With --yes it rewrites [tool.weg] and adds the anchored ignore lines.
+exits 0 weg init --yes --no-sync
+! stdout .
+stderr 'Replaced \[tool\.weg\] in pyproject\.toml'
+grep 'version = "15"' pyproject.toml
+! grep '\[tool\.weg\.dev\]' pyproject.toml
+grep '^/\.weg/bench/$' .gitignore
+grep '^/\.weg/state\.json$' .gitignore
+
+-- my-app/pyproject.toml --
+[project]
+name = "my-app"
+version = "0.0.1"
+
+[tool.weg.compatibility]
+frappe = ["15", "16"]
+databases = ["mariadb"]
+
+[tool.weg.dev]
+frappe = "15"
+database = "mariadb"
+-- my-app/my_app/hooks.py --
+app_name = "my_app"

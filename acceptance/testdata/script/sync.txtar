@@ -1,0 +1,36 @@
+# sync --dry-run prints the plan on stdout and changes nothing: no tool that
+# installs or starts anything runs, and no state is written. The site has no
+# site_config.json yet, so the plan creates it; a site that already has one
+# is not created again.
+cd bench
+exits 0 weg sync --dry-run
+stdout 'Apps to install:'
+stdout '\+ frappe'
+stdout 'Sites to create:'
+stdout '\+ site1\.localhost'
+! exists .weg/state.json
+! exists $CALLS/devbox.log
+! exists $CALLS/uv.log
+! exists $CALLS/bench.log
+! exists $CALLS/process-compose.log
+! exists $CALLS/git.log
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/assets/.keep --

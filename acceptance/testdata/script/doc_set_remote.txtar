@@ -1,0 +1,14 @@
+# doc set --url sends the document's current modified when none is given:
+# a GET then a PUT, and the field changes on the site.
+site-seed ToDo x todo.json
+env WEG_API_KEY=k WEG_API_SECRET=s
+exits 0 weg doc set ToDo x status=Closed --url $SITE
+stdout '^x$'
+stderr 'Using http://127\.0\.0\.1'
+site-requests
+stdout '(?s)GET /api/resource/ToDo/x.*PUT /api/resource/ToDo/x'
+site-get ToDo x status
+stdout '^Closed$'
+
+-- todo.json --
+{"description": "Write the tests", "status": "Open"}

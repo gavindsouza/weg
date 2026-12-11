@@ -1,0 +1,51 @@
+# Sets up docs/demos/shell-access.tape: a bench whose Python answers the
+# helper's get, call and query requests on descriptor 3, as doc_get.txtar,
+# call.txtar and db_query.txtar do one at a time.
+chmod 755 bench/env/bin/python
+
+exec vhs $DEMOS/shell-access.tape
+cp shell-access.gif $DEMO_OUT/
+cp shell-access.txt $DEMO_TEXT/
+
+# The tape reached the helper with a read-only query.
+grep '"verb":"query"' $CALLS/request.json
+grep '"write":false' $CALLS/request.json
+
+-- bench/env/bin/python --
+#!/bin/sh
+req=$(cat)
+printf '%s\n' "$req" >"$CALLS/request.json"
+case "$req" in
+*'"verb":"get"'*)
+  printf '%s\n' '{"ok":true,"channel":"fd3","data":{"doctype":"ToDo","name":"TD-0001","status":"Open","priority":"High","allocated_to":"alice@example.com","description":"Check the v16 port"}}' >&3
+  ;;
+*'"verb":"call"'*)
+  printf '%s\n' '{"ok":true,"channel":"fd3","data":3}' >&3
+  ;;
+*'"verb":"query"'*)
+  printf '%s\n' '{"ok":true,"channel":"fd3","data":{"columns":["name","status","priority"],"rows":[["TD-0001","Open","High"],["TD-0002","Open","Medium"],["TD-0003","Closed","Low"]]}}' >&3
+  ;;
+esac
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --
+-- bench/devbox.json --
+{"packages": []}

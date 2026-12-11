@@ -1,0 +1,68 @@
+# weg.toml asks for Frappe 16 and the bench was built for 15: without
+# --allow-version-change sync prints the plan, names the flag, exits 3 and
+# changes nothing. No tool runs, git included, so no branch is fetched.
+cd bench
+exits 3 weg sync
+stdout 'Frappe version change 15 -> 16:'
+stdout '1\. stop-app-services: '
+stdout 'backup site1\.localhost: '
+stdout 'migrate site1\.localhost: '
+stderr 'changing Frappe from 15 to 16 cannot be undone by sync'
+stderr 'rerun with --allow-version-change'
+exits 3 weg sync --json
+stdout '"from": "15"'
+stdout '"to": "16"'
+stdout '"id": "switch:frappe"'
+stderr '"code": "needs_confirmation"'
+
+# A dry run prints the same plan, exits 0 and runs no check without the flag.
+exits 0 weg sync --dry-run
+stdout 'Frappe version change 15 -> 16:'
+stderr 'Dry run: nothing applied; the change needs --allow-version-change'
+
+cmp weg.toml weg.before
+cmp .weg/state.json state.before
+! exists $CALLS/devbox.log
+! exists $CALLS/uv.log
+! exists $CALLS/yarn.log
+! exists $CALLS/git.log
+! exists $CALLS/bench.log
+! exists $CALLS/process-compose.log
+
+-- bench/weg.toml --
+[frappe]
+version = "16"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/weg.before --
+[frappe]
+version = "16"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/.weg/state.json --
+{
+  "version": 1,
+  "frappe": "15"
+}
+-- bench/state.before --
+{
+  "version": 1,
+  "frappe": "15"
+}
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

@@ -1,0 +1,12 @@
+# -C is accepted ahead of a subcommand's help, and the help is printed on
+# stdout. The remote listing carries pull's one-line summary; pull's own help
+# leads with its long description.
+mkdir x
+exec weg -C $WORK/x remote pull --help
+stdout '^Fetch changes from the remote site and update local files\.$'
+stdout '^  weg remote pull \[flags\]$'
+! stderr .
+
+exec weg -C $WORK/x remote --help
+stdout '^  pull +Pull changes from the remote site$'
+! stderr .

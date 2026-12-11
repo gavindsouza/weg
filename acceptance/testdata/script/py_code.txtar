@@ -1,0 +1,31 @@
+# Contract: py takes inline code with -c, as python does, as well as a
+# file. The code travels in the helper's request, not on its command line.
+chmod 755 bench/env/bin/python
+cd bench
+exits 0 weg py --site site1.localhost -c 'print(frappe.local.site)'
+stdout '^site1\.localhost$'
+grep 'print\(frappe\.local\.site\)' $CALLS/python.log
+
+-- bench/env/bin/python --
+#!/bin/sh
+cat >>"$CALLS/python.log"
+echo site1.localhost
+printf '%s\n' '{"ok":true,"channel":"fd3","data":null}' >&3
+-- bench/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

@@ -1,0 +1,91 @@
+{
+  "bench": "$TMP/bench",
+  "frappe": "16",
+  "steps": [],
+  "kept": [
+    {
+      "kind": "site",
+      "name": "old.localhost",
+      "command": "weg site drop old.localhost"
+    }
+  ],
+  "version_change": {
+    "from": "15",
+    "to": "16",
+    "steps": [
+      {
+        "id": "stop-app-services",
+        "kind": "stop-app-services",
+        "reason": "web, workers, scheduler, socketio and the asset watcher stop; MariaDB and Redis stay up"
+      },
+      {
+        "id": "backup:one.localhost",
+        "kind": "backup",
+        "target": "one.localhost",
+        "reason": "a backup with files into .weg/backups/one.localhost/ before anything changes"
+      },
+      {
+        "id": "backup:two.localhost",
+        "kind": "backup",
+        "target": "two.localhost",
+        "reason": "a backup with files into .weg/backups/two.localhost/ before anything changes"
+      },
+      {
+        "id": "switch:frappe",
+        "kind": "switch",
+        "target": "frappe",
+        "reason": "apps/frappe moves to version-16"
+      },
+      {
+        "id": "switch:erpnext",
+        "kind": "switch",
+        "target": "erpnext",
+        "reason": "apps/erpnext moves to version-15"
+      },
+      {
+        "id": "python-env",
+        "kind": "python-env",
+        "reason": "env/ is rebuilt for Python 3.14 and every app installed again"
+      },
+      {
+        "id": "node:frappe",
+        "kind": "node",
+        "target": "frappe",
+        "reason": "Node packages installed again with Node 24"
+      },
+      {
+        "id": "node:erpnext",
+        "kind": "node",
+        "target": "erpnext",
+        "reason": "Node packages installed again with Node 24"
+      },
+      {
+        "id": "build",
+        "kind": "build",
+        "reason": "assets built again for the new code"
+      },
+      {
+        "id": "check-services",
+        "kind": "check-services",
+        "reason": "MariaDB and Redis must be up for migrate"
+      },
+      {
+        "id": "migrate:one.localhost",
+        "kind": "migrate",
+        "target": "one.localhost",
+        "reason": "Frappe's migrate moves the site's data to v16"
+      },
+      {
+        "id": "migrate:two.localhost",
+        "kind": "migrate",
+        "target": "two.localhost",
+        "reason": "Frappe's migrate moves the site's data to v16"
+      },
+      {
+        "id": "start",
+        "kind": "start",
+        "reason": "app services start and every site must answer ping"
+      }
+    ]
+  }
+}

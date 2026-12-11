@@ -1,0 +1,56 @@
+# Contract: doc new and doc set send their fields as data and print the
+# document's name on stdout, or the whole document with --json. The bench's
+# Python answers on descriptor 3.
+chmod 755 bench/env/bin/python
+cd bench
+exits 0 weg doc new ToDo description=hi n=3 --data '{"status":"Open","description":"old"}' --site site1.localhost
+stdout '^x$'
+! stderr .
+grep '"verb":"insert"' $CALLS/request.json
+grep '"doctype":"ToDo"' $CALLS/request.json
+grep '"description":"hi"' $CALLS/request.json
+grep '"status":"Open"' $CALLS/request.json
+grep '"n":3' $CALLS/request.json
+exits 0 weg doc new ToDo description=hi --json --site site1.localhost
+stdout-json name status
+! stderr .
+exits 0 weg doc set ToDo x status=Closed --site site1.localhost
+stdout '^x$'
+! stderr .
+grep '"verb":"update"' $CALLS/request.json
+grep '"name":"x"' $CALLS/request.json
+grep '"patch":{"status":"Closed"}' $CALLS/request.json
+exits 0 weg doc set ToDo x --data '{"status":"Closed"}' --json --site site1.localhost
+stdout-json name status
+# Nothing to set, and malformed input, are usage errors.
+exits 2 weg doc set ToDo x --site site1.localhost
+exits 2 weg doc new ToDo oops --site site1.localhost
+! stdout .
+
+-- bench/env/bin/python --
+#!/bin/sh
+cat >"$CALLS/request.json"
+printf '%s\n' '{"ok":true,"channel":"fd3","data":{"doctype":"ToDo","name":"x","status":"Open"}}' >&3
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --
+-- bench/devbox.json --
+{"packages": []}

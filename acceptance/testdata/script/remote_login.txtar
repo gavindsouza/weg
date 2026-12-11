@@ -1,0 +1,19 @@
+# login checks the site and saves the credentials under $HOME/.config/weg,
+# readable only by the user; a later clone needs no flags.
+exec weg remote login $SITE --api-key k --api-secret s
+exists $HOME/.config/weg/credentials.toml
+perm 0600 $HOME/.config/weg/credentials.toml
+grep 'api_key = "k"' $HOME/.config/weg/credentials.toml
+
+site-seed 'Server Script' 'Greet' greet.json
+exec weg remote clone $SITE export --non-interactive
+exists export/custom/server_script/greet.json
+
+-- greet.json --
+{
+  "script_type": "API",
+  "api_method": "greet",
+  "module": "Custom",
+  "disabled": 0,
+  "script": "frappe.response['message'] = 'hello'"
+}

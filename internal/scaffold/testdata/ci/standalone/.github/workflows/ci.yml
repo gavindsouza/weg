@@ -1,0 +1,12 @@
+jobs:
+  test:
+    strategy:
+      matrix:
+        include:
+          - python-version: "3.14"
+          - python-version: "3.11"
+    services:
+      postgres:
+        image: postgres:15
+      mariadb:
+        image: mariadb:10.11
