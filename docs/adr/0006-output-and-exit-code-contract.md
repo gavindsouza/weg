@@ -10,7 +10,7 @@ Source: rebuild proposal, frozen contracts.
 
 ## Context and Problem Statement
 
-Scripts and agents depend on weg's output and exit codes. The legacy commands do not all follow one contract: some print progress on stdout, and some have no `--json`.
+Scripts depend on weg's output and exit codes. The legacy commands do not all follow one contract: some print progress on stdout, and some have no `--json`.
 
 ## Decision Outcome
 

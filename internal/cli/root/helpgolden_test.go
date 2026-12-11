@@ -68,10 +68,9 @@ var knownSurfaceDifferences = map[string]string{
 	"site: extra uninstall-app": "the proposal's site list lacks it; remove points to it",
 	"doc: missing rename":       "not built yet",
 	"doc: missing schema":       "not built yet",
-	"self: extra install-tools": "installs the pinned tools; self update is the next phase",
+	"self: extra install-tools": "installs the pinned devbox and uv; the proposal lists only update",
 	"sync: missing --destroy":   "dropped by ADR 0025 item 7: sync never drops anything",
 	"completion: shells":        "takes bash, zsh or fish",
-	"self: missing update":      "next phase",
 }
 
 // proposalSurface is the design proposal's command list, one subcommand

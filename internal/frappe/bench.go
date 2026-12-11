@@ -75,7 +75,7 @@ func ResolveSite(p project.Project, b Bench, flag string, getenv func(string) st
 	}
 	config := filepath.Join(b.SitesDir(), site, "site_config.json")
 	if !fsutil.FileExists(config) {
-		return "", errs.Usage(errs.CodeNoSite, "site "+site+" has no "+config)
+		return "", errs.Usage(errs.CodeSiteMissing, "site "+site+" has no "+config)
 	}
 	return site, nil
 }

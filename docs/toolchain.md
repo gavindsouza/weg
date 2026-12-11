@@ -46,3 +46,7 @@ The installer may ask for root to create `/nix`, and it edits your shell profile
 | Backups | always; the message is their size |
 
 It exits non-zero when a row fails. Outside a project, on a bare machine too, it checks only the toolchain, so it can say what is missing before `weg new`.
+
+## Updating weg
+
+`weg self update` replaces a release build of weg with the latest release, after checking its checksum and, when `gh` is installed, its attestation. [Install and verify](install.md#update) has the flags, the JSON result and the cases where weg refuses.

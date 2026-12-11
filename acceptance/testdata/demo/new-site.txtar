@@ -1,0 +1,43 @@
+# Sets up docs/demos/new-site.tape: weg new makes an app and its bench and
+# starts its services, then status shows the site running. The bench in
+# tiny/.weg/bench is pre-seeded as new_app_sync.txtar seeds it: frappe is
+# already in apps/, so nothing is cloned, and the bench's interpreter
+# answers new-site.
+chmod 755 tiny/.weg/bench/env/bin/python
+chmod 755 tiny/.weg/bench/.devbox/nix/profile/default/bin/mariadb-admin
+
+exec git init -q -b version-15 tiny/.weg/bench/apps/frappe
+exec git -C tiny/.weg/bench/apps/frappe add .
+exec git -C tiny/.weg/bench/apps/frappe commit -q -m seed
+
+exec vhs $DEMOS/new-site.tape
+cp new-site.gif $DEMO_OUT/
+cp new-site.txt $DEMO_TEXT/
+
+# The tape made the app and its site, and left it running.
+exists tiny/pyproject.toml
+exists tiny/.weg/bench/sites/tiny.localhost/site_config.json
+exists tiny/.weg/run/procs.json
+cd tiny
+exits 0 weg stop
+
+-- tiny/.weg/bench/env/pyvenv.cfg --
+home = /usr/bin
+version = 3.11.0
+-- tiny/.weg/bench/env/bin/python --
+#!/bin/sh
+case "$WEG_FRAPPE_ARGV" in
+*'"new-site"'*)
+  rest=${WEG_FRAPPE_ARGV#*'"new-site","'}
+  site=${rest%%'"'*}
+  mkdir -p "sites/$site"
+  printf '{"db_name": "_fake"}\n' >"sites/$site/site_config.json"
+  ;;
+esac
+exit 0
+-- tiny/.weg/bench/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0
+-- tiny/.weg/bench/sites/assets/.keep --
+-- tiny/.weg/bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"

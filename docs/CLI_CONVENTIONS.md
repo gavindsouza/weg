@@ -45,7 +45,7 @@ Without `--json`, an error is a line `Error: <message>` on stderr, followed by `
 }
 ```
 
-`code` is stable and meant for scripts, `error` is for people, and `retryable` is true when the same call may succeed later, such as a network failure. `self` and `completion` have no `--json`.
+`code` is stable and meant for scripts, `error` is for people, and `retryable` is true when the same call may succeed later, such as a network failure. `self install-tools` and `completion` have no `--json`.
 
 ## Prompts
 

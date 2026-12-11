@@ -239,6 +239,7 @@ func TestSnapshotCloneAndPullCommandSequence(t *testing.T) {
 	})
 	s.check("pull git commands", pullArgv, []string{
 		"git check-ref-format --branch weg/site/site",
+		"git symbolic-ref --quiet HEAD",
 		"git for-each-ref --format=%(refname)%00%(objectname) refs/remotes/*/weg/site/site",
 		"git rev-parse --verify --quiet refs/heads/weg/site/site^{commit}",
 		"git ls-tree -r -z <clone-head>",
@@ -329,6 +330,7 @@ var wantCloneArgv = []string{
 // from the clone's tip and merges it in, a fast-forward here.
 var wantPullArgv = []string{
 	"git check-ref-format --branch weg/site/site",
+	"git symbolic-ref --quiet HEAD",
 	"git for-each-ref --format=%(refname)%00%(objectname) refs/remotes/*/weg/site/site",
 	"git rev-parse --verify --quiet refs/heads/weg/site/site^{commit}",
 	"git rev-parse --verify --quiet HEAD^{commit}",

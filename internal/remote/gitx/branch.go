@@ -56,6 +56,19 @@ func (g Git) IsAncestor(ctx context.Context, dir, a, b string) (bool, error) {
 	return false, err
 }
 
+// CheckedOut returns the full ref name of the branch HEAD names, such as
+// refs/heads/main, or "" when HEAD is detached.
+func (g Git) CheckedOut(ctx context.Context, dir string) (string, error) {
+	out, err := g.Output(ctx, dir, "symbolic-ref", "--quiet", "HEAD")
+	if err == nil {
+		return strings.TrimSpace(string(out)), nil
+	}
+	if exit, ok := errors.AsType[*run.ExitError](err); ok && exit.Code == 1 {
+		return "", nil
+	}
+	return "", err
+}
+
 // RemoteRefs lists the remote-tracking copies of a branch: every
 // refs/remotes/<remote>/<suffix>, where suffix is a branch name such as
 // weg/site/catalog.

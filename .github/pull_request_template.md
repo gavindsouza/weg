@@ -8,9 +8,10 @@
 
 ## Testing
 
-- [ ] `go test -race ./...` passes
-- [ ] `gofmt` applied (pre-commit hook will verify)
-- [ ] Golden files updated if help text changed (`go test ./acceptance -run TestScripts -update`)
+- [ ] `nix develop -c make check` passes
+- [ ] Help goldens regenerated if help text changed (`nix develop -c go test ./acceptance -run TestScripts/help_ -update`)
+- [ ] `nix develop -c make docs` run, and the command reference committed
+- [ ] A fix comes with a regression test that fails without it
 
 ## Related Issues
 

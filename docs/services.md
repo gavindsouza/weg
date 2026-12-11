@@ -8,7 +8,7 @@ These commands work on a bench layout, a directory with `weg.toml`, and on an ap
 
 ## Commands
 
-```bash
+```sh
 weg start                     # every service, in the background
 weg start web worker          # only these, with what they depend on
 weg start --no-watch          # every service but the asset watcher
@@ -70,7 +70,7 @@ Everything a run needs is under `.weg/run/` in the bench:
 | `.weg/run/logs/<service>.log` | one log per process |
 | `.weg/run/process-compose.out`, `.weg/run/process-compose.log` | process-compose's own output and log |
 
-process-compose listens only on the unix socket, never on a TCP port, and every call weg makes to it carries `-U -u <socket>`. A socket path longer than the 107 bytes the system allows moves to `$XDG_RUNTIME_DIR/weg-<uid>/<hash>.sock` (else `$TMPDIR`, else `/tmp`), named by a hash of the bench path, in a directory only you can enter. MariaDB and Redis listen on unix sockets too. devbox's own `services` commands are not used.
+process-compose listens only on the unix socket, never on a TCP port, and every call weg makes to it carries `-U -u <socket>`. A socket path longer than the system allows (107 bytes on Linux, 103 on macOS) moves to `$XDG_RUNTIME_DIR/weg-<uid>/<hash>.sock` (else `$TMPDIR`, else `/tmp`), named by a hash of the bench path, in a directory only you can enter. MariaDB and Redis listen on unix sockets too. devbox's own `services` commands are not used.
 
 When the bench has a `devbox.json`, process-compose runs inside `devbox run`, so the version pinned there is the one used. weg refuses a process-compose older than the version it pins.
 

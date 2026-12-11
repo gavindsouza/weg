@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -70,9 +71,15 @@ func TestInstallHelperRewritesAChangedFile(t *testing.T) {
 	}
 }
 
+// The user cache is XDG_CACHE_HOME on Linux and ~/Library/Caches on
+// macOS, which ignores XDG_CACHE_HOME; both are pointed into the test.
 func TestInstallHelperDefaultsToTheUserCache(t *testing.T) {
-	cache := t.TempDir()
+	home, cache := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", cache)
+	if runtime.GOOS == "darwin" {
+		cache = filepath.Join(home, "Library", "Caches")
+	}
 	path, err := InstallHelper("")
 	if err != nil {
 		t.Fatal(err)

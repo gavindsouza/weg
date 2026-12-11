@@ -17,14 +17,14 @@ Lower layers never import higher ones; `go-arch-lint` enforces it through `.go-a
 | 1 | `run`, `result`, `remote/progress` |
 | 2 | `project`, `creds`, `files/*` |
 | 3 | `frappe`, `remote/site`, `remote/gitx` |
-| 4 | `remote/export`, `frappe/target`, `services`, `toolchain`, `scaffold` |
+| 4 | `remote/export`, `frappe/target`, `services`, `toolchain` (with `selfupdate`), `scaffold` |
 | 5 | `remote/history`, `remote/sitebranch` |
 | 6 | `remote/pull`, `remote/push`, `env` |
 | 7 | `cli/cmdutil`, `cli/*`, with `cli/root` on top |
 | top | `cli`, which only `main` imports |
 | test | `_test.go` files only |
 
-Side effects live only in their packages: `os/exec` in `run`; standard streams, `fmt.Print*` and `os.Exit` in `iostreams` and `main`; file writes in `fsutil` and the file writers; cobra in `internal/cli`; YAML, TOML and `net/http` in their owners. `depguard` and `forbidigo` enforce it.
+Side effects live only in their packages: `os/exec` in `run`; standard streams, `fmt.Print*` and `os.Exit` in `iostreams` and `main`; file writes in `fsutil` and the file writers; cobra in `internal/cli`; YAML and TOML in the `files/*` packages; `net/http` in `remote/site`, `toolchain` and `selfupdate`. `depguard` and `forbidigo` enforce it.
 
 ## Frozen contracts
 
@@ -43,3 +43,4 @@ Side effects live only in their packages: `os/exec` in `run`; standard streams, 
 - `nolint` needs a `// reason`, and new packages carry none.
 - `lefthook install` is opt-in: it conflicts with a global `core.hooksPath`.
 - Pushes happen by hand after an independent review.
+- Repo skills live in .claude/skills/ (port-frappe-app: porting an app from v15 to v16).
