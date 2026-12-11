@@ -143,7 +143,7 @@ func existingSite(b Bench, site string) error {
 		return err
 	}
 	if !fsutil.FileExists(b.siteConfigPath(site)) {
-		return errs.Usage(errs.CodeNoSite, "site "+site+" has no "+b.siteConfigPath(site))
+		return errs.Usage(errs.CodeSiteMissing, "site "+site+" has no "+b.siteConfigPath(site))
 	}
 	return nil
 }

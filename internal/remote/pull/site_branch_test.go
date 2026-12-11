@@ -460,3 +460,30 @@ func TestPullRefusesUnknownPushBaseline(t *testing.T) {
 		})
 	}
 }
+
+// A pull run while the site branch itself is checked out refuses, with
+// exit 3 and site_branch_checked_out, before it asks the site anything:
+// moving the checked-out branch with update-ref would leave the index and
+// work tree behind it, and the merge would then find nothing to do, so
+// every pulled change would show as a staged revert. The branch tip, HEAD,
+// the index and the work tree stay as they were.
+func TestPullRefusesWhileSiteBranchIsCheckedOut(t *testing.T) {
+	sc := cloneScripts(t, nil, "Calc")
+	sc.git("switch", "-q", siteBranch)
+	sc.editOnSite("x = 2")
+	before := sc.fullSnapshot("before")
+	sc.site.clearRequests()
+
+	_, err := sc.pull(PullOptions{})
+	ce := requireRefused(t, err, "site_branch_checked_out")
+	if !strings.Contains(ce.Message, siteBranch) || !strings.Contains(ce.Hint, "git switch") {
+		t.Errorf("refusal = %q (hint %q), want it to name %s and say to switch away", ce.Message, ce.Hint, siteBranch)
+	}
+	if reqs := sc.site.requests(); len(reqs) != 0 {
+		t.Errorf("the refused pull sent %d requests to the site: %q", len(reqs), reqs)
+	}
+	requireSameState(t, before, sc.fullSnapshot("after"))
+	if got := sc.read(calcCode); got != "x = 1" {
+		t.Errorf("%s = %q, want the work tree unchanged", calcCode, got)
+	}
+}

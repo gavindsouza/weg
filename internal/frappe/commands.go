@@ -18,6 +18,29 @@ var siteCommands = map[string]bool{
 	"browse": true,
 }
 
+// wholeBenchCommands serve or inspect every site of the bench: serve routes
+// each request by its Host header and doctor reports on all sites. A pinned
+// FRAPPE_SITE would narrow them to one site.
+var wholeBenchCommands = map[string]bool{"serve": true, "doctor": true}
+
+// BenchEnv is the environment `weg bench` adds for args. FRAPPE_SITE names
+// site, which bench_helper reads when no --site is given, so commands
+// outside siteCommands act on it too; commands that act on the whole bench
+// get none.
+func BenchEnv(site string, args []string) []string {
+	cmd := ""
+	if len(args) > 0 {
+		cmd = args[0]
+	}
+	if cmd == "frappe" && len(args) > 1 {
+		cmd = args[1]
+	}
+	if site == "" || wholeBenchCommands[cmd] {
+		return nil
+	}
+	return []string{"FRAPPE_SITE=" + site}
+}
+
 // BenchArgs turns the arguments of `weg bench` into bench_helper arguments.
 // A site command gets `frappe --site <site>` in front unless args already
 // name a site or site is empty. Every other command gets bench_helper's
