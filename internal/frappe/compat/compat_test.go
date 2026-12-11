@@ -219,10 +219,10 @@ func TestFeatureMinimum(t *testing.T) {
 	}
 }
 
-// ADR 0016 tested process-compose 1.124.0; the pin is a version, never empty.
+// The pin is a version the devbox index resolves, never empty.
 func TestProcessComposePin(t *testing.T) {
-	if got := ProcessComposePin(); got != "1.124.0" {
-		t.Errorf("ProcessComposePin() = %q, want 1.124.0", got)
+	if got := ProcessComposePin(); got != "1.122.0" {
+		t.Errorf("ProcessComposePin() = %q, want 1.122.0", got)
 	}
 }
 

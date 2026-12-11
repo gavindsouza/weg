@@ -87,7 +87,11 @@ func Doctor(ctx context.Context, r run.Runner, start string, tools *toolchain.En
 		for _, c := range []struct {
 			name  string
 			check func(Bench) (string, error)
-		}{{"Environment", checkEnvironment}, {"Apps", checkApps}, {"Sites", checkSites}} {
+		}{
+			{"Environment", checkEnvironment},
+			{"Apps", func(b Bench) (string, error) { return checkApps(ctx, r, b) }},
+			{"Sites", checkSites},
+		} {
 			msg, err := c.check(b)
 			add(c.name, err, msg)
 		}
@@ -189,8 +193,9 @@ func orUnknown(s string) string {
 }
 
 // checkApps checks that each app weg.toml lists is a checkout on its
-// branch; an app that links to a directory only has to exist.
-func checkApps(b Bench) (string, error) {
+// branch, or detached at it when it is a tag; an app that links to a
+// directory only has to exist.
+func checkApps(ctx context.Context, r run.Runner, b Bench) (string, error) {
 	var problems []string
 	n := 0
 	for _, name := range b.included() {
@@ -205,6 +210,12 @@ func checkApps(b Bench) (string, error) {
 		}
 		want := b.branch(name)
 		have, err := headBranch(dir)
+		if err == nil && have == "" && want != "" {
+			var tag bool
+			if tag, err = atTag(ctx, r, b, name, want); tag {
+				have = want
+			}
+		}
 		switch {
 		case err != nil:
 			problems = append(problems, "apps/"+name+" is not a git checkout")

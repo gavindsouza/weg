@@ -69,7 +69,7 @@ database = "mariadb"           # mariadb, postgres, sqlite
 
 [apps.erpnext]
 url = "https://github.com/frappe/erpnext"
-branch = "version-15"
+branch = "version-15"          # a branch, or a tag such as "v15.121.3"
 
 [apps.myapp]
 path = "../myapp"              # a local app, linked
