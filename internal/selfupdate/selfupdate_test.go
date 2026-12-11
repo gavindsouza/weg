@@ -78,8 +78,8 @@ func TestUpdateRequestsCarryNoCredentials(t *testing.T) {
 func TestChecksumMismatchKeepsOldBinary(t *testing.T) {
 	t.Parallel()
 	for name, sums := range map[string]string{
-		"mismatch":     strings.Repeat("0", 64) + "  weg_2.1.0_linux_amd64.tar.gz\n",
-		"missing line": strings.Repeat("0", 64) + "  weg_2.1.0_darwin_arm64.tar.gz\n",
+		"mismatch":     strings.Repeat("0", 64) + "  weg_0.2.0_linux_amd64.tar.gz\n",
+		"missing line": strings.Repeat("0", 64) + "  weg_0.2.0_darwin_arm64.tar.gz\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -105,7 +105,7 @@ func TestFailedVersionRollsBack(t *testing.T) {
 	for name, register := range map[string]func(*run.Fake){
 		"version exits 1":  func(r *run.Fake) { r.Register(`version --json$`, "", 1) },
 		"version mismatch": func(r *run.Fake) { r.Register(`version --json$`, `{"version":"2.0.9"}`, 0) },
-		"version not json": func(r *run.Fake) { r.Register(`version --json$`, "weg version 2.1.0", 0) },
+		"version not json": func(r *run.Fake) { r.Register(`version --json$`, "weg version 0.2.0", 0) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -132,12 +132,12 @@ func TestManagedInstallRefusedBeforeHTTP(t *testing.T) {
 	for _, tc := range []struct {
 		exe, hint string
 	}{
-		{"/nix/store/0abc-weg-2.0.0/bin/weg", "installed by Nix: update the flake input or run nix profile upgrade"},
+		{"/nix/store/0abc-weg-0.1.0/bin/weg", "installed by Nix: update the flake input or run nix profile upgrade"},
 		{"/usr/bin/weg", "installed by a package manager: update it with that package manager"},
 		{"/bin/weg", "installed by a package manager"},
 		{"/usr/sbin/weg", "installed by a package manager"},
-		{"/opt/homebrew/Cellar/weg/2.0.0/bin/weg", "installed by a package manager"},
-		{"/usr/local/Cellar/weg/2.0.0/bin/weg", "installed by a package manager"},
+		{"/opt/homebrew/Cellar/weg/0.1.0/bin/weg", "installed by a package manager"},
+		{"/usr/local/Cellar/weg/0.1.0/bin/weg", "installed by a package manager"},
 		{"/home/linuxbrew/.linuxbrew/bin/weg", "installed by a package manager"},
 	} {
 		t.Run(tc.exe, func(t *testing.T) {
@@ -229,7 +229,7 @@ func TestCheckOnlyReports(t *testing.T) {
 
 func TestNotNewerChangesNothing(t *testing.T) {
 	t.Parallel()
-	for _, tag := range []string{"v2.0.0", "v1.9.3", "v2.0.0-rc.1"} {
+	for _, tag := range []string{"v0.1.0", "v0.0.1-alpha.10", "v0.1.0-rc.1"} {
 		t.Run(tag, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
@@ -432,18 +432,18 @@ func TestRenderText(t *testing.T) {
 	}{
 		{
 			Result{
-				Current: "2.0.0", Latest: "2.1.0", UpdateAvailable: true, Updated: true, Path: "/x/weg",
+				Current: "0.1.0", Latest: "0.2.0", UpdateAvailable: true, Updated: true, Path: "/x/weg",
 				Checksum: StatusVerified, Attestation: StatusSkipped,
 			},
-			"Updated weg from 2.0.0 to 2.1.0 at /x/weg\nchecksum: verified\nattestation: skipped\n",
+			"Updated weg from 0.1.0 to 0.2.0 at /x/weg\nchecksum: verified\nattestation: skipped\n",
 		},
 		{
-			Result{Current: "2.0.0", Latest: "2.1.0", UpdateAvailable: true},
-			"weg 2.1.0 is available (this is 2.0.0); install it with: weg self update\n",
+			Result{Current: "0.1.0", Latest: "0.2.0", UpdateAvailable: true},
+			"weg 0.2.0 is available (this is 0.1.0); install it with: weg self update\n",
 		},
 		{
-			Result{Current: "2.0.0", Latest: "2.0.0"},
-			"weg 2.0.0 is up to date; the latest release is 2.0.0\n",
+			Result{Current: "0.1.0", Latest: "0.1.0"},
+			"weg 0.1.0 is up to date; the latest release is 0.1.0\n",
 		},
 	} {
 		var b bytes.Buffer

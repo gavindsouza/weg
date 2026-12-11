@@ -10,7 +10,7 @@
 # root and never edits a shell startup file.
 #
 # Variables:
-#   WEG_VERSION         release to install, v2.0.0 or 2.0.0 (default: latest)
+#   WEG_VERSION         release to install, v0.1.0 or 0.1.0 (default: latest)
 #   WEG_INSTALL_DIR     where weg goes (default: $HOME/.local/bin)
 #   WEG_NO_ATTESTATION  set to skip the attestation check even when gh exists
 #   WEG_RELEASES_URL    releases base URL, for testing; must be https://
@@ -63,7 +63,12 @@ else
 	die "neither sha256sum nor shasum found: the download cannot be verified, nothing was installed"
 fi
 
-# fetch URL FILE downloads URL to FILE over HTTPS only.
+# fetch URL FILE downloads URL to FILE. curl refuses any request or
+# redirect that is not HTTPS. wget cannot: its --https-only applies to
+# recursive downloads only, so it follows an https-to-http redirect. On
+# that path the attestation check, when gh is present, is what proves
+# where the archive came from; the checksum, fetched the same way, only
+# proves an intact download.
 fetch() {
 	if [ "$fetcher" = curl ]; then
 		curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o "$2" "$1"

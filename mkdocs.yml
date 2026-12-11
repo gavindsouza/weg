@@ -3,7 +3,7 @@
 # See docs/adr/0029-build-the-docs-site-with-material-for-mkdocs.md.
 site_name: weg
 site_description: Git history for a Frappe site's customisations, and reproducible v15 and v16 environments.
-site_url: https://gavindsouza.github.io/weg/
+site_url: https://weg.gavv.in/
 repo_url: https://github.com/gavindsouza/weg
 repo_name: gavindsouza/weg
 edit_uri: blob/main/docs/

@@ -10,7 +10,7 @@ Source: rebuild proposal, phase 0, where it was record 0002.
 
 ## Context and Problem Statement
 
-weg v2 rebuilds git history from a site's Version log and Deleted Document rows, and pushes edits back over REST. The design left four points open:
+weg rebuilds git history from a site's Version log and Deleted Document rows, and pushes edits back over REST. The design left four points open:
 
 1. What Version and Deleted Document rows Frappe writes for create, edit, rename and delete on v15 and v16: data shape, keys on insert and update, timestamps, owner fields.
 2. Whether `X-Frappe-Agent` is recorded, ignored or rejected, and what the agent-only insert shape from frappe#48072 looks like.
@@ -84,7 +84,7 @@ Develop:
 ```
 insert: {"agent":{"name":"weg","via":"API"}}
 update: {"added":[],"agent":{"name":"weg","via":"API"},"changed":[["label","Weg CF","Weg CF Two"],["in_list_view",0,1]],...}
-insert with "weg/2.0.0 (cli; linux)": {"agent":{"name":"weg/2.0.0 (cli; linux)","via":"API"}}
+insert with "weg/0.1.0 (cli; linux)": {"agent":{"name":"weg/0.1.0 (cli; linux)","via":"API"}}
 ```
 
 A delete with the header writes no Version, and the Deleted Document has no `agent` key. Develop source reads the header only for API-key and OAuth requests, caps the name at 140 characters and prefixes an OAuth client's name.

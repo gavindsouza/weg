@@ -37,7 +37,7 @@ func TestUpdateFlags(t *testing.T) {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			t.Parallel()
 			ios, _, _, _ := iostreams.Test()
-			f := &cmdutil.Factory{IOStreams: ios, Version: "2.0.0", ReleaseBuild: true}
+			f := &cmdutil.Factory{IOStreams: ios, Version: "0.1.0", ReleaseBuild: true}
 			var got *UpdateOptions
 			cmd := NewCmdUpdate(f, func(o *UpdateOptions) error { got = o; return nil })
 			cmd.SetArgs(tc.args)
@@ -49,7 +49,7 @@ func TestUpdateFlags(t *testing.T) {
 				got.Output.JSON != tc.json || got.Output.JQ != tc.jq {
 				t.Errorf("options = %+v", got)
 			}
-			if got.Current != "2.0.0" || !got.ReleaseBuild {
+			if got.Current != "0.1.0" || !got.ReleaseBuild {
 				t.Errorf("current %q, release build %v", got.Current, got.ReleaseBuild)
 			}
 		})
@@ -148,7 +148,7 @@ func execUpdate(t *testing.T, env selfupdate.Env, release bool, args ...string) 
 	t.Helper()
 	ios, _, out, errOut := iostreams.Test()
 	runner := &run.Fake{}
-	f := &cmdutil.Factory{IOStreams: ios, Runner: runner, Version: "2.0.0", ReleaseBuild: release}
+	f := &cmdutil.Factory{IOStreams: ios, Runner: runner, Version: "0.1.0", ReleaseBuild: release}
 	cmd := NewCmdUpdate(f, func(o *UpdateOptions) error {
 		o.Env = env
 		return runUpdate(t.Context(), o)
@@ -161,7 +161,7 @@ func execUpdate(t *testing.T, env selfupdate.Env, release bool, args ...string) 
 
 func TestUpdateCheckJSON(t *testing.T) {
 	t.Parallel()
-	g := newFakeGitHub(t, "v2.1.0")
+	g := newFakeGitHub(t, "v0.2.0")
 	exe := tempWeg(t)
 	r := execUpdate(t, g.env(exe), true, "--check", "--json")
 	if r.err != nil {
@@ -172,7 +172,7 @@ func TestUpdateCheckJSON(t *testing.T) {
 		t.Fatalf("stdout is not JSON: %v\n%s", err, r.stdout)
 	}
 	want := map[string]any{
-		"current": "2.0.0", "latest": "2.1.0", "update_available": true, "updated": false,
+		"current": "0.1.0", "latest": "0.2.0", "update_available": true, "updated": false,
 		"path": exe, "checksum": "not_checked", "attestation": "not_checked",
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
@@ -192,8 +192,8 @@ func TestUpdateCheckJSON(t *testing.T) {
 func TestUpdateCheckText(t *testing.T) {
 	t.Parallel()
 	for tag, want := range map[string]string{
-		"v2.1.0": "weg 2.1.0 is available (this is 2.0.0); install it with: weg self update\n",
-		"v2.0.0": "weg 2.0.0 is up to date; the latest release is 2.0.0\n",
+		"v0.2.0": "weg 0.2.0 is available (this is 0.1.0); install it with: weg self update\n",
+		"v0.1.0": "weg 0.1.0 is up to date; the latest release is 0.1.0\n",
 	} {
 		t.Run(tag, func(t *testing.T) {
 			t.Parallel()
@@ -211,7 +211,7 @@ func TestUpdateCheckText(t *testing.T) {
 
 func TestUpdateCheckJQ(t *testing.T) {
 	t.Parallel()
-	g := newFakeGitHub(t, "v2.1.0")
+	g := newFakeGitHub(t, "v0.2.0")
 	r := execUpdate(t, g.env(tempWeg(t)), true, "--check", "--jq", ".update_available")
 	if r.err != nil || r.stdout != "true\n" {
 		t.Fatalf("stdout %q, err %v", r.stdout, r.err)
@@ -225,7 +225,7 @@ func TestUpdateRefusalsExitThree(t *testing.T) {
 		release               bool
 	}{
 		{"source build", "", errs.CodeNotReleaseBuild, "go install github.com/gavindsouza/weg@latest", false},
-		{"nix", "/nix/store/0abc-weg-2.0.0/bin/weg", errs.CodeManagedInstall, "nix profile upgrade", true},
+		{"nix", "/nix/store/0abc-weg-0.1.0/bin/weg", errs.CodeManagedInstall, "nix profile upgrade", true},
 		{"package manager", "/usr/bin/weg", errs.CodeManagedInstall, "that package manager", true},
 		{"unwritable", "", errs.CodeNotWritable, "WEG_INSTALL_DIR=", true},
 	} {
@@ -243,7 +243,7 @@ func TestUpdateRefusalsExitThree(t *testing.T) {
 				}
 				t.Cleanup(func() { _ = fsutil.Chmod(dir, 0o755) })
 			}
-			g := newFakeGitHub(t, "v2.1.0")
+			g := newFakeGitHub(t, "v0.2.0")
 			r := execUpdate(t, g.env(exe), tc.release, "--json")
 			var e *errs.Error
 			if !errors.As(r.err, &e) {

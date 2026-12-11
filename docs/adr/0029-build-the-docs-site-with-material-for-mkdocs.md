@@ -48,4 +48,4 @@ Chosen option: "Material for MkDocs from nixpkgs", because the design proposal n
 
 ## More Information
 
-The site's address once Pages is enabled is <https://gavindsouza.github.io/weg/>. The proposal's phase 13 line "publishes them with Material for MkDocs and mike" is the source of the choice; item 4 records the part deferred.
+The site's address is <https://weg.gavv.in/>, a custom domain on GitHub Pages. The proposal's phase 13 line "publishes them with Material for MkDocs and mike" is the source of the choice; item 4 records the part deferred.

@@ -10,7 +10,7 @@ Source: rebuild proposal, phase 0, where it was record 0008.
 
 ## Context and Problem Statement
 
-The design said the v2.0 release uses GoReleaser (checksums, SBOM), `actions/attest` and cosign, and that `self update` verifies SHA-256. It did not say what the attestation proves, which SLSA level the README may claim, how a user or `self update` checks it without `gh`, whether cosign adds anything, or what an SBOM costs. Today's `release.yml` builds four binaries in a matrix, runs `sha256sum weg-*` and uploads them, with no attestation or SBOM.
+The design said the first release uses GoReleaser (checksums, SBOM), `actions/attest` and cosign, and that `self update` verifies SHA-256. It did not say what the attestation proves, which SLSA level the README may claim, how a user or `self update` checks it without `gh`, whether cosign adds anything, or what an SBOM costs. Today's `release.yml` builds four binaries in a matrix, runs `sha256sum weg-*` and uploads them, with no attestation or SBOM.
 
 Tested on 2026-12-03 on Linux against the GitHub CLI's attested v2.106.0 release, with `gh`, cosign v3.1.6, syft 1.57.2 and a small Go verifier built on sigstore-go v1.4.1. Sources read: the `actions/attest` README (v4.2.2), GitHub's artifact-attestation docs, and the release workflows of the GitHub CLI, uv, GoReleaser and NVIDIA aicr. The attest action was not run: that needs a GitHub repository and a workflow run.
 
@@ -28,7 +28,7 @@ Tested on 2026-12-03 on Linux against the GitHub CLI's attested v2.106.0 release
 
 Accepted. The release job verifies `dist/` before the draft release is published, so no tag can publish an unverified release. The attest action itself runs for the first time on the first weg tag.
 
-**Release workflow** (`.github/workflows/release.yml`, on `v*` tags, one ubuntu-latest job, replacing the matrix build):
+**Release workflow** (`.github/workflows/release.yml`, on `v*` tags, a read-only check job, then the job that signs and publishes, replacing the matrix build):
 
 1. Permissions `contents: write`, `id-token: write`, `attestations: write`; `create-storage-record: false`, as the GitHub CLI does, so `artifact-metadata: write` is not needed.
 2. Every action pinned by SHA; checkout with `fetch-depth: 0`; `actions/setup-go`; syft for the SBOM; GoReleaser with `release --clean`.

@@ -13,7 +13,7 @@ func TestVersionTrailers(t *testing.T) {
 		{`not json`, ""},
 		{`{"changed":[["x",1,2]],"data_import":null,"updater_reference":null}`, ""},
 		{`{"agent":{"name":"weg","via":"API"}}`, "\n\nAgent: weg via API"},
-		{`{"agent":{"name":"weg/2.0.0 (cli; linux)"}}`, "\n\nAgent: weg/2.0.0 (cli; linux)"},
+		{`{"agent":{"name":"weg/0.1.0 (cli; linux)"}}`, "\n\nAgent: weg/0.1.0 (cli; linux)"},
 		{`{"agent":{"name":""}}`, ""},
 		{`{"agent":"weg"}`, ""},
 		{`{"impersonated_by":"admin@example.com"}`, "\n\nImpersonated-By: admin@example.com"},
