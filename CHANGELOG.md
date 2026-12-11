@@ -5,6 +5,7 @@
 ### Fixed
 
 - An app pinned to a tag in `weg.toml` (`branch = "v15.121.0"`) stays on it: a checkout detached at the tag's commit is on its pin, so a second `sync` plans nothing, an existing bench at its tags is adopted and `weg doctor` passes. A switch to a tag fetches the tag and detaches at it, and `sync --update` leaves a tag pin where it is.
+- `weg sync` pins process-compose 1.122.0 in `devbox.json`. v0.1.0 pinned 1.124.0, which devbox cannot resolve (`process-compose@1.124.0: package not found`), so no bench could be built or adopted.
 
 ## v0.1.0 (2026-12-12)
 
