@@ -1,0 +1,37 @@
+# doc get --url goes over REST with the credential from the environment and
+# names the site on stderr. From inside a bench directory, --url still wins.
+site-seed ToDo x todo.json
+env WEG_API_KEY=k WEG_API_SECRET=s
+cd bench
+exits 0 weg doc get ToDo x --url $SITE --json
+stdout-json name description
+stdout '"description": "Write the tests"'
+stderr 'Using http://127\.0\.0\.1'
+exits 0 weg doc list ToDo --url $SITE
+stdout '^x$'
+
+-- todo.json --
+{"description": "Write the tests"}
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --
+-- bench/devbox.json --
+{"packages": []}

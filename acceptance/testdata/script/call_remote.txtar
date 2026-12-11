@@ -1,0 +1,6 @@
+# call --url goes over REST with the credential from the environment, prints
+# the value as JSON and names the site on stderr.
+env WEG_API_KEY=k WEG_API_SECRET=s
+exits 0 weg call frappe.ping --url $SITE --json
+stdout '^"pong"$'
+stderr 'Using http://127\.0\.0\.1'

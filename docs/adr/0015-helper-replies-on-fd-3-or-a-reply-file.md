@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-12-03
+date: 2026-12-07
 decision-makers: repository owner
 ---
 
@@ -20,7 +20,7 @@ Tested on 2026-12-03 on Linux with devbox 0.22.0, uv 0.13.9 and Frappe v15.128.0
 
 Accepted for Linux. macOS is open.
 
-1. **Launch.** The helper runs as `<bench>/env/bin/python -c <helper>` (or a script path), behind `devbox run -c <bench> --` when the bench has a `devbox.json`. Launch data goes in a `WEG_FRAPPE_ARGV`-style environment variable and the change into `sites/` is done in Python; the request goes on stdin. Both survive devbox. The helper calls `frappe.init` and `frappe.connect` itself. `bench execute` is not a route for the helper: it resolves only attributes of installed apps.
+1. **Launch.** The helper runs as `<bench>/env/bin/python <script path>`, behind `devbox run -c <bench> --` when the bench has a `devbox.json`. Launch data goes in a `WEG_FRAPPE_ARGV`-style environment variable and the change into `sites/` is done in Python; the request goes on stdin. Both survive devbox. The helper calls `frappe.init` and `frappe.connect` itself. `bench execute` is not a route for the helper: it resolves only attributes of installed apps.
 2. **Channel chosen at helper startup.** Before importing Frappe or opening anything, the helper checks fd 3: `os.fstat(3)` must be a FIFO whose inode matches the one weg passes in the environment. It then duplicates the descriptor to a high number and closes 3. If the check fails, it writes its reply to `WEG_REPLY_FILE` instead. A late write cannot be trusted to fail with EBADF: if fd 3 had been closed, Python and Frappe would reuse the number for their own files and sockets.
 3. **Reply file on every call.** weg creates a 0600 temporary file, passes its path as `WEG_REPLY_FILE` on every local call, and removes it afterwards. weg never reruns a helper call to recover a lost reply: helper calls can write to the database. A call that exits with no reply on either channel is a failure, reported with stderr attached.
 4. **Framing.** The helper writes exactly one newline-terminated JSON line and closes the descriptor; it tolerates a broken pipe. weg reads fd 3 in a goroutine until the first newline. Process exit, not a fixed deadline, ends the wait, because helper operations can legitimately run for minutes. `cmd.WaitDelay` is set (or the child gets `*os.File` streams) so a grandchild holding stdout or stderr cannot hang `Wait`.
@@ -77,10 +77,28 @@ subprocess.Popen(["sleep","4"], close_fds=True); write; close(3)  -> 0.022 s
 
 The grandchild's stdout and stderr were not redirected, so the 4 s block shows that an inherited pipe was held, not that fd 3 alone caused it. The parent read fd 3 to EOF before `Wait`, which is why the framing reads to the first newline and sets `WaitDelay`.
 
+### Phase 9 outcome
+
+Phase 9 built the helper and ran this decision against real Frappe on 2026-12-07.
+
+- **A script path, not `-c`.** `devbox run` rewrites its arguments, so `-c <source>` would be mangled. weg writes the embedded helper to `<user cache dir>/weg/helper/<hash>/weg_helper.py` and runs that path. The file is alone in its directory because Python puts a script's directory on `sys.path`.
+- **Request and arguments.** The request is JSON on standard input. The `bench` and `exec` modes take their argv from `WEG_FRAPPE_ARGV` and `WEG_EXEC_ARGV`, as JSON in the environment, which devbox leaves untouched. No Python source is built from strings anywhere in weg.
+- **Verified on v15 and v16.** The startup FIFO and inode check and the reply file run in the helper's pytest suite (89 passed on each, 7 of them against the real framework) and in the probe, which runs the same channel check through each wrapper:
+
+| Wrapper | Reply channel |
+| --- | --- |
+| none | fd 3 |
+| `uv run` (uv 0.13.13) | fd 3 |
+| a wrapper that closes fd 3 | reply file |
+| a wrapper that points fd 3 at /dev/null | reply file |
+| `devbox run` (host throwaway bench) | fd 3; a closing wrapper behind it gives the reply file |
+
+  Frappe 15.130.0 ran on Python 3.11.18 and 16.63.1 on Python 3.14.10.
+- **devbox ran on the host, not in the container.** The Frappe image has no devbox, and installing Nix inside it would test a different thing. The probe ran on a throwaway bench in a temporary directory whose interpreter has the same Python version, with `devbox run -c <bench> --`. No bench of the owner was touched.
+- **A missing wrapper fails the run.** `TestProbeLive` runs only when `WEG_LIVE_PROBE_BENCH` is set and fails, never skips, when its wrapper is missing.
+
 ### Not verified
 
 - macOS: fd 3 through devbox, uv and the venv interpreter, and Darwin's handling of guarded descriptors. Cheapest check: the same probe on a macOS runner.
-- Frappe v16 was read, not run.
-- The startup FIFO and inode check, and the reply-file path, have not been run.
 - devbox with a full Frappe package set and process-compose.
 - uv-managed benches built from a lockfile.

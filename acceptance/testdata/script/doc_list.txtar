@@ -1,0 +1,49 @@
+# doc list: names one per line, a header and tab-separated rows with more
+# fields, an array of objects with --json; the request carries the filters,
+# fields, limit and order.
+chmod 755 bench/env/bin/python
+cd bench
+exits 0 weg doc list ToDo --site site1.localhost
+stdout '^x\ny$'
+! stderr .
+exits 0 weg doc list ToDo --site site1.localhost --fields name,status --filters '{"status":"Open"}' --limit 5 --order-by 'modified desc'
+stdout '^name\tstatus\nx\tOpen\ny\tClosed$'
+grep '"verb":"list"' $CALLS/request.json
+grep '"doctype":"ToDo"' $CALLS/request.json
+grep '"filters":{"status":"Open"}' $CALLS/request.json
+grep '"fields":\["name","status"\]' $CALLS/request.json
+grep '"limit":5' $CALLS/request.json
+grep '"order_by":"modified desc"' $CALLS/request.json
+exits 0 weg doc list ToDo --site site1.localhost --json
+stdout '^\[\n  \{\n    "name": "x",'
+! stderr .
+exits 2 weg doc list ToDo --filters '[1]'
+! stdout .
+
+-- bench/env/bin/python --
+#!/bin/sh
+cat >"$CALLS/request.json"
+printf '%s\n' '{"ok":true,"channel":"fd3","data":[{"name":"x","status":"Open"},{"name":"y","status":"Closed"}]}' >&3
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --
+-- bench/devbox.json --
+{"packages": []}

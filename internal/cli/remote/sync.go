@@ -64,7 +64,7 @@ now, and changes nothing.
 Exit codes are those of pull and push: 0 when done, 1 when the site or git
 failed, 3 when refused with nothing changed.
 
-See docs/remote.md for the full behaviour.
+See docs/push.md for the full behaviour.
 
 Examples:
   weg remote sync              # Pull, then push committed changes

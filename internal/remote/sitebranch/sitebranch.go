@@ -61,8 +61,9 @@ func Name(ctx context.Context, git gitx.Git, dir string, config *site.SiteConfig
 }
 
 // Open finds where an op ("pull" or "push") starts: the site branch's tip.
-// A team shares the site branch through its git remote, so op refuses
-// while a remote's copy of the branch holds commits the local one lacks;
+// It refuses first while the site branch is checked out. A team shares
+// the site branch through its git remote, so op refuses while a remote's
+// copy of the branch holds commits the local one lacks;
 // weg never fetches or sends to the git remote itself. Without a local
 // branch, a remote's copy is the start, and the branch is created when the
 // pull lands. An export made before the site branch has neither; its first
@@ -75,6 +76,9 @@ func Name(ctx context.Context, git gitx.Git, dir string, config *site.SiteConfig
 func Open(ctx context.Context, git gitx.Git, dir string, config *site.SiteConfig, op string) (Ref, error) {
 	s, err := Name(ctx, git, dir, config)
 	if err != nil {
+		return s, err
+	}
+	if err = refuseCheckedOut(ctx, git, dir, s, op); err != nil {
 		return s, err
 	}
 	remotes, err := git.RemoteRefs(ctx, dir, s.Branch)
@@ -119,6 +123,24 @@ func unknownBaseline(branch, base, why, op string) error {
 		base, export.PushBaselineFile, why, branch, op)).
 		WithHint(fmt.Sprintf("create it at the last commit whose files match the site (git branch %s <commit>), "+
 			"or remove %s if HEAD holds no unpushed work, then %s again", branch, export.PushBaselineFile, op))
+}
+
+// refuseCheckedOut refuses, with exit 3, an op while HEAD names the site
+// branch: the op moves that branch with update-ref, which leaves the index
+// and work tree behind, and its merge then finds nothing to do. A HEAD
+// detached at the branch's commit names no branch and passes.
+func refuseCheckedOut(ctx context.Context, git gitx.Git, dir string, s Ref, op string) error {
+	head, err := git.CheckedOut(ctx, dir)
+	if err != nil {
+		return errs.Failure(errs.CodeGit, "could not read the branch HEAD names", err)
+	}
+	if head != s.Ref {
+		return nil
+	}
+	return errs.Refused(errs.CodeSiteBranchCheckedOut, fmt.Sprintf(
+		"the site branch %s is checked out, so the %s changed nothing: it holds only what the site said, "+
+			"and the %s moves it under you", s.Branch, op, op)).
+		WithHint("switch to the branch you work on (git switch <branch>), then " + op + " again")
 }
 
 // refuseBehind refuses, with exit 3, a site branch that lacks commits of a
@@ -184,7 +206,8 @@ func behindError(branch, remoteRef string, behind bool, op string) error {
 	}
 	return errs.Refused(errs.CodeSiteBranchBehind, fmt.Sprintf(
 		"the site branch %s and %s have diverged, so the %s changed nothing", branch, short, op)).
-		WithHint(fmt.Sprintf("git switch %s && git merge %s && git switch -, then %s again", branch, short, op))
+		WithHint(fmt.Sprintf("git switch %s && git merge %s (on a conflict, resolve it and commit), "+
+			"then git switch back to the branch you work on and %s again", branch, short, op))
 }
 
 // shortRef is a remote-tracking ref without its refs/remotes/ prefix.

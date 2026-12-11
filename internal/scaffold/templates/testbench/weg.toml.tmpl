@@ -1,0 +1,22 @@
+[frappe]
+version = [[toml .FrappeVersion]]
+database = [[toml .Database]]
+
+[apps.frappe]
+url = [[toml .FrappeURL]]
+branch = [[toml .Branch]]
+[[range .Others]]
+[apps.[[.Name]]]
+url = [[toml .URL]]
+[[- if .Branch]]
+branch = [[toml .Branch]]
+[[- end]]
+[[end]]
+[apps.[[.AppName]]]
+path = [[toml .AppPath]]
+
+[[ "[[" ]]sites]]
+name = "test.localhost"
+default = true
+apps = [[ "[" ]][[range $i, $a := .SiteApps]][[if $i]], [[end]][[toml $a]][[end]]]
+config = { allow_tests = 1 }

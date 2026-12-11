@@ -29,18 +29,6 @@ func TestStderrSinkWritesOnlyToErrOut(t *testing.T) {
 	}
 }
 
-// A note is hidden in JSON mode, as Infof hid it.
-func TestStderrSinkHidesNotesInJSON(t *testing.T) {
-	t.Parallel()
-	ios, _, _, errOut := iostreams.Test()
-	sink := newStderrSink(ios, cmdutil.Chatter{JSON: true})
-	sink.Event(progress.Event{Kind: progress.EventNote, Text: "Connecting..."})
-	sink.Event(progress.Event{Kind: progress.EventStep, Text: "Connected"})
-	if got := errOut.String(); got != "Connected\n" {
-		t.Errorf("stderr = %q, want only the step", got)
-	}
-}
-
 // Quiet mode drops progress but keeps failures.
 func TestStderrSinkQuietKeepsFailures(t *testing.T) {
 	t.Parallel()

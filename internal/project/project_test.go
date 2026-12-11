@@ -354,3 +354,126 @@ func TestLayoutString(t *testing.T) {
 		}
 	}
 }
+
+func TestFindOldLayout(t *testing.T) {
+	for _, marker := range []string{".weg/weg.toml", ".weg/apps/", ".weg/sites/", ".weg/devbox.json"} {
+		for name, files := range map[string]map[string]string{
+			"with [tool.weg]":    {"a/pyproject.toml": appPyproj, "a/" + marker: benchToml},
+			"without [tool.weg]": {"a/pyproject.toml": plainPyprj, "a/" + marker: benchToml},
+			"without pyproject":  {"a/" + marker: benchToml, "a/sub/": ""},
+		} {
+			t.Run(marker+" "+name, func(t *testing.T) {
+				dir := tree(t, files)
+				root := filepath.Join(dir, "a")
+				for _, start := range []string{root, filepath.Join(root, ".weg")} {
+					_, err := Find(start)
+					checkErr(t, err, errs.CodeOldLayout, OldLayoutMessage(root))
+				}
+				if _, err := Find(root, App); errs.ToPayload(err).Code != errs.CodeOldLayout {
+					t.Errorf("Find(App) = %v, want old_layout", err)
+				}
+			})
+		}
+	}
+}
+
+func TestOldLayoutMessage(t *testing.T) {
+	want := "/w/a/.weg holds a bench made by an older weg, with its files directly in .weg/. " +
+		"This weg keeps the bench in .weg/bench and does not convert it. Run `weg init` in /w/a to " +
+		"re-initialise: it moves the old .weg to .weg/old/ and builds a new bench. Kept: the app's code and " +
+		"git history, pyproject.toml (its [tool.weg] is rewritten after you see the diff) and everything " +
+		"under .weg/old/. The old sites and their databases are not carried over; stop the old bench first."
+	if got := OldLayoutMessage("/w/a"); got != want {
+		t.Errorf("OldLayoutMessage =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestFindIgnoresWhatIsNotAnOldBench(t *testing.T) {
+	tests := []struct {
+		name   string
+		files  map[string]string
+		want   []Layout
+		layout Layout
+	}{
+		{
+			name: "a bench layout's .weg",
+			files: map[string]string{
+				"a/weg.toml": benchToml, "a/.weg/state.json": "{}", "a/.weg/run/": "",
+				"a/.weg/backups/": "", "a/.weg/.gitignore": "/state.json\n",
+			},
+			layout: Bench,
+		},
+		{
+			name: "an app layout's .weg with its bench",
+			files: map[string]string{
+				"a/pyproject.toml": appPyproj, "a/.weg/bench/apps/": "", "a/.weg/state.json": "{}",
+				"a/.weg/run/": "", "a/.weg/backups/": "",
+			},
+			layout: App,
+		},
+		{
+			name: "an old marker next to .weg/bench",
+			files: map[string]string{
+				"a/pyproject.toml": appPyproj, "a/.weg/bench/": "", "a/.weg/apps/": "", "a/.weg/weg.toml": benchToml,
+			},
+			layout: App,
+		},
+		{
+			name: "markers of the wrong kind",
+			files: map[string]string{
+				"a/weg.toml": benchToml, "a/.weg/apps": "x", "a/.weg/sites": "x", "a/.weg/weg.toml/": "",
+				"a/.weg/devbox.json/": "",
+			},
+			layout: Bench,
+		},
+		{
+			name:  "an export",
+			files: map[string]string{"a/.weg/site.toml": siteToml, "a/.weg/tmp/versions/": "", "a/.weg/.gitignore": ""},
+			want:  []Layout{Export}, layout: Export,
+		},
+		{
+			name:  "an export with an old bench beside it, which remote commands do not use",
+			files: map[string]string{"a/.weg/site.toml": siteToml, "a/.weg/apps/": "", "a/.weg/weg.toml": benchToml},
+			want:  []Layout{Export}, layout: Export,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := tree(t, tt.files)
+			got, err := Find(filepath.Join(dir, "a"), tt.want...)
+			if err != nil {
+				t.Fatalf("Find: %v", err)
+			}
+			if got.Layout != tt.layout || got.Root != filepath.Join(dir, "a") {
+				t.Errorf("Find = %+v, want %s at a", got, tt.layout)
+			}
+			if old, err := OldLayout(filepath.Join(dir, "a")); err != nil || (old && tt.layout != Export) {
+				t.Errorf("OldLayout = %v, %v", old, err)
+			}
+		})
+	}
+}
+
+func TestOldLayoutOfADirectoryWithoutWeg(t *testing.T) {
+	dir := tree(t, map[string]string{"a/.weg": "a file, not a directory", "b/": ""})
+	for _, d := range []string{"a", "b"} {
+		if old, err := OldLayout(filepath.Join(dir, d)); err != nil || old {
+			t.Errorf("OldLayout(%s) = %v, %v; want false", d, old, err)
+		}
+	}
+}
+
+// Inside the old bench, its own weg.toml is not taken for a bench layout.
+func TestFindOldLayoutFromInsideTheOldBench(t *testing.T) {
+	dir := tree(t, map[string]string{
+		"a/pyproject.toml":                          appPyproj,
+		"a/.weg/weg.toml":                           benchToml,
+		"a/.weg/apps/frappe/pyproject.toml":         plainPyprj,
+		"a/.weg/sites/a.localhost/site_config.json": "{}",
+	})
+	root := filepath.Join(dir, "a")
+	for _, start := range []string{".weg/apps/frappe", ".weg/sites/a.localhost"} {
+		_, err := Find(filepath.Join(root, start))
+		checkErr(t, err, errs.CodeOldLayout, OldLayoutMessage(root))
+	}
+}

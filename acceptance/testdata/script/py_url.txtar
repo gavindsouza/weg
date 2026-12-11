@@ -1,0 +1,28 @@
+# py is local only: --url is a usage error and nothing runs.
+chmod 755 bench/env/bin/python
+cd bench
+exits 2 weg py --url https://example.com -c 'print(1)'
+stderr 'local only'
+! exists $CALLS/python.log
+
+-- bench/env/bin/python --
+#!/bin/sh
+echo ran >>"$CALLS/python.log"
+-- bench/weg.toml --
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

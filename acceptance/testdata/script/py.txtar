@@ -1,21 +1,28 @@
-# py runs the code in the bench's Python, connected to the site, and its
-# output reaches stdout unchanged.
+# py runs a script file in the bench's Python, connected to the site, and its
+# output reaches stdout unchanged. Inline code takes -c; a positional
+# argument is a file.
 chmod 755 bench/env/bin/python
 cd bench
-exits 0 weg py --site site1.localhost 'print(frappe.local.site)'
+exits 0 weg py --site site1.localhost script.py
 stdout '^site1\.localhost$'
 ! stderr .
-grep 'frappe\.connect\(site="site1\.localhost"\)' $CALLS/python.log
+grep '"verb":"eval"' $CALLS/python.log
+grep '"site":"site1.localhost"' $CALLS/python.log
+grep '"filename":"script.py"' $CALLS/python.log
 grep 'print\(frappe\.local\.site\)' $CALLS/python.log
 
+exits 2 weg py 'print(1)' 'two'
+exits 2 weg py -c 'print(1)' script.py
+stderr 'not both'
+
+-- bench/script.py --
+print(frappe.local.site)
 -- bench/env/bin/python --
 #!/bin/sh
-printf '%s\n' "$*" >>"$CALLS/python.log"
+cat >>"$CALLS/python.log"
 echo site1.localhost
+printf '%s\n' '{"ok":true,"channel":"fd3","data":null}' >&3
 -- bench/weg.toml --
-[bench]
-name = "bench"
-
 [frappe]
 version = "15"
 database = "mariadb"
