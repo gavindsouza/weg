@@ -12,7 +12,7 @@ You install `git`, `curl` and Nix. weg does the rest.
 
 Install weg from a checkout:
 
-```bash
+```sh
 git clone https://github.com/gavindsouza/weg && cd weg
 go build -o ~/.local/bin/weg .
 ```
@@ -31,7 +31,7 @@ State, run files and backups sit under the project root's `.weg/` in both layout
 
 ## Create a project: `weg new`
 
-```bash
+```sh
 weg new my-app                         # an app: my-app/, hidden bench in .weg/bench
 weg new shop --bench                   # a bench: shop/weg.toml, apps/, sites/
 weg new my-app --frappe 15 --yes       # take every default, ask nothing
@@ -108,7 +108,7 @@ A `.weg/state.json` the previous engine wrote is not read. `init` renames it to 
 
 ## Then
 
-```bash
+```sh
 cd my-app
 weg start
 weg status
@@ -116,4 +116,4 @@ weg test
 weg stop
 ```
 
-`weg start` runs MariaDB, Redis, web, socketio, the worker and the scheduler in the background. See [services](services.md), [sites](sites.md), [testing](test.md) and the [guide](guide.md).
+`weg start` runs MariaDB, Redis, web, socketio, the worker and the scheduler in the background. See [services](services.md), [sites](sites.md), [testing](test.md) and the [concepts](concepts.md).

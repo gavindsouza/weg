@@ -8,7 +8,7 @@ These commands work on a bench layout, a directory with `weg.toml`, and on an ap
 
 ## Commands
 
-```bash
+```sh
 weg start                     # every service, in the background
 weg start web worker          # only these, with what they depend on
 weg start --no-watch          # every service but the asset watcher
