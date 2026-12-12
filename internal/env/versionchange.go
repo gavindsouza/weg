@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -142,6 +143,56 @@ func (*applier) versionChangeOnly(s Step) error {
 	return errs.Failure(errs.CodeFailure, s.ID+" runs only as part of a Frappe version change", nil)
 }
 
+// checkUnfinished refuses a plan while the version change st records has
+// stopped part way and weg.toml asks for a major, want, other than the one
+// it was heading to: a change forward that has not completed, or going
+// back once it has left the sites for restore. The code and the sites are
+// then between two majors, and an ordinary sync or another change would
+// run one major's code on data the other's migrate or restore wrote.
+func checkUnfinished(st *state.State, want string) error {
+	rec := st.VersionChange
+	switch {
+	case rec == nil:
+		return nil
+	case !rec.Completed && rec.To != want:
+		names := slices.Sorted(maps.Keys(rec.Backups))
+		dirs := make([]string, len(names))
+		for i, site := range names {
+			dirs[i] = site + ": " + rec.Backups[site].Dir
+		}
+		msg := fmt.Sprintf("the change from Frappe v%s to v%s stopped part way, after %s, and weg.toml now asks "+
+			"for v%s; sync moves nothing, since sites may already be migrated to v%s. Set the version in weg.toml "+
+			"back to %s and run weg sync --allow-version-change to finish the change; once it has finished, "+
+			"going back to v%s restores every site from the change's backups (docs/version-change.md)",
+			rec.From, rec.To, lastDone(rec), want, rec.To, rec.To, rec.From)
+		if len(dirs) > 0 {
+			msg += ":\n  " + strings.Join(dirs, "\n  ")
+		}
+		return errs.Refused(errs.CodeChangeUnfinished, msg).
+			WithHint("set the Frappe version in weg.toml back to " + rec.To)
+	case rec.Completed && slices.Contains(rec.Done, string(KindAwaitRestore)) && rec.From != want:
+		cmds := make([]string, len(rec.AwaitingRestore))
+		for i, site := range rec.AwaitingRestore {
+			cmds[i] = "\n  " + RestoreCommand(site)
+		}
+		return errs.Refused(errs.CodeChangeUnfinished, fmt.Sprintf(
+			"going back from Frappe v%s to v%s has put the v%s code back and left the sites for restore, and "+
+				"weg.toml now asks for v%s; sync moves nothing. Set the version in weg.toml back to %s, restore "+
+				"each site still waiting, then run weg sync to finish going back (docs/version-change.md)%s",
+			rec.To, rec.From, rec.From, want, rec.From, strings.Join(cmds, ""))).
+			WithHint("set the Frappe version in weg.toml back to " + rec.From)
+	}
+	return nil
+}
+
+// lastDone names the step a stopped change finished last.
+func lastDone(rec *state.VersionChange) string {
+	if len(rec.Done) == 0 {
+		return "no step"
+	}
+	return rec.Done[len(rec.Done)-1]
+}
+
 // RestoreCommand is the command that restores site from the backup the
 // recorded Frappe version change took.
 func RestoreCommand(site string) string {
@@ -190,11 +241,12 @@ func CheckGoingBack(b Bench, st *state.State) error {
 // ApplyVersionChange carries out the Frappe version change that st and
 // b's weg.toml call for, through r: from st's major to weg.toml's, in ADR
 // 0014's order, or back to the major the completed change st records came
-// from. Each step is idempotent and, once it has run, is appended to the
-// change's done list in .weg/state.json, so a run that stops part way
-// resumes at the step that did not finish. The first step creates the
-// change's record. Going back is refused by CheckGoingBack's rules, and
-// stops once the sites await restore, with the commands on Progress.
+// from. Each step is idempotent and, once a change forward has run it, is
+// appended to the change's done list in .weg/state.json, so a run that
+// stops part way resumes at the step that did not finish. The first step
+// creates the change's record. A stopped change refuses any other major.
+// Going back is refused by CheckGoingBack's rules, and stops once the
+// sites await restore, with the commands on Progress.
 // When ctx is cancelled the running tool's group is stopped and the
 // context's error returned.
 func ApplyVersionChange(ctx context.Context, r run.Runner, b Bench, st *state.State, opts ApplyOptions) error {
@@ -204,6 +256,9 @@ func ApplyVersionChange(ctx context.Context, r run.Runner, b Bench, st *state.St
 	to := strconv.Itoa(b.Profile.Major)
 	if st == nil || st.Frappe == "" || st.Frappe == to {
 		return errs.Failure(errs.CodeFailure, "the bench is not changing its Frappe version", nil)
+	}
+	if err := checkUnfinished(st, to); err != nil {
+		return err
 	}
 	vc := versionChange(b, st, to)
 	if vc.Back {

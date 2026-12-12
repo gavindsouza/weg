@@ -63,6 +63,8 @@ weg sync --allow-version-change
 
 The plan then lists only the steps still to run, and sync starts at the one that did not finish. A site whose migrate was killed part way is migrated again; Frappe's migrate finishes when it is run again. Backups that were already taken are kept.
 
+Until the change finishes, keep `weg.toml` on the new version. If you set it back, or to a third version, every `weg sync` exits 3 with `version_change_unfinished` and changes nothing: some sites may already be migrated, and the old code must not run on them. The message names the last step that finished and lists the backups. Set the version back to the new one and finish the change; then go back as below if you want the old version.
+
 ## Going back
 
 Frappe does not migrate a database down. Going back therefore puts the old code back and restores the backups the change took. Run these commands in order:
@@ -82,7 +84,7 @@ Frappe does not migrate a database down. Going back therefore puts the old code 
 
    The plan is headed `Frappe version change 16 -> 15 (going back):`. For each app, `yarn.lock` changes are checked out again, and any other change to a tracked file stops the step. The app then returns to its recorded branch and commit. The untracked files Frappe 16 left (for example ERPNext's `www/banking.html`) are listed on stderr and removed with `git clean -fd`. `env/` moves aside to `env.16`, and `env.15` moves back into place, or a new `env/` is built when it is gone. Node packages are installed again with the old Node. If `sites/flow-server` was new, it is removed. Sync then stops, with MariaDB and Redis still up and no app service started, and prints one restore command per site.
 
-   Without the flag this step exits 3. It also exits 3, naming the sites, if any site on disk has no backup from the change, which is the case for a site created after it.
+   Without the flag this step exits 3. It also exits 3, naming the sites, if any site on disk has no backup from the change, which is the case for a site created after it. If this step stops part way, run it again: it records no progress until the sites await restore, so every app is switched back and the environment rebuilt again. Once the sites await restore, `weg.toml` must stay on 15; with any other version, `weg sync` exits 3 with `version_change_unfinished`.
 
 3. Restore every site from the change's backup:
 

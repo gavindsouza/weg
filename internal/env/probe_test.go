@@ -229,8 +229,8 @@ func TestVersionChangeLeavesOutTheStepsAlreadyDone(t *testing.T) {
 	if got := stepIDs(compute(t, b, st).VersionChange.Steps); !slices.Equal(got, want) {
 		t.Errorf("steps after a run killed in migrate = %q, want %q", got, want)
 	}
-	// A record of another change does not count.
-	st.VersionChange.To = "17"
+	// A completed record of an earlier change does not count.
+	st.VersionChange = &state.VersionChange{From: "14", To: "15", Completed: true, Done: []string{"python-env"}}
 	if got := compute(t, b, st).VersionChange.Steps; len(got) != 13 {
 		t.Errorf("a record of another change left %d steps, want all 13", len(got))
 	}

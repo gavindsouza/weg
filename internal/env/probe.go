@@ -46,7 +46,8 @@ type prober struct {
 // plan that brings it to what its weg.toml describes. Each step is left out
 // when its probe shows it satisfied. Only read-only git commands run, through
 // r. When st records another Frappe major, the plan holds the version change
-// and no ordinary steps.
+// and no ordinary steps. A version change st records that stopped part way
+// refuses every plan but its own; see checkUnfinished.
 func Compute(ctx context.Context, r run.Runner, b Bench, st *state.State) (Plan, error) {
 	return computePlan(ctx, r, b, st, false)
 }
@@ -69,6 +70,9 @@ func computePlan(ctx context.Context, r run.Runner, b Bench, st *state.State, up
 	}
 	p := &prober{ctx: ctx, r: r, b: b, st: st, commits: map[string]string{}, moved: map[string]bool{}, update: update}
 	p.plan = Plan{Bench: b.Dir, Frappe: strconv.Itoa(b.Profile.Major), Steps: []Step{}, Kept: kept(b, st)}
+	if err := checkUnfinished(st, p.plan.Frappe); err != nil {
+		return Plan{}, err
+	}
 	if st.Frappe != "" && st.Frappe != p.plan.Frappe {
 		p.plan.VersionChange = versionChange(b, st, p.plan.Frappe)
 		return p.plan, nil

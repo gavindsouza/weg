@@ -123,6 +123,10 @@ const (
 	// so sync starts no service and migrates nothing. The message names
 	// them with the command.
 	CodeAwaitingRestore = "awaiting_restore"
+	// CodeChangeUnfinished is a refusal (exit 3): a Frappe version change
+	// stopped part way and weg.toml no longer asks for the version it was
+	// heading to, so sync moves nothing. The message names the ways on.
+	CodeChangeUnfinished = "version_change_unfinished"
 )
 
 // Error is a failure with a stable code and an exit status.

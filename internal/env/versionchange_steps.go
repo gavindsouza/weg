@@ -43,7 +43,9 @@ type changer struct {
 }
 
 // step carries out s and, once it has run, records it as done together
-// with what it changed.
+// with what it changed. Going back records only await-restore: its code
+// steps are idempotent and always run again, so no done list can skip
+// them for code that moved since.
 func (c *changer) step(ctx context.Context, s Step) error {
 	progressf(c.opts.Progress, "==> %s\n", stepName(s))
 	c.records = nil
@@ -62,7 +64,7 @@ func (c *changer) step(ctx context.Context, s Step) error {
 		if !c.back && (st.VersionChange == nil || st.VersionChange.From != c.from || st.VersionChange.To != c.to) {
 			st.VersionChange = &state.VersionChange{From: c.from, To: c.to}
 		}
-		if st.VersionChange != nil {
+		if st.VersionChange != nil && (!c.back || s.Kind == KindAwaitRestore) {
 			st.VersionChange.Done = addName(st.VersionChange.Done, s.ID)
 		}
 		for _, record := range c.records {

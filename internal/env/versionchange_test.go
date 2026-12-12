@@ -721,7 +721,7 @@ func TestGoingBackRefusesWithoutAWayBack(t *testing.T) {
 		},
 		{
 			"no completed change", func(s *state.State) { s.VersionChange.Completed = false },
-			errs.CodeUnsupportedVersion, "recorded no completed change",
+			errs.CodeChangeUnfinished, "stopped part way",
 		},
 		{
 			"no record", func(s *state.State) { s.VersionChange = nil },
@@ -899,5 +899,106 @@ func TestGoingBackPlansFromTheCompletedRecord(t *testing.T) {
 	if !vc.Restoring || !slices.Equal(stepIDs(vc.Steps), []string{"build", "start"}) ||
 		!slices.Equal(vc.AwaitingRestore, []string{"two.localhost"}) {
 		t.Errorf("restoring plan = %+v", vc)
+	}
+}
+
+// stoppedChange runs a change whose migrate of two.localhost fails and
+// returns the bench and the state it leaves.
+func stoppedChange(t *testing.T) (Bench, *state.State) {
+	t.Helper()
+	b, st, _ := vcBench(t)
+	v := newVCRunner(b)
+	v.hook = func(l string) error {
+		if l == "[devbox] bench frappe --site two.localhost migrate" {
+			return &run.ExitError{Name: "python", Code: 1}
+		}
+		return nil
+	}
+	if err := ApplyVersionChange(context.Background(), v, b, st, vcOpts(t, &bytes.Buffer{})); err == nil {
+		t.Fatal("the change succeeded with migrate of two.localhost failing")
+	}
+	return b, loadState(t, b.Dir)
+}
+
+func TestAStoppedChangeRefusesEveryPlanButItsOwn(t *testing.T) {
+	b, mid := stoppedChange(t)
+	if mid.Frappe != "15" || mid.VersionChange.Completed {
+		t.Fatalf("after the stop: frappe %q, %+v", mid.Frappe, mid.VersionChange)
+	}
+	back := reopen(t, b, "15")
+	for name, fn := range map[string]func(context.Context, run.Runner, Bench, *state.State) (Plan, error){
+		"sync": Compute, "sync --update": ComputeUpdate,
+	} {
+		g := &isolatedGit{Runner: run.Exec{}}
+		_, err := fn(context.Background(), g, back, mid)
+		if !isRefusal(err, errs.CodeChangeUnfinished) {
+			t.Fatalf("%s with weg.toml back on 15 = %v, want a %s refusal", name, err, errs.CodeChangeUnfinished)
+		}
+		for _, want := range []string{
+			"after migrate:one.localhost", "back to 16 and run weg sync --allow-version-change",
+			mid.VersionChange.Backups["one.localhost"].Dir, mid.VersionChange.Backups["two.localhost"].Dir,
+		} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: the refusal does not say %q:\n%s", name, want, err)
+			}
+		}
+		if len(g.calls) != 0 {
+			t.Errorf("%s: a refused plan ran %q", name, g.calls)
+		}
+	}
+	if err := ApplyVersionChange(context.Background(), newVCRunner(b), back, mid, vcOpts(t, &bytes.Buffer{})); err == nil {
+		t.Error("ApplyVersionChange ran with weg.toml back on 15")
+	}
+	if after := loadState(t, b.Dir); mustJSON(t, after) != mustJSON(t, mid) {
+		t.Errorf("a refused plan changed the state:\n%s\nwant\n%s", mustJSON(t, after), mustJSON(t, mid))
+	}
+	vc := compute(t, reopen(t, b, "16"), mid).VersionChange
+	if vc == nil || !slices.Equal(stepIDs(vc.Steps), []string{"migrate:two.localhost", "start"}) {
+		t.Errorf("weg.toml on 16 again plans %+v, want the rest of the change", vc)
+	}
+}
+
+func TestAnInterruptedGoingBackRunsItsCodeStepsAgain(t *testing.T) {
+	b, st, _ := completedChange(t)
+	v := newVCRunner(b)
+	v.hook = func(l string) error {
+		if l == "[devbox] exec $B/apps/erpnext: yarn install" {
+			return &run.ExitError{Name: "yarn", Code: 1}
+		}
+		return nil
+	}
+	if err := ApplyVersionChange(context.Background(), v, b, st, vcOpts(t, &bytes.Buffer{})); err == nil {
+		t.Fatal("going back succeeded with yarn install failing")
+	}
+	mid := loadState(t, b.Dir)
+	if mid.Frappe != "16" || !mid.VersionChange.Completed || mid.VersionChange.Done != nil {
+		t.Fatalf("an interrupted going back recorded frappe %q, done %q", mid.Frappe, mid.VersionChange.Done)
+	}
+	// The rerun switches the code back again rather than trusting an
+	// earlier run's progress.
+	goBack(t, b, mid)
+	after := loadState(t, b.Dir).VersionChange
+	if !slices.Equal(after.Done, []string{string(KindAwaitRestore)}) {
+		t.Errorf("going back recorded done %q, want only await-restore", after.Done)
+	}
+}
+
+func TestGoingBackAwaitingRestoreRefusesTheNewVersion(t *testing.T) {
+	b, st, _ := completedChange(t)
+	goBack(t, b, st)
+	mid := loadState(t, b.Dir)
+	g := &isolatedGit{Runner: run.Exec{}}
+	_, err := Compute(context.Background(), g, reopen(t, b, "16"), mid)
+	if !isRefusal(err, errs.CodeChangeUnfinished) {
+		t.Fatalf("sync with weg.toml on 16 while sites await restore = %v, want a %s refusal",
+			err, errs.CodeChangeUnfinished)
+	}
+	for _, want := range []string{"back to 15", RestoreCommand("one.localhost"), RestoreCommand("two.localhost")} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q:\n%s", want, err)
+		}
+	}
+	if len(g.calls) != 0 {
+		t.Errorf("a refused plan ran %q", g.calls)
 	}
 }
