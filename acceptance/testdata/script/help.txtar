@@ -114,7 +114,7 @@ Flags:
   -C, --chdir string    Run as if weg was started in <path>
   -h, --help            help for weg
   -q, --quiet           Suppress non-essential output
-  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
       --version         version for weg
 
 Use "weg [command] --help" for more information about a command.
@@ -143,7 +143,7 @@ Flags:
 Global Flags:
   -C, --chdir string    Run as if weg was started in <path>
   -q, --quiet           Suppress non-essential output
-  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
 -- db-help.golden --
 Run SQL on the site's database or open its database shell.
 
@@ -170,7 +170,7 @@ Flags:
 Global Flags:
   -C, --chdir string    Run as if weg was started in <path>
   -q, --quiet           Suppress non-essential output
-  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
 
 Use "weg db [command] --help" for more information about a command.
 -- doc-help.golden --
@@ -213,7 +213,7 @@ Flags:
 Global Flags:
   -C, --chdir string    Run as if weg was started in <path>
   -q, --quiet           Suppress non-essential output
-  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
 
 Use "weg doc [command] --help" for more information about a command.
 -- remote-help.golden --
@@ -259,7 +259,7 @@ Flags:
 Global Flags:
   -C, --chdir string    Run as if weg was started in <path>
   -q, --quiet           Suppress non-essential output
-  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
 
 Use "weg remote [command] --help" for more information about a command.
 -- self-help.golden --
@@ -284,7 +284,7 @@ Flags:
 Global Flags:
   -C, --chdir string    Run as if weg was started in <path>
   -q, --quiet           Suppress non-essential output
-  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
 
 Use "weg self [command] --help" for more information about a command.
 -- site-help.golden --
@@ -320,7 +320,7 @@ Flags:
 Global Flags:
   -C, --chdir string    Run as if weg was started in <path>
   -q, --quiet           Suppress non-essential output
-  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
 
 Use "weg site [command] --help" for more information about a command.
 -- start-help.golden --
@@ -359,7 +359,7 @@ Flags:
 Global Flags:
   -C, --chdir string    Run as if weg was started in <path>
   -q, --quiet           Suppress non-essential output
-  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
 -- sync-help.golden --
 Make the bench on disk match weg.toml.
 
@@ -405,7 +405,7 @@ Flags:
 Global Flags:
   -C, --chdir string    Run as if weg was started in <path>
   -q, --quiet           Suppress non-essential output
-  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
 -- status-help.golden --
 Show the bench: its Frappe version, default site, sites, apps and
 services.
@@ -435,7 +435,7 @@ Flags:
 Global Flags:
   -C, --chdir string    Run as if weg was started in <path>
   -q, --quiet           Suppress non-essential output
-  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
 -- doctor-help.golden --
 Check the bench and say what is wrong.
 
@@ -465,7 +465,7 @@ Flags:
 Global Flags:
   -C, --chdir string    Run as if weg was started in <path>
   -q, --quiet           Suppress non-essential output
-  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
 -- version-help.golden --
 Show the version of weg.
 
@@ -490,7 +490,7 @@ Flags:
 Global Flags:
   -C, --chdir string    Run as if weg was started in <path>
   -q, --quiet           Suppress non-essential output
-  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
 -- new-help.golden --
 Create a project from nothing and build its environment.
 
@@ -562,7 +562,7 @@ Flags:
 Global Flags:
   -C, --chdir string    Run as if weg was started in <path>
   -q, --quiet           Suppress non-essential output
-  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
 -- init-help.golden --
 Adopt an existing app repository or bench and build its environment.
 
@@ -640,4 +640,4 @@ Flags:
 Global Flags:
   -C, --chdir string    Run as if weg was started in <path>
   -q, --quiet           Suppress non-essential output
-  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)

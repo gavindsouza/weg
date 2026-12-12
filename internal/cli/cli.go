@@ -27,8 +27,7 @@ func Main() int {
 // status.
 func execute(f *cmdutil.Factory, args []string) int {
 	r := root.NewCmdRoot(f)
-	r.SetArgs(args)
-	c, err := r.ExecuteC()
+	c, err := root.Execute(r, args)
 	if c == nil {
 		c = r
 	}

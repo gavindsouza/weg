@@ -67,8 +67,8 @@ func NewCmdRoot(f *cmdutil.Factory) *cobra.Command {
 		Version:       f.Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
-			return g.apply()
+		PersistentPreRunE: func(c *cobra.Command, _ []string) error {
+			return g.apply(c)
 		},
 	}
 	cmd.SetVersionTemplate("weg version {{.Version}}\n")
@@ -80,7 +80,7 @@ func NewCmdRoot(f *cmdutil.Factory) *cobra.Command {
 	pf := cmd.PersistentFlags()
 	pf.StringVarP(&g.chdir, "chdir", "C", "", "Run as if weg was started in <path>")
 	pf.BoolVarP(&g.quiet, "quiet", "q", false, "Suppress non-essential output")
-	pf.CountVarP(&g.verbose, "verbose", "v", "Show debug output, such as Frappe tracebacks (-v, -vv)")
+	pf.CountVarP(&g.verbose, "verbose", "v", "Show debug output, such as Frappe tracebacks (-vv is the same as -v)")
 	_ = cmd.MarkPersistentFlagDirname("chdir")
 
 	mount(cmd, f)
@@ -90,14 +90,18 @@ func NewCmdRoot(f *cmdutil.Factory) *cobra.Command {
 	return cmd
 }
 
-// apply runs before every command: -C changes the working directory before
-// any command looks for its project.
-func (g *globals) apply() error {
-	if g.chdir == "" {
-		return nil
+// apply runs before every command c: -C changes the working directory
+// before any command looks for its project, and -v turns on c's --debug,
+// the only debug output weg has.
+func (g *globals) apply(c *cobra.Command) error {
+	if g.chdir != "" {
+		if err := os.Chdir(g.chdir); err != nil {
+			return errs.Usage(errs.CodeUsage, "cannot change to "+g.chdir+": "+err.Error())
+		}
 	}
-	if err := os.Chdir(g.chdir); err != nil {
-		return errs.Usage(errs.CodeUsage, "cannot change to "+g.chdir+": "+err.Error())
+	if g.verbose > 0 && c.Flags().Lookup("debug") != nil {
+		// --debug is a bool flag, which always accepts "true".
+		_ = c.Flags().Set("debug", "true")
 	}
 	return nil
 }
