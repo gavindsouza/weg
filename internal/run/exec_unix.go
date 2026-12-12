@@ -5,6 +5,7 @@ package run
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -14,11 +15,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ownGroup starts cmd as the leader of a new process group and makes
-// context cancellation send SIGTERM to that whole group. When c.Foreground
-// applies, the new group also becomes the terminal's foreground group, and
-// the returned function gives the terminal back to weg's group; otherwise
-// it does nothing.
+// ownGroup starts cmd as the leader of a new process group, or of a new
+// session when c.Session is set, and makes context cancellation send
+// SIGTERM to that whole group. When c.Foreground applies, the new group
+// also becomes the terminal's foreground group, and the returned function
+// gives the terminal back to weg's group; otherwise it does nothing.
 func ownGroup(cmd *exec.Cmd, c Cmd) func() error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
@@ -27,6 +28,13 @@ func ownGroup(cmd *exec.Cmd, c Cmd) func() error {
 			return os.ErrProcessDone
 		}
 		return err
+	}
+	if c.Session {
+		// A session leader leads a group of the same number, so the group
+		// signalling above still holds. Ctty counts in the child's
+		// descriptors here: 0 is its standard input.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: isTerminal(c.Stdin), Ctty: 0}
+		return func() error { return nil }
 	}
 	fd, ok := foregroundTerminal(c)
 	if !ok {
@@ -57,6 +65,16 @@ func foregroundTerminal(c Cmd) (int, bool) {
 		return 0, false
 	}
 	return fd, true
+}
+
+// isTerminal reports whether r is an open file on a terminal.
+func isTerminal(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	if !ok || f == nil {
+		return false
+	}
+	_, err := unix.IoctlGetTermios(int(f.Fd()), termiosRequest)
+	return err == nil
 }
 
 // reclaimTerminal makes weg's group the foreground group of the terminal on
