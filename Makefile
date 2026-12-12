@@ -9,7 +9,7 @@ SHELL := bash
 BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)
 TOOLS := go gofmt golangci-lint go-arch-lint deadcode govulncheck shellcheck actionlint zizmor yq jq python3 ruff goreleaser
 
-.PHONY: check check-fast tools fmt fmt-check vet lint workflows release-config lint-changed arch legacy deadcode confinement gates test test-short build vuln helper snapshot
+.PHONY: check check-fast tools fmt fmt-check vet lint workflows release-config lint-changed arch legacy deadcode confinement gates test test-short build vuln helper snapshot docs
 
 check: tools fmt-check vet lint workflows release-config arch legacy deadcode confinement gates helper test build vuln
 
@@ -78,6 +78,11 @@ helper:
 
 test:
 	go test -race -shuffle=on -count=1 ./...
+
+# Rewrites docs/reference/commands.md from the command tree. make test fails
+# while the committed reference is stale.
+docs:
+	go test ./internal/cli/root -run '^TestCommandReference$$' -count=1 -args -update-reference
 
 test-short:
 	go test -short -count=1 ./...

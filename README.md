@@ -75,7 +75,8 @@ weg remote clone https://mysite.frappe.cloud mysite
 cd mysite
 # Edit Client Scripts, Server Scripts, Custom Fields... as local files
 weg remote push -n                     # Preview what would change
-weg remote sync -m "Add priority field to Todo"
+git commit -am "Add priority field to Todo"
+weg remote sync
 ```
 
 The clone reconstructs each document's version history into git commits, so `git log` and `git blame` work on customizations that never had version control. History fetching is streamed and resumable — interrupt a large clone and run it again to pick up where it left off (or pass `--no-history` for a fast single-commit clone). `weg remote pull` keeps that history going: it replays the Version records created since the last sync as individual commits, with a trailing snapshot commit for anything not attributable to a Version. Pass `--no-history` to pull as a single snapshot commit instead.
@@ -107,7 +108,7 @@ weg logs web -f              # Follow web's log; weg logs prints every log
 ```bash
 weg site new mysite.localhost        # Create a site
 weg site use mysite.localhost        # Set the default site
-weg site backup --with-files         # Backup to .weg/backups/
+weg site backup                      # Backup to .weg/backups/
 weg site install-app mysite.localhost erpnext   # Install an app on a site
 
 weg doc list User --filters '{"enabled":1}'   # Document access, no HTTP setup
@@ -136,7 +137,7 @@ weg remote clone https://mysite.frappe.cloud   # Clone with full version history
 weg remote status                              # Local vs remote diff
 weg remote pull                                # Replay version history since last sync
 weg remote pull --no-history                   # Fast single snapshot commit
-weg remote sync -m "description"               # Pull, commit, push
+weg remote sync                                # Pull, then push committed changes
 ```
 
 See [docs/getting-started.md](docs/getting-started.md) for the full walkthrough.
@@ -231,9 +232,9 @@ Anything not covered still works via passthrough: `weg bench <any-bench-command>
 
 ```bash
 weg -C ~/projects/myapp status    # Run against another directory (like git -C)
-weg site list -o json | jq .      # JSON output on status/version/doctor/site list/app list
-weg -v sync                       # Verbosity: -v, -vv, -vvv (or --log-level)
-weg -y site drop old.localhost    # Assume yes for prompts
+weg site list --json | jq .       # JSON output with --json or --jq
+weg -v sync                       # Debug output
+weg site drop old.localhost --destroy   # Drop without asking
 weg doctor || exit 1              # Non-zero exit on failed checks — CI-friendly
 ```
 
