@@ -161,8 +161,6 @@ components:
       - internal/apps/**
       - internal/runtime
       - internal/runtime/**
-      - internal/services
-      - internal/services/**
       - internal/state
       - internal/state/**
       - cmd

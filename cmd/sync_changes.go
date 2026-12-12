@@ -14,7 +14,7 @@ import (
 	"github.com/gavindsouza/weg/internal/fsutil"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/run"
-	"github.com/gavindsouza/weg/internal/services"
+	"github.com/gavindsouza/weg/internal/runtime"
 	"github.com/gavindsouza/weg/internal/state"
 )
 
@@ -337,7 +337,7 @@ func createBenchSites(sitesDir string, cfg *config.BenchConfig, st *state.State,
 // updateBenchSites updates sites by installing/uninstalling apps
 func updateBenchSites(benchPath string, st *state.State, sitesToUpdate []state.SiteUpdate) error {
 	if len(sitesToUpdate) > 0 {
-		if _, err := services.StartDatabase(benchPath); err != nil {
+		if _, err := runtime.StartDatabase(benchPath); err != nil {
 			return err
 		}
 	}
@@ -469,7 +469,7 @@ func createSite(sitesDir string, cfg *config.SiteConfig, appsToInstall []string)
 	benchPath := filepath.Dir(sitesDir)
 	// MariaDB, and redis: new-site talks to the redis queue.
 	PrintVerbose("Starting MariaDB and Redis...")
-	mysqlSocket, err := services.StartDatabase(benchPath)
+	mysqlSocket, err := runtime.StartDatabase(benchPath)
 	if err != nil {
 		return err
 	}
@@ -573,13 +573,13 @@ func runInterruptible(c run.Cmd) error {
 func ensureMariaDBRootPassword(benchPath, mysqlSocket string) string {
 	rootPassword := config.DBRootPassword(benchPath)
 	// Try the known password first (idempotent).
-	if services.MariaDBRoot(benchPath, mysqlSocket, rootPassword, "SELECT 1") == nil {
+	if runtime.MariaDBRoot(benchPath, mysqlSocket, rootPassword, "SELECT 1") == nil {
 		return rootPassword
 	}
 	// Passwordless root (fresh devbox install): set it now.
 	escaped := strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(rootPassword)
 	stmt := "ALTER USER 'root'@'localhost' IDENTIFIED BY '" + escaped + "'; FLUSH PRIVILEGES;"
-	if err := services.MariaDBRoot(benchPath, mysqlSocket, "", stmt); err != nil {
+	if err := runtime.MariaDBRoot(benchPath, mysqlSocket, "", stmt); err != nil {
 		PrintVerbose("Warning: could not set MariaDB root password: %v", err)
 	}
 	return rootPassword

@@ -229,7 +229,6 @@ linters:
       - ^cmd/site/
       - ^internal/apps/
       - ^internal/runtime/
-      - ^internal/services/
       - ^internal/state/
       - ^cmd/add\.go$
       - ^cmd/remove\.go$
@@ -297,7 +296,6 @@ formatters:
       - ^cmd/site/
       - ^internal/apps/
       - ^internal/runtime/
-      - ^internal/services/
       - ^internal/state/
       - ^cmd/add\.go$
       - ^cmd/remove\.go$

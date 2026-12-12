@@ -11,7 +11,7 @@ import (
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/frappe"
 	"github.com/gavindsouza/weg/internal/output"
-	"github.com/gavindsouza/weg/internal/services"
+	"github.com/gavindsouza/weg/internal/runtime"
 	"github.com/gavindsouza/weg/internal/state"
 	"github.com/spf13/cobra"
 )
@@ -88,7 +88,7 @@ func runNew(cmd *cobra.Command, args []string) error {
 
 	output.Infof("Creating site %s...", siteName)
 
-	mysqlSocket, err := services.StartDatabase(benchPath)
+	mysqlSocket, err := runtime.StartDatabase(benchPath)
 	if err != nil {
 		return err
 	}

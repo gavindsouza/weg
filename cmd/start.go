@@ -11,7 +11,6 @@ import (
 	"github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/runtime"
-	"github.com/gavindsouza/weg/internal/services"
 	"github.com/gavindsouza/weg/internal/state"
 	"github.com/spf13/cobra"
 )
@@ -151,7 +150,7 @@ func runStart(cmd *cobra.Command, args []string) error {
 	}
 
 	// Generate/update process-compose.yaml with allocated ports
-	opts := services.DefaultComposeOptions(benchPath)
+	opts := runtime.DefaultComposeOptions(benchPath)
 	opts.IncludeWatch = !noWatch
 	opts.WebPort = ports.Web
 	opts.SocketPort = ports.SocketIO
@@ -170,7 +169,7 @@ func runStart(cmd *cobra.Command, args []string) error {
 		opts.UseVenvPython = true
 	}
 
-	if err := services.GenerateAndWrite(opts); err != nil {
+	if err := runtime.GenerateAndWrite(opts); err != nil {
 		return fmt.Errorf("failed to generate process-compose.yaml: %w", err)
 	}
 
@@ -180,7 +179,7 @@ func runStart(cmd *cobra.Command, args []string) error {
 	}
 
 	// Start services
-	mgr := services.NewManager(benchPath)
+	mgr := runtime.NewManager(benchPath)
 	mgr.Verbose = IsVerbose()
 	mgr.ProcessComposePort = ports.ProcessCompose
 	mgr.RunID = runID

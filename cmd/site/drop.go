@@ -10,7 +10,7 @@ import (
 	wegerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/prompt"
-	"github.com/gavindsouza/weg/internal/services"
+	"github.com/gavindsouza/weg/internal/runtime"
 	"github.com/gavindsouza/weg/internal/state"
 	"github.com/spf13/cobra"
 )
@@ -103,7 +103,7 @@ func runDrop(cmd *cobra.Command, args []string) error {
 	if archived {
 		dropArgs = []string{"--archived-sites-path", filepath.Join(sitesDir, "archived")}
 	}
-	if err := services.DropSite(benchPath, siteName, dropRootPass, dropArgs...); err != nil {
+	if err := runtime.DropSite(benchPath, siteName, dropRootPass, dropArgs...); err != nil {
 		return err
 	}
 

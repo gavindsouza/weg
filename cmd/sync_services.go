@@ -8,13 +8,13 @@ import (
 	"strings"
 
 	"github.com/gavindsouza/weg/internal/config"
-	"github.com/gavindsouza/weg/internal/services"
+	"github.com/gavindsouza/weg/internal/runtime"
 	"gopkg.in/yaml.v3"
 )
 
 // regenerateProcessCompose regenerates process-compose.yaml from config
 func regenerateProcessCompose(benchPath string, cfg *config.BenchConfig) error {
-	opts := services.ComposeOptions{
+	opts := runtime.ComposeOptions{
 		BenchPath:     benchPath,
 		WebPort:       cfg.Services.Web.Port,
 		SocketPort:    cfg.Services.Web.SocketPort,
@@ -32,7 +32,7 @@ func regenerateProcessCompose(benchPath string, cfg *config.BenchConfig) error {
 		opts.SocketPort = 9000
 	}
 
-	return services.GenerateAndWrite(opts)
+	return runtime.GenerateAndWrite(opts)
 }
 
 // syncAppServices collects services from all apps and applies them
@@ -120,7 +120,7 @@ func mergeAppProcesses(benchPath string, processes map[string]config.AppProcessC
 		return fmt.Errorf("failed to read process-compose.yaml: %w", err)
 	}
 
-	var composeConfig services.ProcessComposeConfig
+	var composeConfig runtime.ProcessComposeConfig
 	if err := yaml.Unmarshal(data, &composeConfig); err != nil {
 		return fmt.Errorf("failed to parse process-compose.yaml: %w", err)
 	}
@@ -157,15 +157,15 @@ func mergeAppProcesses(benchPath string, processes map[string]config.AppProcessC
 		}
 
 		// Convert depends_on list to map
-		var depsMap map[string]services.DependsOn
+		var depsMap map[string]runtime.DependsOn
 		if len(proc.DependsOn) > 0 {
-			depsMap = make(map[string]services.DependsOn)
+			depsMap = make(map[string]runtime.DependsOn)
 			for _, dep := range proc.DependsOn {
-				depsMap[dep] = services.DependsOn{Condition: "process_started"}
+				depsMap[dep] = runtime.DependsOn{Condition: "process_started"}
 			}
 		}
 
-		composeConfig.Processes[name] = services.Process{
+		composeConfig.Processes[name] = runtime.Process{
 			Command:     proc.Command,
 			WorkingDir:  proc.WorkingDir,
 			Environment: envSlice,
@@ -175,5 +175,5 @@ func mergeAppProcesses(benchPath string, processes map[string]config.AppProcessC
 	}
 
 	// Write updated process-compose.yaml
-	return services.WriteProcessCompose(benchPath, &composeConfig)
+	return runtime.WriteProcessCompose(benchPath, &composeConfig)
 }

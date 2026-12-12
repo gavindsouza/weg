@@ -7,7 +7,6 @@ import (
 	"github.com/gavindsouza/weg/internal/config"
 	"github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/runtime"
-	"github.com/gavindsouza/weg/internal/services"
 	"github.com/spf13/cobra"
 )
 
@@ -53,7 +52,7 @@ func runStop(cmd *cobra.Command, args []string) error {
 		return errors.NotInProject(absPath)
 	}
 
-	mgr := services.NewManager(benchPath)
+	mgr := runtime.NewManager(benchPath)
 
 	// Load runtime config to get RunID for precise process killing
 	if rtConfig, err := runtime.Load(benchPath); err == nil {

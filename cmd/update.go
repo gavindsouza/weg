@@ -14,7 +14,6 @@ import (
 	"github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/frappe"
 	"github.com/gavindsouza/weg/internal/runtime"
-	"github.com/gavindsouza/weg/internal/services"
 	"github.com/gavindsouza/weg/internal/state"
 	"github.com/spf13/cobra"
 )
@@ -187,7 +186,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 	// Restart services only if Python files changed (JS handled by watcher)
 	if anyNeedsRestart && isServicesRunning(benchPath) {
 		PrintInfo("\nRestarting services (Python changes detected)...")
-		mgr := services.NewManager(benchPath)
+		mgr := runtime.NewManager(benchPath)
 		if rtConfig, err := runtime.Load(benchPath); err == nil {
 			mgr.RunID = rtConfig.RunID
 			mgr.ProcessComposePort = rtConfig.Ports.ProcessCompose

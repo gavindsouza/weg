@@ -22,7 +22,6 @@ cmd/log/                    10  log commands, rewritten on the new cli root
 cmd/site/                   10  site commands, rewritten on the new cli root
 internal/apps/              10  app management, replaced by the new apps package
 internal/runtime/           10  runtime detection, replaced by the run and compat layers
-internal/services/          10  service management, replaced by the new services package
 internal/state/             10  state file handling, replaced by the new state package
 cmd/add.go                  10  add command
 cmd/remove.go               10  remove command
