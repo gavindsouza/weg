@@ -208,9 +208,6 @@ components:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
       - internal/config
       - internal/config/**
-      - tools
-      - tools/**
-      - cmd
       - internal/completion
       - internal/completion/**
       - internal/errors
@@ -223,6 +220,7 @@ components:
       - internal/testutil/**
       - tests
       - tests/**
+      - cmd
       # END GENERATED legacy paths
 
 deps:

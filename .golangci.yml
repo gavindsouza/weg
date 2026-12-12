@@ -224,23 +224,6 @@ linters:
     paths:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
       - ^internal/config/
-      - ^tools/
-      - ^cmd/bootstrap\.go$
-      - ^cmd/bootstrap_app\.go$
-      - ^cmd/bootstrap_config\.go$
-      - ^cmd/bootstrap_config_test\.go$
-      - ^cmd/bootstrap_detect\.go$
-      - ^cmd/bootstrap_test\.go$
-      - ^cmd/convert\.go$
-      - ^cmd/convert_test\.go$
-      - ^cmd/init\.go$
-      - ^cmd/new\.go$
-      - ^cmd/new_devbox\.go$
-      - ^cmd/new_helpers\.go$
-      - ^cmd/new_workflows\.go$
-      - ^cmd/scaffold\.go$
-      - ^cmd/templates\.go$
-      - ^cmd/test\.go$
       - ^internal/completion/
       - ^internal/errors/
       - ^internal/output/
@@ -270,23 +253,6 @@ formatters:
     paths:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
       - ^internal/config/
-      - ^tools/
-      - ^cmd/bootstrap\.go$
-      - ^cmd/bootstrap_app\.go$
-      - ^cmd/bootstrap_config\.go$
-      - ^cmd/bootstrap_config_test\.go$
-      - ^cmd/bootstrap_detect\.go$
-      - ^cmd/bootstrap_test\.go$
-      - ^cmd/convert\.go$
-      - ^cmd/convert_test\.go$
-      - ^cmd/init\.go$
-      - ^cmd/new\.go$
-      - ^cmd/new_devbox\.go$
-      - ^cmd/new_helpers\.go$
-      - ^cmd/new_workflows\.go$
-      - ^cmd/scaffold\.go$
-      - ^cmd/templates\.go$
-      - ^cmd/test\.go$
       - ^internal/completion/
       - ^internal/errors/
       - ^internal/output/

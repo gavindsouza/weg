@@ -11,29 +11,8 @@
 #
 # Entries may only ever be removed. Adding one fails the gate comparison.
 
-
 # Phase 6: configuration becomes one typed loader.
 internal/config/        6  legacy config loader, replaced by the typed config package
-
-
-# Phase 11: project creation and conversion move onto the new tree.
-tools/                         11  compatibility test harness, replaced by the testscript suite
-cmd/bootstrap.go               11  bootstrap command
-cmd/bootstrap_app.go           11  bootstrap of apps
-cmd/bootstrap_config.go        11  bootstrap configuration
-cmd/bootstrap_config_test.go   11  tests for the bootstrap configuration
-cmd/bootstrap_detect.go        11  bootstrap environment detection
-cmd/bootstrap_test.go          11  tests for the bootstrap command
-cmd/convert.go                 11  convert command
-cmd/convert_test.go            11  tests for the convert command
-cmd/init.go                    11  init command
-cmd/new.go                     11  new command
-cmd/new_devbox.go              11  devbox generation for new projects
-cmd/new_helpers.go             11  helpers for the new command
-cmd/new_workflows.go           11  workflow generation for new projects
-cmd/scaffold.go                11  scaffold command
-cmd/templates.go               11  embedded project templates
-cmd/test.go                    11  test command
 
 # Phase 13: the last legacy shell is drained and deleted.
 internal/completion/          13  shell completion helpers, replaced by the new cli root
