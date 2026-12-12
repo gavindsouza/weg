@@ -71,57 +71,51 @@ Quick start:
 Learn more at https://github.com/gavindsouza/weg
 
 Usage:
+  weg [flags]
   weg [command]
 
-Getting Started:
+Start:
+  doctor      Check the bench and report what is wrong
   init        Adopt an existing app repository or bench and build its environment
   new         Create a new app or bench and build its environment
 
-Daily Development:
-  doctor      Check the bench and report what is wrong
+Local environment:
+  add         Add an app to weg.toml and sync it
   logs        Show the logs of development services
+  remove      Remove an app from the bench
   restart     Restart development services
+  site        Manage the sites of the bench
   start       Start development services
   status      Show the bench's sites, apps and services
   stop        Stop development services
   sync        Make the bench match weg.toml
   test        Run an app's tests in its bench
 
-Site & Data:
+Remote sites:
+  remote      Work with remote Frappe sites
+
+Shell access:
+  bench       Run Frappe's bench commands
   call        Call a whitelisted Frappe method
   db          Run SQL and open the database shell
   doc         Read, create, change and delete documents
   exec        Run a command in the bench environment
   py          Run Python with frappe connected to the site
-  site        Manage the sites of the bench
 
-Apps:
-  add         Add an app to weg.toml and sync it
-  remove      Remove an app from the bench
-
-Deployment:
-  bench       Run Frappe's bench commands
-  remote      Work with remote Frappe sites
-
-Weg Itself:
+weg itself:
+  completion  Print the shell completion script
   self        Manage weg itself and its dependencies
   version     Show version information
 
 Additional Commands:
-  completion  Generate the autocompletion script for the specified shell
   help        Help about any command
 
 Flags:
-  -C, --chdir string              Run as if weg was started in <path>
-      --config string             Path to config file (default: auto-detect)
-      --debug-categories string   Filter debug output: all,config,state,net,git,fs,exec
-  -h, --help                      help for weg
-      --log-level string          Set log level: quiet, normal, verbose, debug, trace
-  -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
-  -q, --quiet                     Suppress non-essential output
-  -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
-      --version                   version for weg
-  -y, --yes                       Assume yes for all prompts
+  -C, --chdir string    Run as if weg was started in <path>
+  -h, --help            help for weg
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
+      --version         version for weg
 
 Use "weg [command] --help" for more information about a command.
 -- bench-help.golden --
@@ -147,14 +141,9 @@ Flags:
   -h, --help   help for bench
 
 Global Flags:
-  -C, --chdir string              Run as if weg was started in <path>
-      --config string             Path to config file (default: auto-detect)
-      --debug-categories string   Filter debug output: all,config,state,net,git,fs,exec
-      --log-level string          Set log level: quiet, normal, verbose, debug, trace
-  -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
-  -q, --quiet                     Suppress non-essential output
-  -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
-  -y, --yes                       Assume yes for all prompts
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
 -- db-help.golden --
 Run SQL on the site's database or open its database shell.
 
@@ -168,6 +157,7 @@ Examples:
   weg db console
 
 Usage:
+  weg db <command> [flags]
   weg db [command]
 
 Available Commands:
@@ -178,14 +168,9 @@ Flags:
   -h, --help   help for db
 
 Global Flags:
-  -C, --chdir string              Run as if weg was started in <path>
-      --config string             Path to config file (default: auto-detect)
-      --debug-categories string   Filter debug output: all,config,state,net,git,fs,exec
-      --log-level string          Set log level: quiet, normal, verbose, debug, trace
-  -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
-  -q, --quiet                     Suppress non-essential output
-  -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
-  -y, --yes                       Assume yes for all prompts
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
 
 Use "weg db [command] --help" for more information about a command.
 -- doc-help.golden --
@@ -212,6 +197,7 @@ Examples:
   weg doc get ToDo x --url https://erp.example.com --json
 
 Usage:
+  weg doc <command> [flags]
   weg doc [command]
 
 Available Commands:
@@ -225,14 +211,9 @@ Flags:
   -h, --help   help for doc
 
 Global Flags:
-  -C, --chdir string              Run as if weg was started in <path>
-      --config string             Path to config file (default: auto-detect)
-      --debug-categories string   Filter debug output: all,config,state,net,git,fs,exec
-      --log-level string          Set log level: quiet, normal, verbose, debug, trace
-  -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
-  -q, --quiet                     Suppress non-essential output
-  -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
-  -y, --yes                       Assume yes for all prompts
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
 
 Use "weg doc [command] --help" for more information about a command.
 -- remote-help.golden --
@@ -260,6 +241,7 @@ Example workflow:
 See docs/remote.md for the full behaviour.
 
 Usage:
+  weg remote [flags]
   weg remote [command]
 
 Available Commands:
@@ -275,14 +257,9 @@ Flags:
   -h, --help   help for remote
 
 Global Flags:
-  -C, --chdir string              Run as if weg was started in <path>
-      --config string             Path to config file (default: auto-detect)
-      --debug-categories string   Filter debug output: all,config,state,net,git,fs,exec
-      --log-level string          Set log level: quiet, normal, verbose, debug, trace
-  -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
-  -q, --quiet                     Suppress non-essential output
-  -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
-  -y, --yes                       Assume yes for all prompts
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
 
 Use "weg remote [command] --help" for more information about a command.
 -- self-help.golden --
@@ -295,6 +272,7 @@ Examples:
   weg self install-tools
 
 Usage:
+  weg self [flags]
   weg self [command]
 
 Available Commands:
@@ -304,14 +282,9 @@ Flags:
   -h, --help   help for self
 
 Global Flags:
-  -C, --chdir string              Run as if weg was started in <path>
-      --config string             Path to config file (default: auto-detect)
-      --debug-categories string   Filter debug output: all,config,state,net,git,fs,exec
-      --log-level string          Set log level: quiet, normal, verbose, debug, trace
-  -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
-  -q, --quiet                     Suppress non-essential output
-  -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
-  -y, --yes                       Assume yes for all prompts
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
 
 Use "weg self [command] --help" for more information about a command.
 -- site-help.golden --
@@ -327,6 +300,7 @@ Examples:
   weg site drop shop.localhost --destroy
 
 Usage:
+  weg site [flags]
   weg site [command]
 
 Available Commands:
@@ -344,14 +318,9 @@ Flags:
   -h, --help   help for site
 
 Global Flags:
-  -C, --chdir string              Run as if weg was started in <path>
-      --config string             Path to config file (default: auto-detect)
-      --debug-categories string   Filter debug output: all,config,state,net,git,fs,exec
-      --log-level string          Set log level: quiet, normal, verbose, debug, trace
-  -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
-  -q, --quiet                     Suppress non-essential output
-  -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
-  -y, --yes                       Assume yes for all prompts
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
 
 Use "weg site [command] --help" for more information about a command.
 -- start-help.golden --
@@ -388,14 +357,9 @@ Flags:
       --no-watch   Disable file watcher
 
 Global Flags:
-  -C, --chdir string              Run as if weg was started in <path>
-      --config string             Path to config file (default: auto-detect)
-      --debug-categories string   Filter debug output: all,config,state,net,git,fs,exec
-      --log-level string          Set log level: quiet, normal, verbose, debug, trace
-  -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
-  -q, --quiet                     Suppress non-essential output
-  -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
-  -y, --yes                       Assume yes for all prompts
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
 -- sync-help.golden --
 Make the bench on disk match weg.toml.
 
@@ -439,14 +403,9 @@ Flags:
       --update                 Also pull the apps' branches and migrate the sites whose code moved
 
 Global Flags:
-  -C, --chdir string              Run as if weg was started in <path>
-      --config string             Path to config file (default: auto-detect)
-      --debug-categories string   Filter debug output: all,config,state,net,git,fs,exec
-      --log-level string          Set log level: quiet, normal, verbose, debug, trace
-  -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
-  -q, --quiet                     Suppress non-essential output
-  -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
-  -y, --yes                       Assume yes for all prompts
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
 -- status-help.golden --
 Show the bench: its Frappe version, default site, sites, apps and
 services.
@@ -474,14 +433,9 @@ Flags:
       --json        Print the status as JSON
 
 Global Flags:
-  -C, --chdir string              Run as if weg was started in <path>
-      --config string             Path to config file (default: auto-detect)
-      --debug-categories string   Filter debug output: all,config,state,net,git,fs,exec
-      --log-level string          Set log level: quiet, normal, verbose, debug, trace
-  -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
-  -q, --quiet                     Suppress non-essential output
-  -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
-  -y, --yes                       Assume yes for all prompts
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
 -- doctor-help.golden --
 Check the bench and say what is wrong.
 
@@ -509,14 +463,9 @@ Flags:
       --json        Print the checks as JSON
 
 Global Flags:
-  -C, --chdir string              Run as if weg was started in <path>
-      --config string             Path to config file (default: auto-detect)
-      --debug-categories string   Filter debug output: all,config,state,net,git,fs,exec
-      --log-level string          Set log level: quiet, normal, verbose, debug, trace
-  -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
-  -q, --quiet                     Suppress non-essential output
-  -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
-  -y, --yes                       Assume yes for all prompts
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
 -- version-help.golden --
 Show the version of weg.
 
@@ -539,14 +488,9 @@ Flags:
       --json        Print the version as JSON
 
 Global Flags:
-  -C, --chdir string              Run as if weg was started in <path>
-      --config string             Path to config file (default: auto-detect)
-      --debug-categories string   Filter debug output: all,config,state,net,git,fs,exec
-      --log-level string          Set log level: quiet, normal, verbose, debug, trace
-  -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
-  -q, --quiet                     Suppress non-essential output
-  -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
-  -y, --yes                       Assume yes for all prompts
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
 -- new-help.golden --
 Create a project from nothing and build its environment.
 
@@ -616,13 +560,9 @@ Flags:
   -y, --yes              Take every default and install devbox and uv without asking
 
 Global Flags:
-  -C, --chdir string              Run as if weg was started in <path>
-      --config string             Path to config file (default: auto-detect)
-      --debug-categories string   Filter debug output: all,config,state,net,git,fs,exec
-      --log-level string          Set log level: quiet, normal, verbose, debug, trace
-  -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
-  -q, --quiet                     Suppress non-essential output
-  -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)
 -- init-help.golden --
 Adopt an existing app repository or bench and build its environment.
 
@@ -698,10 +638,6 @@ Flags:
   -y, --yes           Move, replace and install without asking
 
 Global Flags:
-  -C, --chdir string              Run as if weg was started in <path>
-      --config string             Path to config file (default: auto-detect)
-      --debug-categories string   Filter debug output: all,config,state,net,git,fs,exec
-      --log-level string          Set log level: quiet, normal, verbose, debug, trace
-  -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
-  -q, --quiet                     Suppress non-essential output
-  -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-v, -vv)

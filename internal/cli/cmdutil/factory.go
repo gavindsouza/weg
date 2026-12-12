@@ -36,6 +36,4 @@ type Factory struct {
 type Chatter struct {
 	// Quiet drops progress, notes and warnings; failures still print.
 	Quiet bool
-	// JSON is set when the output is JSON, which drops status notes.
-	JSON bool
 }

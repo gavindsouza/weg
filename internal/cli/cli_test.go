@@ -1,16 +1,30 @@
 package cli
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
-	legacyerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/errs"
-	"github.com/gavindsouza/weg/internal/output"
+	"github.com/gavindsouza/weg/internal/frappe/compat"
+	"github.com/gavindsouza/weg/internal/iostreams"
+	"github.com/gavindsouza/weg/internal/run"
 )
 
-func TestExitCode(t *testing.T) {
+// leaf returns a command with a parent, as every command a user runs below
+// the root has.
+func leaf() *cobra.Command {
+	parent := &cobra.Command{Use: "weg"}
+	c := &cobra.Command{Use: "status"}
+	parent.AddCommand(c)
+	return c
+}
+
+func TestReportExitCodes(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
@@ -19,29 +33,83 @@ func TestExitCode(t *testing.T) {
 	}{
 		{"nil", nil, 0},
 		{"usage", errs.Usage(errs.CodeUsage, "bad flag"), 2},
+		{"cobra unknown command", errors.New(`unknown command "x" for "weg"`), 2},
 		{"refused", errs.Refused(errs.CodeNeedsConfirmation, "pass --yes"), 3},
-		{"legacy usage", legacyerrors.Usage("bad flag"), 2},
-		{"legacy config", legacyerrors.Config("weg.toml", "read", errors.New("missing")), 3},
+		{"failure", errs.Failure(errs.CodeFailure, "boom", nil), 1},
 		{"plain", errors.New("boom"), 1},
+		{"interrupted", fmt.Errorf("pull: %w", context.Canceled), 130},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := exitCode(tt.err); got != tt.want {
-				t.Errorf("exitCode(%v) = %d, want %d", tt.err, got, tt.want)
+			ios, _, _, _ := iostreams.Test()
+			if got := report(ios, leaf(), tt.err); got != tt.want {
+				t.Errorf("report(%v) = %d, want %d", tt.err, got, tt.want)
 			}
 		})
 	}
 }
 
-func TestNewCmdRootIsTheLegacyRoot(t *testing.T) {
+// The error and its hint go to stderr as text; stdout stays empty.
+func TestReportPrintsTextErrorAndHintOnStderr(t *testing.T) {
 	t.Parallel()
-	root := NewCmdRoot(NewFactory())
-	if root.Name() != "weg" {
-		t.Errorf("root name = %q, want weg", root.Name())
+	ios, _, out, errOut := iostreams.Test()
+	err := errs.Refused(errs.CodeNeedsConfirmation, "sync would delete 2 documents").
+		WithHint("pass --allow-delete")
+	if got := report(ios, leaf(), err); got != errs.ExitRefused {
+		t.Errorf("exit = %d, want %d", got, errs.ExitRefused)
 	}
-	if root.PersistentPreRunE == nil {
-		t.Error("root has no PersistentPreRunE; -C and output setup would not run")
+	want := "Error: sync would delete 2 documents\nHint: pass --allow-delete\n"
+	if got := errOut.String(); got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+	if out.Len() != 0 {
+		t.Errorf("stdout = %q, want nothing", out.String())
+	}
+}
+
+// A command that printed its error as JSON silences it; the root's own
+// SilenceErrors, set so cobra prints nothing, hides nothing.
+func TestReportHonoursOnlyACommandsSilenceErrors(t *testing.T) {
+	t.Parallel()
+	err := errs.Usage(errs.CodeUsage, "bad flag")
+
+	ios, _, _, errOut := iostreams.Test()
+	c := leaf()
+	c.SilenceErrors = true
+	if got := report(ios, c, err); got != errs.ExitUsage {
+		t.Errorf("exit = %d, want %d", got, errs.ExitUsage)
+	}
+	if errOut.Len() != 0 {
+		t.Errorf("silenced command: stderr = %q, want nothing", errOut.String())
+	}
+
+	ios, _, _, errOut = iostreams.Test()
+	r := &cobra.Command{Use: "weg", SilenceErrors: true}
+	report(ios, r, err)
+	if got := errOut.String(); got != "Error: bad flag\n" {
+		t.Errorf("root: stderr = %q, want the error", got)
+	}
+}
+
+func TestExecuteUnknownCommandExitsUsage(t *testing.T) {
+	t.Parallel()
+	ios, _, out, errOut := iostreams.Test()
+	f := &cmdutil.Factory{
+		IOStreams: ios,
+		Runner:    &run.Fake{},
+		Profile:   compat.Lookup,
+		Version:   "1.2.3",
+		Getenv:    func(string) string { return "" },
+	}
+	if got := execute(f, []string{"no-such-command"}); got != errs.ExitUsage {
+		t.Errorf("exit = %d, want %d; stderr %q", got, errs.ExitUsage, errOut.String())
+	}
+	if out.Len() != 0 {
+		t.Errorf("stdout = %q, want nothing", out.String())
+	}
+	if errOut.Len() == 0 {
+		t.Error("stderr is empty, want the error")
 	}
 }
 
@@ -68,29 +136,7 @@ func TestNewFactory(t *testing.T) {
 	}
 	if f.Chatter == nil {
 		t.Error("Chatter is nil")
-	}
-}
-
-// Chatter follows the legacy output flags when it is read, not when the
-// Factory is built. Not parallel: it sets the legacy output globals.
-func TestNewFactoryChatterReadsTheLegacyFlags(t *testing.T) {
-	prevLevel, prevFormat := output.Level, output.CurrentFormat
-	t.Cleanup(func() { output.Level, output.CurrentFormat = prevLevel, prevFormat })
-	f := NewFactory()
-	for _, tt := range []struct {
-		level  output.Verbosity
-		format output.Format
-		want   cmdutil.Chatter
-	}{
-		{output.VerbosityNormal, output.FormatPlain, cmdutil.Chatter{}},
-		{output.VerbosityVerbose, output.FormatTable, cmdutil.Chatter{}},
-		{output.VerbosityQuiet, output.FormatPlain, cmdutil.Chatter{Quiet: true}},
-		{output.VerbosityNormal, output.FormatJSON, cmdutil.Chatter{JSON: true}},
-		{output.VerbosityQuiet, output.FormatJSON, cmdutil.Chatter{Quiet: true, JSON: true}},
-	} {
-		output.Level, output.CurrentFormat = tt.level, tt.format
-		if got := f.Chatter(); got != tt.want {
-			t.Errorf("Chatter() at level %d, format %q = %+v, want %+v", tt.level, tt.format, got, tt.want)
-		}
+	} else if got := f.Chatter(); got != (cmdutil.Chatter{}) {
+		t.Errorf("Chatter() = %+v, want the zero Chatter", got)
 	}
 }

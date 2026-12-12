@@ -3,5 +3,3 @@
 # script that passes fails the suite, and so does an entry with no script.
 #
 # Format: <script> <phase> <reason...>
-
-usage               13  cobra's unknown-command error maps to exit 1; the new root maps usage errors to exit 2

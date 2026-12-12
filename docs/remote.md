@@ -121,4 +121,4 @@ An interrupted clone or pull, with or without replayed commits, leaves the expor
 
 ## Output format
 
-The global `-o` flag does not apply to the remote commands: use `--json` (and `--jq` where offered). `weg -o json remote status` prints text. The legacy root keeps `-o` until phase 13; see [shell access](shell.md#the-global--o-flag).
+weg has no global `-o` flag: `weg -o json remote status` is a usage error and exits 2. Use each command's `--json` (and `--jq` where offered), as in `weg remote status --json`; see [shell access](shell.md#no-global--o-flag).

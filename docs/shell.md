@@ -105,9 +105,9 @@ weg db query 'SELECT COUNT(*) AS n FROM tabToDo' --jq '.[0].n'
 
 A Frappe error shows its exception type and message. `--debug` on `doc`, `call`, `db query` and `py` adds the Python traceback.
 
-## The global `-o` flag
+## No global `-o` flag
 
-The rebuilt commands do not read `-o`. Use `--json` and `--jq` for structured output. The legacy root still accepts `-o` until it is removed with the legacy tree in phase 13, so `weg -o json remote status` prints text. Use `weg remote status --json`.
+weg has no global `-o` flag. `weg -o json ...` is a usage error and exits 2. Each command that prints data takes `--json`, and `--jq` where offered, for structured output: `weg remote status --json`.
 
 ## Limits
 

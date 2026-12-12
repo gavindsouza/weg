@@ -111,7 +111,7 @@ components:
     in: internal/cli/self
 
   # The root command: global flags, help groups, completion and the usage
-  # rules. It mounts every command group, so only main may depend on it.
+  # rules. It mounts every command group, so only cli may depend on it.
   cliroot:
     in: internal/cli/root
 
@@ -558,20 +558,18 @@ deps:
       - clienv
       - siteconfig
       - scaffold
-  # The bridge: the one strict component that may reach legacy code. It
-  # mounts the legacy command tree until phase 13 drains it.
+  # The entry point main calls: it builds the real Factory, runs the root
+  # command and maps the outcome to the exit status.
   cli:
     mayDependOn:
-      - build
       - cmdutil
       - errs
       - iostreams
       - run
       - compat
-      - result
-      - fsutil
       - toolchain
-      - legacy
+      - build
+      - cliroot
   cliversion:
     mayDependOn:
       - cmdutil
