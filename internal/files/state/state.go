@@ -130,8 +130,9 @@ func lockPath(dir string) string {
 }
 
 // Load reads the .weg/state.json of the project at dir. A missing file is an
-// empty State of the current version. A key State does not know, a file the
-// legacy engine wrote or a newer format version fails with a config error.
+// empty State of the current version. A key State does not know or a newer
+// format version fails with a config error; a file the legacy engine wrote
+// fails with code legacy_state and names weg init.
 func Load(dir string) (*State, error) {
 	data, err := os.ReadFile(path(dir))
 	if errors.Is(err, os.ErrNotExist) {
@@ -152,8 +153,9 @@ func decode(data []byte) (*State, error) {
 	}
 	// The legacy engine writes its version as a string.
 	if bytes.HasPrefix(head.Version, []byte(`"`)) {
-		return nil, errs.Failure(errs.CodeConfig,
-			name+" was written by the legacy engine and cannot be read here", nil)
+		return nil, errs.Failure(errs.CodeLegacyState,
+			name+" was written by the legacy engine and cannot be read here; run `weg init` to record "+
+				"the bench again (the old file is kept as .weg/state.legacy.json)", nil)
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()

@@ -150,7 +150,7 @@ func satisfy(t *testing.T, b Bench, tmp string) *state.State {
 			t.Fatal(err)
 		}
 	}
-	writeFile(t, filepath.Join(b.Project.Root, gitignorePath), gitignore)
+	writeFile(t, filepath.Join(b.Project.Root, gitignorePath), b.gitignore())
 	f, err := desiredDevbox(b)
 	if err != nil {
 		t.Fatal(err)

@@ -25,7 +25,7 @@ func (a *applier) layout(Step) error {
 			return errs.Failure(errs.CodeFailure, "create "+a.b.rel(d), err)
 		}
 	}
-	return writeText(filepath.Join(a.b.Project.Root, gitignorePath), gitignore)
+	return writeText(filepath.Join(a.b.Project.Root, gitignorePath), a.b.gitignore())
 }
 
 // devbox writes devbox.json and installs its packages when the file

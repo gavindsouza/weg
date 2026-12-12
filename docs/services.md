@@ -2,7 +2,7 @@
 
 `weg start`, `weg stop`, `weg restart`, `weg status` and `weg logs` run a bench's processes: MariaDB, Redis, web, socketio, the workers, the scheduler and the asset watcher. This page says what each command does, where weg keeps what it needs, and what `stop` guarantees.
 
-These commands work on a bench layout, a directory with `weg.toml`. In an app layout they exit 2 and say so.
+These commands work on a bench layout, a directory with `weg.toml`, and on an app layout, an app repository whose `pyproject.toml` has `[tool.weg]` and whose bench lives in `.weg/bench/`. A bench an older weg made directly in `.weg/` makes them exit 2 with code `old_layout` and the message in [the local environment](local.md), which starts ``<root>/.weg holds a bench made by an older weg, with its files directly in .weg/. ... Run `weg init` in <root> to re-initialise ...``.
 
 ## Commands
 
@@ -52,7 +52,7 @@ A process you add is recorded and stopped like the generated ones. Leave out `is
 
 `start`, `stop` and `restart` print nothing on stdout: their progress and notes go to stderr, and `-q` silences them. `status` and `logs` print their data on stdout and nothing else. With `status --json`, an error is printed on stderr as `{"error", "code", "retryable"}`.
 
-Exit codes are 0 for success, 1 for a failure, 2 for a usage error (an unknown service name, a negative `-n`, an app layout) and 130 when Ctrl-C interrupts the command. Ctrl-C at `start` interrupts the wait, not the services: what has started keeps running, and `weg stop` stops it.
+Exit codes are 0 for success, 1 for a failure, 2 for a usage error (an unknown service name, a negative `-n`, a bench an older weg made directly in `.weg/`) and 130 when Ctrl-C interrupts the command. Ctrl-C at `start` interrupts the wait, not the services: what has started keeps running, and `weg stop` stops it.
 
 ## Where things live
 

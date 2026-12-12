@@ -7,6 +7,7 @@ import (
 
 	"github.com/gavindsouza/weg/internal/files/devbox"
 	"github.com/gavindsouza/weg/internal/frappe/compat"
+	"github.com/gavindsouza/weg/internal/project"
 	"github.com/gavindsouza/weg/internal/services"
 )
 
@@ -30,7 +31,15 @@ func (b Bench) layoutDirs() []string {
 // local files out of git: the state, the running services and the backups.
 var gitignorePath = filepath.Join(".weg", ".gitignore")
 
-const gitignore = "/state.json\n/run/\n/backups/\n"
+// gitignore returns the content of .weg/.gitignore: the state, the run
+// files and the backups, and in an app layout the bench in .weg/bench too.
+func (b Bench) gitignore() string {
+	const local = "/state.json\n/run/\n/backups/\n"
+	if b.Project.Layout == project.App {
+		return local + "/bench/\n"
+	}
+	return local
+}
 
 // devboxEnv pins the bench's virtual environment and turns Redis TCP off,
 // as weg has always written them.
@@ -207,13 +216,15 @@ func (b Bench) appDir(app string) string {
 }
 
 // linkTarget returns the directory a path app links to: its path, taken
-// from the bench root when relative. Empty means the app is cloned.
+// from the project root when relative, as weg.toml and [tool.weg] both
+// mean it. In a bench layout the root is the bench; in an app layout
+// path = "." is the app's repository. Empty means the app is cloned.
 func (b Bench) linkTarget(app string) string {
 	p := b.Config.Apps[app].Path
 	if p == "" || filepath.IsAbs(p) {
 		return p
 	}
-	return filepath.Join(b.Dir, p)
+	return filepath.Join(b.Project.Root, p)
 }
 
 // siteConfigPath returns a site's site_config.json.

@@ -122,7 +122,7 @@ func runStatus(ctx context.Context, o *StatusOptions) error {
 // services.
 func benchStatus(p project.Project, cfg wegtoml.Config, st svc.Status) StatusResult {
 	res := StatusResult{
-		Context:     project.Bench.String(),
+		Context:     p.Layout.String(),
 		Path:        p.Root,
 		BenchDir:    p.BenchDir,
 		Frappe:      cfg.Frappe.Version,

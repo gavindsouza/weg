@@ -162,7 +162,7 @@ func writeBenchFiles(t *testing.T, b Bench) {
 			t.Fatal(err)
 		}
 	}
-	writeFile(t, filepath.Join(b.Project.Root, gitignorePath), gitignore)
+	writeFile(t, filepath.Join(b.Project.Root, gitignorePath), b.gitignore())
 	v15, err := compat.Resolve("15")
 	if err != nil {
 		t.Fatal(err)

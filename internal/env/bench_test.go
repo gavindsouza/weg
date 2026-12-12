@@ -43,17 +43,24 @@ func TestOpenPutsFrappeFirst(t *testing.T) {
 	}
 }
 
-func TestOpenRefusesTheAppLayout(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "pyproject.toml"), "[tool.weg.frappe]\nversion = \"15\"\n")
+// An older weg's bench directly in .weg/ is refused with the one command
+// that re-initialises it, by Find and Open alike.
+func TestOpenRefusesAnOldLayout(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "pyproject.toml"), "[project]\nname = \"x\"\n\n[tool.weg.frappe]\nversion = \"15\"\n")
+	writeFile(t, filepath.Join(dir, ".weg", "weg.toml"), "[frappe]\nversion = \"15\"\n")
 	for name, open := range map[string]func(string) error{
 		"Open": func(d string) error { _, err := Open(d); return err },
 		"Find": func(d string) error { _, err := Find(d); return err },
 	} {
 		err := open(dir)
 		var e *errs.Error
-		if !errors.As(err, &e) || e.Code != errs.CodeUsage || !strings.Contains(e.Message, "app layout is not supported") {
-			t.Errorf("%s: err = %v, want the app layout refusal", name, err)
+		if !errors.As(err, &e) || e.Code != errs.CodeOldLayout || errs.ExitCode(err) != errs.ExitUsage ||
+			!strings.Contains(e.Message, "Run `weg init` in "+dir) {
+			t.Errorf("%s: err = %v, want the old layout error", name, err)
 		}
 	}
 }

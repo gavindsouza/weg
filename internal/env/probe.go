@@ -114,12 +114,13 @@ func (p *prober) layout() error {
 	if len(missing) > 0 {
 		reasons = append(reasons, strings.Join(missing, ", ")+" missing")
 	}
-	same, err := sameFile(filepath.Join(p.b.Project.Root, gitignorePath), []byte(gitignore))
+	ignore := p.b.gitignore()
+	same, err := sameFile(filepath.Join(p.b.Project.Root, gitignorePath), []byte(ignore))
 	if err != nil {
 		return err
 	}
 	if !same {
-		reasons = append(reasons, gitignorePath+" does not hold exactly "+strings.Join(strings.Fields(gitignore), ", "))
+		reasons = append(reasons, gitignorePath+" does not hold exactly "+strings.Join(strings.Fields(ignore), ", "))
 	}
 	if len(reasons) > 0 {
 		p.add(KindLayout, "", strings.Join(reasons, "; "))

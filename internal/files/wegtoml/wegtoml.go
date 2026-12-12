@@ -30,6 +30,19 @@ type Config struct {
 	Apps     map[string]AppSettings `toml:"apps"`
 	Sites    []SiteConfig           `toml:"sites"`
 	Services ServicesConfig         `toml:"services"`
+
+	// project is the app layout's own app, read from pyproject.toml; see
+	// ProjectApp.
+	project string
+}
+
+// ProjectApp returns the project's own app in an app layout: the [project]
+// name of the pyproject.toml that holds [tool.weg], as a module, in lower
+// case with "-" as "_" ("My-App" is my_app). A site may name it without an
+// [apps] table for it. It is empty for weg.toml and for a pyproject.toml
+// without [tool.weg] or without a name.
+func (c Config) ProjectApp() string {
+	return c.project
 }
 
 // FrappeSettings contains Frappe framework configuration.
@@ -88,6 +101,9 @@ type WebConfig struct {
 }
 
 type pyproject struct {
+	Project struct {
+		Name string `toml:"name"`
+	} `toml:"project"`
 	Tool struct {
 		Weg Config `toml:"weg"`
 	} `toml:"tool"`
@@ -114,6 +130,9 @@ func Decode(name string, src []byte) (Config, error) {
 	}
 	if err != nil {
 		return Config{}, parseError(file, err)
+	}
+	if prefix != "" && md.IsDefined("tool", "weg") {
+		cfg.project = strings.ReplaceAll(strings.ToLower(pyp.Project.Name), "-", "_")
 	}
 	for _, key := range md.Undecoded() {
 		dotted := key.String()

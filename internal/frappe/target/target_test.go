@@ -12,6 +12,7 @@ import (
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/frappe"
 	"github.com/gavindsouza/weg/internal/fsutil"
+	"github.com/gavindsouza/weg/internal/project"
 	"github.com/gavindsouza/weg/internal/remote/site"
 	"github.com/gavindsouza/weg/internal/remote/site/sitetest"
 	"github.com/gavindsouza/weg/internal/run"
@@ -258,5 +259,42 @@ func TestEnvironmentGivesTheCredential(t *testing.T) {
 	r, ok := got.(remoteSite)
 	if !ok || r.c.APIKey != "key" || r.c.APISecret != "secret" {
 		t.Fatalf("site = %#v, want the environment's key and secret", got)
+	}
+}
+
+func TestAnAppLayoutTargetsTheBenchInWeg(t *testing.T) {
+	root := tempDir(t)
+	writeFile(t, filepath.Join(root, "pyproject.toml"),
+		"[project]\nname = \"my-app\"\n\n[tool.weg.frappe]\nversion = \"16\"\n\n"+
+			"[[tool.weg.sites]]\nname = \"site1\"\n", 0o644)
+	bench := filepath.Join(root, ".weg", "bench")
+	writeFile(t, filepath.Join(bench, "sites", "site1", "site_config.json"), "{}\n", 0o644)
+	writeFile(t, filepath.Join(bench, "env", "bin", "python"), "#!/bin/sh\nexit 99\n", 0o755)
+	_, where, err := Open(context.Background(), Options{Start: root, Getenv: noEnv(t), Runner: &run.Fake{}})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if want := (Where{Bench: bench, Site: "site1"}); where != want {
+		t.Errorf("where = %+v, want %+v", where, want)
+	}
+}
+
+// An older weg's bench directly in .weg/ is refused with the command that
+// re-initialises it, before anything runs.
+func TestAnOldLayoutIsRefusedWithItsRemedy(t *testing.T) {
+	root := tempDir(t)
+	writeFile(t, filepath.Join(root, "pyproject.toml"), "[project]\nname = \"my-app\"\n\n[tool.weg]\n", 0o644)
+	writeFile(t, filepath.Join(root, ".weg", "sites", "site1", "site_config.json"), "{}\n", 0o644)
+	writeFile(t, filepath.Join(root, ".weg", "env", "bin", "python"), "#!/bin/sh\nexit 99\n", 0o755)
+	fake := &run.Fake{}
+	_, _, err := Open(context.Background(), Options{Start: root, Getenv: noEnv(t), Runner: fake})
+	if code(err) != errs.CodeOldLayout || errs.ExitCode(err) != errs.ExitUsage {
+		t.Fatalf("err = %v, want an old_layout usage error", err)
+	}
+	if want := project.OldLayoutMessage(root); err.Error() != want {
+		t.Errorf("message = %q, want %q", err.Error(), want)
+	}
+	if calls := fake.Calls(); len(calls) != 0 {
+		t.Errorf("an old layout ran %d processes", len(calls))
 	}
 }

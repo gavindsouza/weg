@@ -12,6 +12,7 @@ import (
 	"github.com/gavindsouza/weg/internal/files/state"
 	"github.com/gavindsouza/weg/internal/files/wegtoml"
 	"github.com/gavindsouza/weg/internal/fsutil"
+	"github.com/gavindsouza/weg/internal/project"
 	"github.com/gavindsouza/weg/internal/run"
 )
 
@@ -48,6 +49,12 @@ func withApp(b Bench, name string, app wegtoml.AppSettings) (Bench, *wegtoml.Doc
 	cfg, err := doc.Config()
 	if err != nil {
 		return Bench{}, nil, err
+	}
+	if b.Project.Layout == project.App {
+		// b.Apps already holds the project's own app; cfg gets it back.
+		if _, err = ownApp(b.Project, &cfg); err != nil {
+			return Bench{}, nil, err
+		}
 	}
 	b.Config = cfg
 	b.Apps = append(slices.Clone(b.Apps), name)
@@ -109,6 +116,9 @@ func (a *applier) refuseRemoval(name string) error {
 	}
 	if _, ok := a.b.Config.Apps[name]; !ok {
 		return errs.Usage(errs.CodeUsage, "weg.toml lists no app "+name)
+	}
+	if a.b.isOwnApp(name) {
+		return errs.Usage(errs.CodeUsage, name+" is the project's own app and cannot be removed from its bench")
 	}
 	st, err := state.Load(a.b.Project.Root)
 	if err != nil {

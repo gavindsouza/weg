@@ -111,5 +111,5 @@ The rebuilt commands do not read `-o`. Use `--json` and `--jq` for structured ou
 
 ## Limits
 
-- **Benches kept directly in `.weg/`** (the app layout's hidden bench) are not found by these commands. Run them from a bench-layout project until `weg init` re-creates the layout in a later phase.
+- **Benches an older weg kept directly in `.weg/`** are not used. In an app layout these commands use the bench in `.weg/bench/`; with an old bench's files directly in `.weg/` they exit 2 with code `old_layout` and the message in [the local environment](local.md), which starts ``<root>/.weg holds a bench made by an older weg, with its files directly in .weg/. ... Run `weg init` in <root> to re-initialise ...``.
 - **`-C` before `bench`** is passed on to Frappe, because `bench` takes its arguments unparsed. Run `weg bench` from inside the bench instead.

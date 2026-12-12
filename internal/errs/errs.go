@@ -127,6 +127,13 @@ const (
 	// stopped part way and weg.toml no longer asks for the version it was
 	// heading to, so sync moves nothing. The message names the ways on.
 	CodeChangeUnfinished = "version_change_unfinished"
+	// CodeOldLayout is a usage error (exit 2): the project's .weg holds a
+	// bench an older weg made, with its files directly in .weg/. weg does
+	// not convert it; the message names weg init, which re-initialises it.
+	CodeOldLayout = "old_layout"
+	// CodeLegacyState is a .weg/state.json the legacy engine wrote, which
+	// this weg cannot read (exit 1). weg init records the bench again.
+	CodeLegacyState = "legacy_state"
 )
 
 // Error is a failure with a stable code and an exit status.
