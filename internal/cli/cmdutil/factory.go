@@ -22,6 +22,9 @@ type Factory struct {
 	// Go's build info; empty when unknown.
 	Commit    string
 	BuildDate string
+	// ReleaseBuild is true when the binary came from a weg release build,
+	// so self update may replace it.
+	ReleaseBuild bool
 	// Getenv reads the environment, so a test can hand a command its own.
 	Getenv func(string) string
 	// Now is the clock.

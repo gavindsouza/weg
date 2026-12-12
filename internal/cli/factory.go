@@ -20,14 +20,15 @@ import (
 func NewFactory() *cmdutil.Factory {
 	info := build.Current()
 	return &cmdutil.Factory{
-		IOStreams: iostreams.System(),
-		Runner:    run.Exec{},
-		Profile:   compat.Lookup,
-		Version:   info.Version,
-		Commit:    info.Commit,
-		BuildDate: info.Date,
-		Getenv:    os.Getenv,
-		Now:       time.Now,
-		Chatter:   func() cmdutil.Chatter { return cmdutil.Chatter{} },
+		IOStreams:    iostreams.System(),
+		Runner:       run.Exec{},
+		Profile:      compat.Lookup,
+		Version:      info.Version,
+		Commit:       info.Commit,
+		BuildDate:    info.Date,
+		ReleaseBuild: info.Release,
+		Getenv:       os.Getenv,
+		Now:          time.Now,
+		Chatter:      func() cmdutil.Chatter { return cmdutil.Chatter{} },
 	}
 }

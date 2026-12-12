@@ -13,6 +13,10 @@ exec weg self install-tools --help
 cmp stdout self-install-tools-help.golden
 ! stderr .
 
+exec weg self update --help
+cmp stdout self-update-help.golden
+! stderr .
+
 exec weg completion --help
 cmp stdout completion-help.golden
 ! stderr .
@@ -45,10 +49,15 @@ Global Flags:
 -- self-help.golden --
 Manage the weg CLI tool and its system-level dependencies.
 
+update replaces a release build of weg with the latest release, after
+checking the download against the release checksums and, when gh is
+installed, its build provenance.
+
 install-tools installs the pinned devbox and uv into weg's own prefix. Nix
 is only checked: weg prints the command that installs it and never runs it.
 
 Examples:
+  weg self update --check
   weg self install-tools
 
 Usage:
@@ -57,6 +66,7 @@ Usage:
 
 Available Commands:
   install-tools Install the pinned devbox and uv
+  update        Update weg to the latest release
 
 Flags:
   -h, --help   help for self
@@ -118,6 +128,49 @@ Usage:
 
 Flags:
   -h, --help   help for completion
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- self-update-help.golden --
+Replace this weg with the latest release, once the release is proven intact.
+
+weg contacts GitHub only: the GitHub API, with no credentials, to find the
+latest release, and that release's downloads. It sends no telemetry.
+
+The archive is always checked against the release's sha256 checksums file
+before anything is written. The checksum proves an intact download, not
+its origin. When gh, the GitHub CLI, is installed, weg also runs
+gh attestation verify to check the release's build provenance, bound to
+the release workflow at the exact tag; without gh that check is skipped
+and the output says so. --verify-attestation makes it required.
+
+weg refuses (exit 3) a weg built from source, one installed by Nix or a
+package manager, and one in a directory it cannot write; each refusal
+names the command that updates that install. The old binary is kept until
+the new one runs weg version successfully, and is put back otherwise.
+
+Progress goes to standard error; the result goes to standard output.
+--json prints one object with current, latest, update_available, updated,
+path, checksum (verified or not_checked) and attestation (verified,
+skipped or not_checked); --jq filters it.
+
+Examples:
+  weg self update --check
+  weg self update
+  weg self update --verify-attestation
+  weg self update --check --jq .update_available
+
+Usage:
+  weg self update [flags]
+
+Flags:
+      --check                Report whether a newer release exists; change nothing
+  -h, --help                 help for update
+      --jq string            Filter the JSON result with a jq expression (implies --json)
+      --json                 Print the result as JSON
+      --verify-attestation   Require the release's provenance attestation to verify; fails when gh is missing
 
 Global Flags:
   -C, --chdir string    Run as if weg was started in <path>
