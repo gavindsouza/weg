@@ -63,7 +63,12 @@ else
 	die "neither sha256sum nor shasum found: the download cannot be verified, nothing was installed"
 fi
 
-# fetch URL FILE downloads URL to FILE over HTTPS only.
+# fetch URL FILE downloads URL to FILE. curl refuses any request or
+# redirect that is not HTTPS. wget cannot: its --https-only applies to
+# recursive downloads only, so it follows an https-to-http redirect. On
+# that path the attestation check, when gh is present, is what proves
+# where the archive came from; the checksum, fetched the same way, only
+# proves an intact download.
 fetch() {
 	if [ "$fetcher" = curl ]; then
 		curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o "$2" "$1"
