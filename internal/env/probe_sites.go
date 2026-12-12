@@ -30,7 +30,7 @@ func checkSiteConfigs(b Bench) error {
 // sites: each site exists, holds its configured keys and has its apps
 // installed. The database is started first when a step needs it.
 func (p *prober) sites() error {
-	var steps []Step
+	steps := p.migrations()
 	for _, site := range p.b.Config.Sites {
 		s, err := p.site(site)
 		if err != nil {
@@ -43,6 +43,33 @@ func (p *prober) sites() error {
 	}
 	p.plan.Steps = append(p.plan.Steps, steps...)
 	return nil
+}
+
+// migrations returns a migrate step for each site on disk, configured
+// sites first, when the plan updates an app's code.
+func (p *prober) migrations() []Step {
+	if !slices.ContainsFunc(p.plan.Steps, func(s Step) bool { return s.Kind == KindUpdateApp }) {
+		return nil
+	}
+	var names []string
+	for _, site := range p.b.Config.Sites {
+		names = append(names, site.Name)
+	}
+	for _, site := range p.st.Sites {
+		if !slices.Contains(names, site) {
+			names = append(names, site)
+		}
+	}
+	var out []Step
+	for _, site := range names {
+		if fsutil.FileExists(p.b.siteConfigPath(site)) {
+			out = append(out, Step{
+				ID: string(KindMigrate) + ":" + site, Kind: KindMigrate, Target: site,
+				Reason: "an app's code moves in this sync",
+			})
+		}
+	}
+	return out
 }
 
 func (p *prober) site(site wegtoml.SiteConfig) ([]Step, error) {

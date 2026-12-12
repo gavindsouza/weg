@@ -37,6 +37,9 @@ type prober struct {
 	moved map[string]bool
 	// newEnv is set when the plan rebuilds the virtual environment.
 	newEnv bool
+	// update makes the plan fetch each cloned app's branch and move the
+	// app to what the fetch brought.
+	update bool
 }
 
 // Compute probes the bench b, whose recorded state is st, and returns the
@@ -45,13 +48,26 @@ type prober struct {
 // r. When st records another Frappe major, the plan holds the version change
 // and no ordinary steps.
 func Compute(ctx context.Context, r run.Runner, b Bench, st *state.State) (Plan, error) {
+	return computePlan(ctx, r, b, st, false)
+}
+
+// ComputeUpdate is Compute for sync --update: it also fetches the branch
+// of every cloned app and plans update-app for each one whose fetch brought
+// a commit HEAD is not on, then the reinstalls and build that follow and a
+// migrate of every existing site. The fetches are the only git commands it
+// runs that write, and they write only FETCH_HEAD and the objects fetched.
+func ComputeUpdate(ctx context.Context, r run.Runner, b Bench, st *state.State) (Plan, error) {
+	return computePlan(ctx, r, b, st, true)
+}
+
+func computePlan(ctx context.Context, r run.Runner, b Bench, st *state.State, update bool) (Plan, error) {
 	if st == nil {
 		st = &state.State{}
 	}
 	if err := checkSiteConfigs(b); err != nil {
 		return Plan{}, err
 	}
-	p := &prober{ctx: ctx, r: r, b: b, st: st, commits: map[string]string{}, moved: map[string]bool{}}
+	p := &prober{ctx: ctx, r: r, b: b, st: st, commits: map[string]string{}, moved: map[string]bool{}, update: update}
 	p.plan = Plan{Bench: b.Dir, Frappe: strconv.Itoa(b.Profile.Major), Steps: []Step{}, Kept: kept(b, st)}
 	if st.Frappe != "" && st.Frappe != p.plan.Frappe {
 		p.plan.VersionChange = &VersionChange{From: st.Frappe, To: p.plan.Frappe}

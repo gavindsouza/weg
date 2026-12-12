@@ -88,6 +88,19 @@ func TestAppServices(t *testing.T) {
 	}
 }
 
+func TestDatabaseServicesAreInTheSpec(t *testing.T) {
+	spec := Spec("/b", wegtoml.Config{})
+	got := DatabaseServices()
+	if !slices.Equal(got, []string{"mariadb", "redis"}) {
+		t.Errorf("DatabaseServices = %v", got)
+	}
+	for _, name := range got {
+		if _, ok := spec.Processes[name]; !ok {
+			t.Errorf("%s is not a process of the spec", name)
+		}
+	}
+}
+
 func TestShellCommand(t *testing.T) {
 	tests := []struct {
 		argv []string

@@ -3,6 +3,7 @@ package env
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -72,8 +73,40 @@ func (p *prober) clonedApp(app string) error {
 	if err != nil {
 		return err
 	}
+	if p.update {
+		return p.upstream(app, want, commit)
+	}
 	p.commits[app] = commit
 	return nil
+}
+
+// upstream fetches app's branch, or the remote's HEAD when weg.toml names
+// none, and plans update-app when the fetch brought a commit other than
+// head.
+func (p *prober) upstream(app, branch, head string) error {
+	if _, err := p.git(app, "fetch", "--depth", "1", "origin", fetchRef(branch)); err != nil {
+		return err
+	}
+	fetched, err := p.git(app, "rev-parse", "FETCH_HEAD")
+	if err != nil {
+		return err
+	}
+	if fetched == head {
+		p.commits[app] = head
+		return nil
+	}
+	p.moved[app] = true
+	p.addRef(KindUpdateApp, app, branch, fmt.Sprintf("origin/%s is at %s, apps/%s is at %s",
+		fetchRef(branch), short(fetched), app, short(head)))
+	return nil
+}
+
+// fetchRef is what update fetches: branch, or the remote's HEAD.
+func fetchRef(branch string) string {
+	if branch == "" {
+		return "HEAD"
+	}
+	return branch
 }
 
 func (p *prober) switchApp(app, branch, want string) error {
@@ -94,12 +127,18 @@ func (p *prober) switchApp(app, branch, want string) error {
 	return nil
 }
 
-// git runs a read-only git command in app's checkout and returns its
-// trimmed output. Optional locks are off, so status does not write the
-// index.
+// git runs a git command in app's checkout and returns its trimmed output.
+// Optional locks are off, so status does not write the index. Only update's
+// fetch writes.
 func (p *prober) git(app string, args ...string) (string, error) {
-	argv := append([]string{"--no-optional-locks", "-C", p.b.appDir(app)}, args...)
-	out, err := p.r.Output(p.ctx, run.Cmd{Name: "git", Args: argv})
+	return gitOutput(p.ctx, p.r, p.b, app, args...)
+}
+
+// gitOutput runs git in app's checkout of bench b with optional locks off
+// and returns its trimmed output.
+func gitOutput(ctx context.Context, r run.Runner, b Bench, app string, args ...string) (string, error) {
+	argv := append([]string{"--no-optional-locks", "-C", b.appDir(app)}, args...)
+	out, err := r.Output(ctx, run.Cmd{Name: "git", Args: argv})
 	if err != nil {
 		return "", errs.Failure(errs.CodeGit, "git "+strings.Join(args, " ")+" in apps/"+app, err)
 	}

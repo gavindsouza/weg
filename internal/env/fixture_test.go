@@ -63,6 +63,14 @@ type isolatedGit struct {
 	calls [][]string
 }
 
+func (g *isolatedGit) Run(ctx context.Context, c run.Cmd) error {
+	g.mu.Lock()
+	g.calls = append(g.calls, append([]string{c.Name}, c.Args...))
+	g.mu.Unlock()
+	c.Env = append(os.Environ(), gitEnv...)
+	return g.Runner.Run(ctx, c)
+}
+
 func (g *isolatedGit) Output(ctx context.Context, c run.Cmd) ([]byte, error) {
 	g.mu.Lock()
 	g.calls = append(g.calls, append([]string{c.Name}, c.Args...))

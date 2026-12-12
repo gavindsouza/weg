@@ -19,25 +19,30 @@ const (
 	KindCommonConfig  Kind = "common-config"
 	KindFetchApp      Kind = "fetch-app"
 	KindSwitchApp     Kind = "switch-app"
+	// KindUpdateApp is planned only by ComputeUpdate.
+	KindUpdateApp     Kind = "update-app"
 	KindAppsTxt       Kind = "apps-txt"
 	KindPythonEnv     Kind = "python-env"
 	KindPythonInstall Kind = "python-install"
 	KindNodeInstall   Kind = "node-install"
 	KindBuild         Kind = "build"
 	KindStartDB       Kind = "start-db"
-	KindNewSite       Kind = "new-site"
-	KindSiteConfig    Kind = "site-config"
-	KindInstallApps   Kind = "install-apps"
+	// KindMigrate is planned only by ComputeUpdate, for a site that exists
+	// when an app's code moves.
+	KindMigrate     Kind = "migrate"
+	KindNewSite     Kind = "new-site"
+	KindSiteConfig  Kind = "site-config"
+	KindInstallApps Kind = "install-apps"
 )
 
 // needsDB reports whether a step of kind k talks to the database, so the
 // database must be running before it.
 func (k Kind) needsDB() bool {
 	switch k {
-	case KindNewSite, KindInstallApps:
+	case KindNewSite, KindInstallApps, KindMigrate:
 		return true
 	case KindLayout, KindDevbox, KindServiceConfig, KindCompose, KindCommonConfig,
-		KindFetchApp, KindSwitchApp, KindAppsTxt, KindPythonEnv, KindPythonInstall,
+		KindFetchApp, KindSwitchApp, KindUpdateApp, KindAppsTxt, KindPythonEnv, KindPythonInstall,
 		KindNodeInstall, KindBuild, KindStartDB, KindSiteConfig:
 		return false
 	}
@@ -52,8 +57,8 @@ type Step struct {
 	Kind Kind   `json:"kind"`
 	// Target is the app or site the step acts on, if any.
 	Target string `json:"target,omitempty"`
-	// Ref is where a fetch-app or switch-app step takes the app: a branch,
-	// or the directory a path app links to.
+	// Ref is where a fetch-app, switch-app or update-app step takes the
+	// app: a branch, or the directory a path app links to.
 	Ref    string `json:"ref,omitempty"`
 	Reason string `json:"reason"`
 }

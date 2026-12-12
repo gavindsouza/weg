@@ -41,9 +41,9 @@ func TestKeptAloneIsNotWork(t *testing.T) {
 func TestOnlyDatabaseSiteStepsNeedTheDatabase(t *testing.T) {
 	for k, want := range map[Kind]bool{
 		KindLayout: false, KindDevbox: false, KindServiceConfig: false, KindCompose: false,
-		KindCommonConfig: false, KindFetchApp: false, KindSwitchApp: false, KindAppsTxt: false,
+		KindCommonConfig: false, KindFetchApp: false, KindSwitchApp: false, KindUpdateApp: false, KindAppsTxt: false,
 		KindPythonEnv: false, KindPythonInstall: false, KindNodeInstall: false, KindBuild: false,
-		KindStartDB: false, KindNewSite: true, KindSiteConfig: false, KindInstallApps: true,
+		KindStartDB: false, KindMigrate: true, KindNewSite: true, KindSiteConfig: false, KindInstallApps: true,
 	} {
 		if k.needsDB() != want {
 			t.Errorf("%s.needsDB() = %v", k, !want)

@@ -75,6 +75,12 @@ func AppServices(cfg wegtoml.Config) []string {
 	return append(names, "scheduler")
 }
 
+// DatabaseServices returns the names of the database processes, MariaDB
+// and Redis. Sync starts only these.
+func DatabaseServices() []string {
+	return []string{procMariaDB, procRedis}
+}
+
 // Ports returns the web and socketio ports cfg sets, or weg's defaults.
 func Ports(cfg wegtoml.Config) (web, socket int) {
 	web, socket = cfg.Services.Web.Port, cfg.Services.Web.SocketPort
