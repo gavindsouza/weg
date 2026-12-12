@@ -35,7 +35,9 @@ weg stop.
 process-compose runs in a session of its own, so closing the terminal that
 ran start leaves the services running. With service names, only those start,
 with what they depend on. When the services already run, start starts the
-named ones that are stopped and otherwise changes nothing.
+ones that are stopped, or the named ones, and otherwise changes nothing.
+After sync, which leaves only MariaDB and Redis running, start starts the
+rest.
 
 Progress goes to stderr; start prints nothing on stdout.
 

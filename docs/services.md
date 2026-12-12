@@ -20,7 +20,7 @@ weg logs                      # every log, each under a "==> name <==" header
 weg logs worker -n 20 -f      # the last 20 lines, then new lines until Ctrl-C
 ```
 
-- **`start`** writes `.weg/run/process-compose.yaml` from `weg.toml` and starts process-compose on the bench's unix socket. It waits until every process runs, records their process groups and exits 0. When the services already run, it starts the named ones that are stopped and otherwise prints a note and exits 0.
+- **`start`** writes `.weg/run/process-compose.yaml` from `weg.toml` and starts process-compose on the bench's unix socket. It waits until every process runs, records their process groups and exits 0. When the services already run, it starts those that are stopped (only the named ones, with names), so after a `sync`, which leaves MariaDB and Redis alone running, `start` starts the rest. Otherwise it prints a note and exits 0.
 - **`stop`** brings every process down and returns only once they have all exited (see below). When nothing of the bench runs, it prints a note and exits 0.
 - **`restart`** with names stops and starts only those processes; the databases and the rest keep running. Without names it is `stop` followed by `start`, which also picks up a changed `weg.toml`.
 - **`status`** reports the Frappe version, the default site (the site with `default = true`, else the only site), each site and whether `sites/<name>/site_config.json` exists, each app and whether `apps/<name>` exists, and the services. The text form is the same on a terminal and off one; `--json` gives `context`, `path`, `bench_dir`, `frappe`, `default_site`, `apps`, `sites` and `services`, with every list present even when empty.

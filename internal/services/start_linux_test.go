@@ -213,6 +213,29 @@ func TestStartOnly(t *testing.T) {
 	}
 }
 
+// A plain start on a daemon that runs only some processes, as sync leaves
+// it with MariaDB and Redis alone, starts the rest and records them.
+func TestStartAllJoinsADaemonRunningSome(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(shortDir(t), "bench")
+	b := realBench(t, dir)
+	spec := sleepSpec("a", "b")
+	ctx := t.Context()
+	if _, err := Start(ctx, run.Exec{}, b, spec, StartOptions{Only: []string{"a"}}); err != nil {
+		t.Fatal(err)
+	}
+	assertStates(t, b, map[string]string{"a": StateRunning, "b": StateDisabled})
+	all, err := Start(ctx, run.Exec{}, b, spec, StartOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all.AlreadyRunning {
+		t.Errorf("Start() with b disabled = %+v, want b started", all)
+	}
+	assertStates(t, b, map[string]string{"a": StateRunning, "b": StateRunning})
+	assertChildren(t, loadRecord(t, dir), "a", "b")
+}
+
 // Once the daemon is down, the status comes from the record and the
 // socket commands refuse.
 func TestStatusFromRecord(t *testing.T) {

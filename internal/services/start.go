@@ -137,7 +137,9 @@ func startSocket(ctx context.Context, dir string, opts StartOptions) (string, er
 }
 
 // join handles a daemon that already answers: it starts the processes of
-// only that are not running and refreshes the record.
+// only, or every process when only is empty, that are not running and
+// refreshes the record. A daemon sync started for MariaDB and Redis alone
+// has the other processes disabled until then.
 func (c *client) join(ctx context.Context, only []string) (Status, error) {
 	ps, err := c.list(ctx)
 	if err != nil {
@@ -145,7 +147,7 @@ func (c *client) join(ctx context.Context, only []string) (Status, error) {
 	}
 	var stopped []string
 	for _, p := range ps {
-		if slices.Contains(only, p.Name) && p.Status != StateRunning {
+		if (len(only) == 0 || slices.Contains(only, p.Name)) && p.Status != StateRunning {
 			stopped = append(stopped, p.Name)
 		}
 	}
