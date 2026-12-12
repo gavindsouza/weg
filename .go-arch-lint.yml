@@ -4,7 +4,7 @@
 #   1  run, result, remote/progress
 #   2  project, creds, files/*
 #   3  frappe, remote/site, remote/gitx
-#   4  remote/export, frappe/target, services, toolchain, selfupdate
+#   4  remote/export, frappe/target, services, toolchain, scaffold, selfupdate
 #   5  remote/history, remote/sitebranch
 #   6  remote/pull, remote/push, env
 #   7  cli/cmdutil, cli/*  (cli/shell: shell-access commands)
@@ -152,6 +152,10 @@ components:
   # own prefix. One of the packages allowed net/http.
   toolchain:
     in: internal/toolchain
+
+  # Renders new projects and the [tool.weg] block from embedded templates.
+  scaffold:
+    in: internal/scaffold
 
   site:
     in: internal/remote/site
@@ -328,6 +332,16 @@ deps:
       - errs
       - fsutil
       - run
+  scaffold:
+    mayDependOn:
+      - errs
+      - fsutil
+      - run
+      - compat
+      - project
+      - wegtoml
+      - pyproject
+      - siteconfig
   frappetarget:
     mayDependOn:
       - errs

@@ -17,7 +17,7 @@ Lower layers never import higher ones; `go-arch-lint` enforces it.
 | 1 | `run`, `result`, `remote/progress` |
 | 2 | `project`, `creds`, `files/*` |
 | 3 | `frappe`, `remote/site`, `remote/gitx` |
-| 4 | `remote/export`, `frappe/target`, `services`, `toolchain`, `selfupdate` |
+| 4 | `remote/export`, `frappe/target`, `services`, `toolchain`, `scaffold`, `selfupdate` |
 | 5 | `remote/history`, `remote/sitebranch` |
 | 6 | `remote/pull`, `remote/push`, `env` |
 | 7 | `cli/cmdutil`, `cli/*` |
