@@ -72,6 +72,24 @@ func TestRemoveAll(t *testing.T) {
 	}
 }
 
+func TestRenameMovesADirectory(t *testing.T) {
+	tmp := t.TempDir()
+	from, to := filepath.Join(tmp, "env"), filepath.Join(tmp, "env.15")
+	if err := os.MkdirAll(filepath.Join(from, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rename(from, to); err != nil {
+		t.Fatal(err)
+	}
+	if DirExists(from) || !DirExists(filepath.Join(to, "bin")) {
+		t.Errorf("after Rename: %s exists %v, %s/bin exists %v",
+			from, DirExists(from), to, DirExists(filepath.Join(to, "bin")))
+	}
+	if err := Rename(from, to); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Rename of a missing path = %v, want fs.ErrNotExist", err)
+	}
+}
+
 func TestAppendSyncConcatenates(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log")
 	if err := AppendSync(path, []byte("one\n"), 0o644); err != nil {

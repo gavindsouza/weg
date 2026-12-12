@@ -15,7 +15,6 @@ import (
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/files/pyproject"
 	"github.com/gavindsouza/weg/internal/frappe/compat"
-	"github.com/gavindsouza/weg/internal/fsutil"
 	"github.com/gavindsouza/weg/internal/run"
 )
 
@@ -368,20 +367,12 @@ func (pf *preflight) profile() error {
 // or deleted.
 func (pf *preflight) migrateLocks() error {
 	for _, site := range diskSites(pf.b) {
-		path := filepath.Join(pf.b.Frappe.SitesDir(), site, "locks", "bench_migrate.lock")
-		if !fsutil.FileExists(path) {
-			continue
-		}
-		lock, ok, err := fsutil.TryLock(path)
+		held, err := benchMigrateHeld(pf.b, site)
 		switch {
 		case err != nil:
 			pf.fail("sites/%s/locks/bench_migrate.lock could not be probed: %v", site, err)
-		case !ok:
+		case held:
 			pf.fail("a migrate is still running on %s: sites/%s/locks/bench_migrate.lock is held", site, site)
-		default:
-			if err = lock.Unlock(); err != nil {
-				return errs.Failure(errs.CodeFailure, "release the probe of sites/"+site+"/locks/bench_migrate.lock", err)
-			}
 		}
 	}
 	return nil

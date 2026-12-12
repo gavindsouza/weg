@@ -33,6 +33,15 @@ func RemoveAll(path string) error {
 	return nil
 }
 
+// Rename moves oldpath to newpath, which must not be an existing
+// directory, on the same file system.
+func Rename(oldpath, newpath string) error {
+	if err := os.Rename(oldpath, newpath); err != nil {
+		return fmt.Errorf("rename %s to %s: %w", oldpath, newpath, err)
+	}
+	return nil
+}
+
 // AppendSync appends data to the file at path and syncs it to disk. A file
 // that does not exist is created with perm. With nil data it only creates
 // the file.

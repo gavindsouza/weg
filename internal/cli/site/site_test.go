@@ -217,3 +217,32 @@ func TestFlags(t *testing.T) {
 		t.Errorf("install-app without an app: %v", err)
 	}
 }
+
+func TestRestoreFromVersionChangeNeedsARecordedBackup(t *testing.T) {
+	newBench(t)
+	f, _, _ := testFactory()
+	var opts *RestoreOptions
+	if err := execute(t, NewCmdRestore(f, func(o *RestoreOptions) error { opts = o; return nil }),
+		"a.localhost", "--from-version-change", "--overwrite"); err != nil {
+		t.Fatal(err)
+	}
+	if !opts.FromVersionChange || !opts.Overwrite {
+		t.Errorf("restore = %+v", opts)
+	}
+	// No change is recorded: a usage error, and nothing runs.
+	err := execute(t, NewCmdRestore(f, nil), "a.localhost", "--from-version-change", "--overwrite")
+	if errs.ExitCode(err) != errs.ExitUsage || !strings.Contains(err.Error(), "no Frappe version change is recorded") {
+		t.Errorf("restore without a recorded change = %v", err)
+	}
+	err = execute(t, NewCmdRestore(f, nil), "a.localhost", "--from-version-change", "--from", "x")
+	if errs.ExitCode(err) != errs.ExitUsage {
+		t.Errorf("--from with --from-version-change = %v", err)
+	}
+	fake, ok := f.Runner.(*run.Fake)
+	if !ok {
+		t.Fatalf("runner %T", f.Runner)
+	}
+	if calls := fake.Calls(); len(calls) != 0 {
+		t.Errorf("ran %d tools", len(calls))
+	}
+}

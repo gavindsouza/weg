@@ -114,6 +114,15 @@ const (
 	// a Frappe version change found something that would stop it, and
 	// nothing was changed. The message lists every failed check.
 	CodePreflightFailed = "preflight_failed"
+	// CodeNoBackup is a refusal (exit 3): going back to an earlier Frappe
+	// version needs a backup the change took of every site, and one has
+	// none. The message names the sites.
+	CodeNoBackup = "no_backup"
+	// CodeAwaitingRestore is a refusal (exit 3): going back left sites
+	// that weg site restore --from-version-change has not restored yet,
+	// so sync starts no service and migrates nothing. The message names
+	// them with the command.
+	CodeAwaitingRestore = "awaiting_restore"
 )
 
 // Error is a failure with a stable code and an exit status.

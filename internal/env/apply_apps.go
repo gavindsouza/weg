@@ -3,6 +3,7 @@ package env
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/gavindsouza/weg/internal/errs"
@@ -141,14 +142,25 @@ func (a *applier) gitSteps(app string, cmds ...[]string) error {
 // The packages of any older environment are gone with it.
 func (a *applier) pythonEnv(Step) error {
 	py := a.b.Profile.Python
-	argv := []string{"uv", "venv", "env", "--python", py, "--seed", "--link-mode=copy"}
-	if err := a.envRun("create the Python "+py+" environment", argv, a.b.Dir); err != nil {
+	if err := a.createVenv(py); err != nil {
 		return err
 	}
 	return a.done(func(st *state.State) {
 		env := envOf(st)
 		env.Python, env.Installed = py, nil
 	})
+}
+
+// createVenv creates env/ as a virtual environment of Python py. uv runs
+// behind the bench's wrapper and not through the Frappe helper, which
+// needs the env/bin/python this creates.
+func (a *applier) createVenv(py string) error {
+	argv := slices.Concat(frappe.BenchAt(a.b.Dir).Wrapper,
+		[]string{"uv", "venv", filepath.Join(a.b.Dir, "env"), "--python", py, "--seed", "--link-mode=copy"})
+	if err := a.run(run.Cmd{Name: argv[0], Args: argv[1:], Dir: a.b.Dir}); err != nil {
+		return errs.Failure(errs.CodeFailure, "create the Python "+py+" environment", err)
+	}
+	return nil
 }
 
 // pythonInstall installs an app's Python package, editable, into env/. An

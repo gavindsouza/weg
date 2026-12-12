@@ -354,6 +354,20 @@ func StatusOf(ctx context.Context, r run.Runner, b Bench) (Status, error) {
 	return st, nil
 }
 
+// Answers reports whether the bench's recorded process-compose answers on
+// its socket. A bench with no record has none.
+func Answers(ctx context.Context, b Bench) (bool, error) {
+	dir, err := filepath.Abs(b.Dir)
+	if err != nil {
+		return false, errs.Failure(errs.CodeFailure, "resolve the bench directory", err)
+	}
+	rec, found, err := procs.Load(dir)
+	if err != nil {
+		return false, err
+	}
+	return found && rec.Socket != "" && answers(ctx, rec.Socket), nil
+}
+
 // StopProcesses stops the named processes over the socket; the daemon and
 // the other processes keep running.
 func StopProcesses(ctx context.Context, r run.Runner, b Bench, names []string) error {

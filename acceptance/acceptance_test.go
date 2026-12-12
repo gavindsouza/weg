@@ -178,6 +178,9 @@ func setup(env *testscript.Env) error {
 	site := newFakeSite(env.T())
 	env.Values[siteKey{}] = site
 	env.Setenv("SITE", site.server.URL)
+	// SITE_PORT is the fake site's port, for a bench whose web port
+	// must reach it.
+	env.Setenv("SITE_PORT", site.server.URL[strings.LastIndex(site.server.URL, ":")+1:])
 	// SITE2 is the same site under a second host name, for scripts that
 	// need two hosts.
 	env.Setenv("SITE2", strings.Replace(site.server.URL, "127.0.0.1", "localhost", 1))

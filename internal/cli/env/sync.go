@@ -131,7 +131,7 @@ func reconcile(ctx context.Context, o *SyncOptions, b env.Bench) error {
 	w := progress(o.IO, o.Chatter)
 	switch {
 	case plan.VersionChange != nil:
-		return changeVersion(ctx, o, b, res)
+		return changeVersion(ctx, o, b, st, res)
 	case o.DryRun:
 		notef(w, "Dry run: nothing applied\n")
 		return result.Write(o.IO, res, o.Output)
@@ -142,46 +142,85 @@ func reconcile(ctx context.Context, o *SyncOptions, b env.Bench) error {
 	return applyPlan(ctx, o, b, res)
 }
 
-// codeVersionChangeUnavailable is the failure of a version change whose
-// preflight passed, in a build that cannot run the change's steps yet.
-const codeVersionChangeUnavailable = "version_change_unavailable"
-
-// changeVersion prints the version change plan, then refuses it without
-// --allow-version-change. With the flag it runs the preflight, which
-// refuses on any failed check before anything moves.
-func changeVersion(ctx context.Context, o *SyncOptions, b env.Bench, res SyncResult) error {
-	if err := result.Write(o.IO, res, o.Output); err != nil {
+// changeVersion prints the version change plan and carries it out. A
+// change forward or going back needs --allow-version-change, else it is
+// refused; finishing going back, once the sites are restored, does not.
+// Before anything moves, a change forward runs the preflight and going
+// back checks its backups; either refuses on what it finds. A person sees
+// the plan first; JSON consumers get one object at the end.
+func changeVersion(ctx context.Context, o *SyncOptions, b env.Bench, st *state.State, res SyncResult) error {
+	asJSON := o.Output.JSON || o.Output.JQ != ""
+	if !asJSON {
+		if err := result.Write(o.IO, res, o.Output); err != nil {
+			return err
+		}
+	}
+	applied, err := runChange(ctx, o, b, st, res.Plan.VersionChange)
+	if !asJSON {
 		return err
 	}
+	res.Applied = applied
+	if werr := result.Write(o.IO, res, o.Output); werr != nil && err == nil {
+		err = werr
+	}
+	return err
+}
+
+// runChange checks and applies vc and reports whether it ran its steps.
+func runChange(ctx context.Context, o *SyncOptions, b env.Bench, st *state.State, vc *env.VersionChange) (bool, error) {
 	w := progress(o.IO, o.Chatter)
-	vc := res.Plan.VersionChange
-	if !o.AllowVersionChange {
+	if !o.AllowVersionChange && !vc.Restoring {
 		if o.DryRun {
 			notef(w, "Dry run: nothing applied; the change needs --allow-version-change\n")
-			return nil
+			return false, nil
 		}
+		return false, confirmationRefusal(vc)
+	}
+	if err := checkChange(ctx, o, b, st, vc); err != nil {
+		return false, err
+	}
+	if o.DryRun {
+		notef(w, "Dry run: the checks passed; nothing applied\n")
+		return false, nil
+	}
+	if err := env.ApplyVersionChange(ctx, o.Runner, b, st, env.ApplyOptions{Progress: w}); err != nil {
+		return false, err
+	}
+	if !vc.Back || vc.Restoring {
+		notef(w, "The bench runs Frappe v%s\n", vc.To)
+	}
+	return true, nil
+}
+
+// confirmationRefusal is the exit 3 of a change sync was not allowed to
+// make.
+func confirmationRefusal(vc *env.VersionChange) error {
+	if vc.Back {
 		return errs.Refused(errs.CodeNeedsConfirmation, fmt.Sprintf(
-			"changing Frappe from %s to %s cannot be undone by sync; "+
-				"rerun with --allow-version-change (see docs/version-change.md)", vc.From, vc.To))
+			"going back from Frappe %s to %s puts the old code back and then needs every site restored from "+
+				"the change's backup; rerun with --allow-version-change (see docs/version-change.md)", vc.From, vc.To))
+	}
+	return errs.Refused(errs.CodeNeedsConfirmation, fmt.Sprintf(
+		"changing Frappe from %s to %s cannot be undone by sync; "+
+			"rerun with --allow-version-change (see docs/version-change.md)", vc.From, vc.To))
+}
+
+// checkChange runs what must pass before vc moves anything: the
+// preflight of a change forward, or going back's own checks.
+func checkChange(ctx context.Context, o *SyncOptions, b env.Bench, st *state.State, vc *env.VersionChange) error {
+	if vc.Back {
+		return env.CheckGoingBack(b, st)
 	}
 	from, err := compat.Resolve(vc.From)
 	if err != nil {
 		return err
 	}
-	notef(w, "Checking that the change from Frappe v%s to v%s can run\n", vc.From, vc.To)
+	notef(progress(o.IO, o.Chatter), "Checking that the change from Frappe v%s to v%s can run\n", vc.From, vc.To)
 	rep, err := env.Preflight(ctx, o.Runner, b, from, b.Profile)
 	for _, warning := range rep.Warnings {
 		_, _ = fmt.Fprintf(o.IO.ErrOut, "warning: %s\n", warning)
 	}
-	if err != nil {
-		return err
-	}
-	if o.DryRun {
-		notef(w, "Dry run: the preflight passed; nothing applied\n")
-		return nil
-	}
-	return errs.Failure(codeVersionChangeUnavailable,
-		"the preflight passed, but this weg build cannot run a Frappe version change's steps; nothing was changed", nil)
+	return err
 }
 
 // applyPlan carries the plan out. A person sees the plan before the steps

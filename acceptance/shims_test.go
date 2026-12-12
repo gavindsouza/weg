@@ -43,6 +43,13 @@ func fakeTool(name string, s *iostreams.IOStreams, args []string) int {
 	if dir, argv, ok := devboxPassThrough(name, env, args); ok {
 		return passThrough(s, dir, argv)
 	}
+	if name == "uv" && len(args) > 0 && args[0] == "venv" && os.Getenv("FAKE_UV_PYTHON") != "" {
+		if err := fakeVenv(args[1:]); err != nil {
+			_, _ = fmt.Fprintf(s.ErrOut, "uv (fake): %v\n", err)
+			return 1
+		}
+		return 0
+	}
 	if file := os.Getenv(env + "_STDOUT"); file != "" {
 		data, err := readWorkFile(file)
 		if err != nil {
@@ -115,6 +122,38 @@ func passThrough(s *iostreams.IOStreams, dir string, argv []string) int {
 		_, _ = fmt.Fprintf(s.ErrOut, "devbox (fake): %v\n", err)
 		return 1
 	}
+}
+
+// fakeVenv stands in for `uv venv <dir> --python <py> ...` when
+// FAKE_UV_PYTHON names a script in $WORK: it makes <dir>, which must be in
+// $WORK, a virtual environment of Python <py> whose bin/python is a copy
+// of that script, as uv would make one with a real interpreter.
+func fakeVenv(args []string) error {
+	i := slices.Index(args, "--python")
+	if len(args) == 0 || i < 0 || i+1 >= len(args) {
+		return fmt.Errorf("unsupported venv call %q", args)
+	}
+	python, err := readWorkFile(os.Getenv("FAKE_UV_PYTHON"))
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(os.Getenv("WORK"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	dir, err := filepath.Rel(os.Getenv("WORK"), args[0])
+	if err != nil {
+		return err
+	}
+	if err = root.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+		return err
+	}
+	cfg := "home = /usr/bin\nversion_info = " + args[i+1] + ".0\n"
+	if err = root.WriteFile(filepath.Join(dir, "pyvenv.cfg"), []byte(cfg), 0o644); err != nil {
+		return err
+	}
+	return root.WriteFile(filepath.Join(dir, "bin", "python"), python, 0o755)
 }
 
 // readWorkFile reads a file inside the script's $WORK, so a fake tool can

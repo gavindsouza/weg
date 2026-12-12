@@ -56,12 +56,15 @@ var stepFuncs = map[Kind]stepFunc{
 	KindSiteConfig:    (*applier).siteConfig,
 	KindInstallApps:   (*applier).installApps,
 	// The version change's own steps never reach Apply.
-	KindStopAppServices: (*applier).versionChangeOnly,
-	KindBackup:          (*applier).versionChangeOnly,
-	KindSwitch:          (*applier).versionChangeOnly,
-	KindNode:            (*applier).versionChangeOnly,
-	KindCheckServices:   (*applier).versionChangeOnly,
-	KindStart:           (*applier).versionChangeOnly,
+	KindStopAppServices:  (*applier).versionChangeOnly,
+	KindBackup:           (*applier).versionChangeOnly,
+	KindSwitch:           (*applier).versionChangeOnly,
+	KindNode:             (*applier).versionChangeOnly,
+	KindCheckServices:    (*applier).versionChangeOnly,
+	KindStart:            (*applier).versionChangeOnly,
+	KindSwitchBack:       (*applier).versionChangeOnly,
+	KindRemoveFlowServer: (*applier).versionChangeOnly,
+	KindAwaitRestore:     (*applier).versionChangeOnly,
 }
 
 // applier carries one Apply.

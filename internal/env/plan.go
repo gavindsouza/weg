@@ -46,6 +46,14 @@ const (
 	KindStart           Kind = "start"
 )
 
+// The steps of going back to the Frappe major a completed change came
+// from. It also runs python-env, node, build and start.
+const (
+	KindSwitchBack       Kind = "switch-back"
+	KindRemoveFlowServer Kind = "remove-flow-server"
+	KindAwaitRestore     Kind = "await-restore"
+)
+
 // needsDB reports whether a step of kind k talks to the database, so the
 // database must be running before it.
 func (k Kind) needsDB() bool {
@@ -55,7 +63,8 @@ func (k Kind) needsDB() bool {
 	case KindLayout, KindDevbox, KindServiceConfig, KindCompose, KindCommonConfig,
 		KindFetchApp, KindSwitchApp, KindUpdateApp, KindAppsTxt, KindPythonEnv, KindPythonInstall,
 		KindNodeInstall, KindBuild, KindStartDB, KindSiteConfig,
-		KindStopAppServices, KindSwitch, KindNode, KindCheckServices, KindStart:
+		KindStopAppServices, KindSwitch, KindNode, KindCheckServices, KindStart,
+		KindSwitchBack, KindRemoveFlowServer, KindAwaitRestore:
 		return false
 	}
 	return false
@@ -99,6 +108,15 @@ type Kept struct {
 type VersionChange struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+	// Back is set when To is lower than From: going back to the major a
+	// completed change came from.
+	Back bool `json:"back,omitempty"`
+	// Restoring is set once going back has put the old code and
+	// environment in place and left the sites to weg site restore.
+	Restoring bool `json:"restoring,omitempty"`
+	// AwaitingRestore names the sites still to be restored; while any is
+	// left, sync refuses to go on.
+	AwaitingRestore []string `json:"awaiting_restore,omitempty"`
 	// Steps are the change's steps still to run, in order: those a
 	// previous run of the same change recorded as done are left out.
 	Steps []Step `json:"steps"`
@@ -155,7 +173,14 @@ func (p Plan) RenderText(w io.Writer, _ bool) error {
 		for i, s := range vc.Steps {
 			fmt.Fprintf(&steps, "  %d. %s: %s\n", i+1, stepName(s), s.Reason)
 		}
-		sections = append(sections, fmt.Sprintf("Frappe version change %s -> %s:\n%s", vc.From, vc.To, steps.String()))
+		for _, site := range vc.AwaitingRestore {
+			fmt.Fprintf(&steps, "  ! %s awaits: %s\n", site, RestoreCommand(site))
+		}
+		heading := "Frappe version change %s -> %s:\n%s"
+		if vc.Back {
+			heading = "Frappe version change %s -> %s (going back):\n%s"
+		}
+		sections = append(sections, fmt.Sprintf(heading, vc.From, vc.To, steps.String()))
 	}
 	var apps, sites, steps strings.Builder
 	n := 0

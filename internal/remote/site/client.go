@@ -321,6 +321,40 @@ func (c *Client) Ping(ctx context.Context) error {
 	return err
 }
 
+// PingHost asks the Frappe server listening on addr, a host:port, to ping
+// the site named host, as a browser that resolved host to addr would:
+// Frappe picks the site by the Host header, so a site name that does not
+// resolve can still be pinged. Only an answer of "pong" passes. It sends
+// one request and leaves retrying to the caller.
+func PingHost(ctx context.Context, addr, host string) (err error) {
+	c := NewClient("http://"+addr, "", "")
+	req, err := c.newRequest(ctx, http.MethodGet, "/api/method/frappe.ping", nil)
+	if err != nil {
+		return err
+	}
+	req.Host = host
+	resp, err := c.send(ctx, req, false)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := resp.Body.Close(); cerr != nil && err == nil {
+			err = fmt.Errorf("failed to close response: %w", cerr)
+		}
+	}()
+	body, err := readResponse(resp)
+	if err != nil {
+		return err
+	}
+	var reply struct {
+		Message string `json:"message"`
+	}
+	if jerr := json.Unmarshal(body, &reply); jerr != nil || reply.Message != "pong" {
+		return fmt.Errorf("%s on %s answered ping with %q, not pong", host, addr, plainText(string(body)))
+	}
+	return nil
+}
+
 // ServerTime returns the site's clock, to the second, as the Date header of
 // its answer to a ping gives it.
 func (c *Client) ServerTime(ctx context.Context) (time.Time, error) {
