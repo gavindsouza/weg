@@ -14,11 +14,8 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
-	clienv "github.com/gavindsouza/weg/internal/cli/env"
-	"github.com/gavindsouza/weg/internal/env"
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/frappe/compat"
-	"github.com/gavindsouza/weg/internal/iostreams"
 	"github.com/gavindsouza/weg/internal/project"
 	"github.com/gavindsouza/weg/internal/result"
 	"github.com/gavindsouza/weg/internal/run"
@@ -28,9 +25,7 @@ import (
 
 // NewOptions holds what new runs with.
 type NewOptions struct {
-	IO      *iostreams.IOStreams
-	Runner  run.Runner
-	Chatter func() cmdutil.Chatter
+	setup
 
 	// Name is the argument: the directory to create and the app's name.
 	Name    string
@@ -49,10 +44,6 @@ type NewOptions struct {
 	// given names the flags set on the command line, so a flag given its
 	// default value is not asked for again.
 	given map[string]bool
-	// toolEnv is what the toolchain check and install read; setenv puts
-	// weg's tool directory on PATH after an install.
-	toolEnv toolchain.Env
-	setenv  func(string, string) error
 }
 
 // NewResult is what new prints under --json.
@@ -132,14 +123,7 @@ func newLong() string {
 // NewCmdNew returns the new command. runF replaces the run, for tests of
 // the flags; nil creates the project.
 func NewCmdNew(f *cmdutil.Factory, runF func(*NewOptions) error) *cobra.Command {
-	toolEnv := toolchain.DefaultEnv()
-	if f.Getenv != nil {
-		toolEnv.Getenv = f.Getenv
-	}
-	opts := &NewOptions{
-		IO: f.IOStreams, Runner: f.Runner, Chatter: f.Chatter,
-		toolEnv: toolEnv, setenv: os.Setenv,
-	}
+	opts := &NewOptions{setup: newSetup(f)}
 	cmd := &cobra.Command{
 		Use:   "new <name>",
 		Short: "Create a new app or bench and build its environment",
@@ -174,15 +158,7 @@ func NewCmdNew(f *cmdutil.Factory, runF func(*NewOptions) error) *cobra.Command 
 // runNewCmd runs new, prints its result under --json and reports errors in
 // the JSON shape when that is asked for.
 func runNewCmd(cmd *cobra.Command, o *NewOptions) error {
-	asJSON := o.Output.JSON || o.Output.JQ != ""
-	ctx, stop := cmdutil.InterruptContext(cmd.Context())
-	defer stop()
-	res, err := runNew(ctx, o)
-	err = cmdutil.Interrupted(ctx, err)
-	if err == nil && asJSON {
-		err = result.Write(o.IO, res, o.Output)
-	}
-	return cmdutil.JSONError(cmd, o.IO, asJSON, err)
+	return report(cmd, o.IO, o.Output, func(ctx context.Context) (NewResult, error) { return runNew(ctx, o) })
 }
 
 // newPlan is what new writes and builds, settled before anything is.
@@ -199,7 +175,7 @@ func runNew(ctx context.Context, o *NewOptions) (NewResult, error) {
 	}
 	var missing []toolchain.Tool
 	if !o.NoSync {
-		if missing, err = o.checkTools(ctx); err != nil {
+		if missing, err = o.checkTools(ctx, o.Yes); err != nil {
 			return NewResult{}, err
 		}
 	}
@@ -212,15 +188,7 @@ func runNew(ctx context.Context, o *NewOptions) (NewResult, error) {
 		notef(w, "Run weg sync in %s to build its environment\n", o.Name)
 		return p.result, nil
 	}
-	if err = o.installTools(ctx, missing); err != nil {
-		return p.result, err
-	}
-	b, err := env.Open(p.dir)
-	if err != nil {
-		return p.result, err
-	}
-	sync := &clienv.SyncOptions{IO: planStreams(o.IO), Runner: o.Runner, Chatter: o.Chatter}
-	if err = clienv.Reconcile(ctx, sync, b); err != nil {
+	if err = o.build(ctx, p.dir, missing); err != nil {
 		return p.result, err
 	}
 	p.result.Synced = true
@@ -318,20 +286,7 @@ func (o *NewOptions) frappe(ask bool) (int, error) {
 	if o.given["frappe"] {
 		return o.Frappe, nil
 	}
-	supported := compat.Supported()
-	newest := strconv.Itoa(slices.Max(supported))
-	answer, err := o.value(ask, "frappe", "Frappe version ("+joinInts(supported, ", ")+")", "", newest)
-	if err != nil {
-		return 0, err
-	}
-	major, err := compat.ParseMajor(answer)
-	if err != nil {
-		return 0, err
-	}
-	if _, err := compat.Lookup(major); err != nil {
-		return 0, err
-	}
-	return major, nil
+	return askFrappe(o.IO, ask)
 }
 
 // appData settles the values only an app reads.

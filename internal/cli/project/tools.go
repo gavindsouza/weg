@@ -12,8 +12,8 @@ import (
 // refuses without Nix, which weg never installs. It returns the tools weg
 // is to install, after the user agreed on a terminal or gave --yes, and
 // refuses otherwise, naming where weg would put them and the commands that
-// install them by hand.
-func (o *NewOptions) checkTools(ctx context.Context) ([]toolchain.Tool, error) {
+// install them by hand. yes is --yes.
+func (o *setup) checkTools(ctx context.Context, yes bool) ([]toolchain.Tool, error) {
 	statuses, err := toolchain.Check(ctx, o.Runner, o.toolEnv)
 	if err != nil {
 		return nil, err
@@ -33,7 +33,7 @@ func (o *NewOptions) checkTools(ctx context.Context) ([]toolchain.Tool, error) {
 			missing = append(missing, s)
 		}
 	}
-	if len(missing) == 0 || o.Yes {
+	if len(missing) == 0 || yes {
 		return tools(missing), nil
 	}
 	bin, err := toolchain.BinDir(o.toolEnv.Getenv)
@@ -65,7 +65,7 @@ func (o *NewOptions) checkTools(ctx context.Context) ([]toolchain.Tool, error) {
 
 // installTools installs each tool into weg's tool directory and puts that
 // directory first on PATH, so the reconcile finds them.
-func (o *NewOptions) installTools(ctx context.Context, missing []toolchain.Tool) error {
+func (o *setup) installTools(ctx context.Context, missing []toolchain.Tool) error {
 	if len(missing) == 0 {
 		return nil
 	}

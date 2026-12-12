@@ -175,6 +175,12 @@ func ToolWeg(d AppData) ([]byte, error) {
 	return render("toolweg", v)
 }
 
+// AppIgnore renders the .gitignore new writes for an app, for init to
+// take the lines an app's existing .gitignore lacks.
+func AppIgnore() ([]byte, error) {
+	return render("app/gitignore.tmpl", nil)
+}
+
 // benchView is what the bench templates read.
 type benchView struct {
 	BenchData

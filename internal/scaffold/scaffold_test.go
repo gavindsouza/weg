@@ -107,6 +107,21 @@ func TestGolden(t *testing.T) {
 	}
 }
 
+// AppIgnore is the .gitignore App writes.
+func TestAppIgnoreIsTheAppGitignore(t *testing.T) {
+	got, err := AppIgnore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(filepath.Join("testdata", "golden", "app-v16", ".gitignore.golden"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("AppIgnore differs from the app's .gitignore:\n%s", Diff(want, got))
+	}
+}
+
 func goldenPaths(t *testing.T, dir string) []string {
 	t.Helper()
 	var paths []string
