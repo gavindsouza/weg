@@ -1,0 +1,59 @@
+# test --json prints the outcome as one object on stdout, the test output
+# stays on stderr, and the exit status is still the test run's. --jq
+# filters the object. A failure before the run prints the JSON error shape
+# on stderr and nothing on stdout.
+chmod 755 app/.weg/bench/env/bin/python
+cd app
+
+env FAKE_EXIT=0
+exits 0 weg test --json
+stdout-json app site frappe exit_code passed
+stdout '"app": "my_app"'
+stdout '"site": "my-app.localhost"'
+stdout '"frappe": "16"'
+stdout '"exit_code": 0'
+stdout '"passed": true'
+stderr 'Ran 1 test'
+! stdout 'Ran 1 test'
+
+env FAKE_EXIT=1
+exits 1 weg test --json
+stdout '"exit_code": 1'
+stdout '"passed": false'
+
+env FAKE_EXIT=0
+exits 0 weg test --jq .passed
+stdout '^true$'
+
+exits 2 weg test --json --site nowhere.localhost
+! stdout .
+stderr '"code": "no_site"'
+
+-- app/pyproject.toml --
+[project]
+name = "my-app"
+version = "0.1.0"
+
+[tool.weg.frappe]
+version = "16"
+database = "mariadb"
+
+[tool.weg.apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-16"
+
+[[tool.weg.sites]]
+name = "my-app.localhost"
+default = true
+apps = ["frappe", "my_app"]
+-- app/my_app/__init__.py --
+__version__ = "0.1.0"
+-- app/.weg/bench/apps/frappe/frappe/__init__.py --
+__version__ = "16.0.0"
+-- app/.weg/bench/sites/my-app.localhost/site_config.json --
+{"db_name": "site1", "allow_tests": 1}
+-- app/.weg/bench/sites/assets/.keep --
+-- app/.weg/bench/env/bin/python --
+#!/bin/sh
+echo 'Ran 1 test' >&2
+exit "${FAKE_EXIT:-0}"

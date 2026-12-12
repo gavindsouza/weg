@@ -95,6 +95,10 @@ components:
   cliproject:
     in: internal/cli/project
 
+  # The test command.
+  cliapptest:
+    in: internal/cli/apptest
+
   sitetoml:
     in: internal/files/sitetoml
 
@@ -523,6 +527,24 @@ deps:
       - env
       - clienv
       - toolchain
+      - scaffold
+  cliapptest:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - compat
+      - fsutil
+      - project
+      - wegtoml
+      - state
+      - frappe
+      - services
+      - env
+      - clienv
+      - siteconfig
       - scaffold
   # The bridge: the one strict component that may reach legacy code. It
   # mounts the legacy command tree until phase 13 drains it.

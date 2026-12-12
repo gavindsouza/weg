@@ -95,6 +95,23 @@ func TestOpenKeepsTheOwnAppTheConfigNames(t *testing.T) {
 	}
 }
 
+// OwnApp names the app linked to the project root: the pyproject's own
+// module, or the [tool.weg.apps] entry with that path. A bench layout,
+// even one with a path app, has none.
+func TestOwnApp(t *testing.T) {
+	if b, _ := newApp(t, appPyproject); b.OwnApp() != "my_app" {
+		t.Errorf("OwnApp = %q, want my_app", b.OwnApp())
+	}
+	toml := strings.Replace(appPyproject, "[tool.weg.apps.erpnext]",
+		"[tool.weg.apps.mine]\npath = \".\"\n\n[tool.weg.apps.erpnext]", 1)
+	if b, _ := newApp(t, toml); b.OwnApp() != "mine" {
+		t.Errorf("OwnApp = %q, want mine", b.OwnApp())
+	}
+	if b, _ := newBench(t, benchToml); b.OwnApp() != "" {
+		t.Errorf("bench layout OwnApp = %q, want none", b.OwnApp())
+	}
+}
+
 func TestOpenRefusesAnAppLayoutWithoutItsOwnApp(t *testing.T) {
 	for name, tt := range map[string]struct{ toml, want string }{
 		"no name": {

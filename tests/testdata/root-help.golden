@@ -26,7 +26,7 @@ Daily Development:
   status      Show the bench's sites, apps and services
   stop        Stop development services
   sync        Make the bench match weg.toml
-  test        Run tests for the current app
+  test        Run an app's tests in its bench
 
 Site & Data:
   call        Call a whitelisted Frappe method

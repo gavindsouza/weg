@@ -494,7 +494,7 @@ func (r *recorder) String() string {
 // name starts with its slug.
 var ownerCommands = []string{
 	// Local environment.
-	"new", "init", "sync", "start", "stop",
+	"new", "init", "sync", "start", "stop", "test",
 	// Remote sites.
 	"remote_clone", "remote_pull", "remote_push",
 	// Shell access.

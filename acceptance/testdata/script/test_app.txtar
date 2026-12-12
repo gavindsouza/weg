@@ -1,0 +1,70 @@
+# test runs the app's tests with Frappe's run-tests in the app layout's
+# bench under .weg/bench, on the project's own app as its module name. The
+# test output is progress on stderr, stdout stays empty, and weg exits with
+# the test run's status. A site without allow_tests gets it. MariaDB and
+# Redis are started for the run and stopped after it.
+chmod 755 app/.weg/bench/env/bin/python
+cd app
+
+env FAKE_EXIT=0
+exits 0 weg test --module x --failfast
+! stdout .
+stderr 'Set allow_tests = 1'
+stderr 'Ran 1 test'
+grep '"frappe","--site","my-app.localhost","run-tests","--app","my_app","--module","x","--failfast"\]$' $CALLS/argv.json
+grep '"allow_tests": 1' .weg/bench/sites/my-app.localhost/site_config.json
+grep '"db_name": "site1"' .weg/bench/sites/my-app.localhost/site_config.json
+grep '^process-compose up ' $CALLS/process-compose.log
+grep '^process-compose down ' $CALLS/process-compose.log
+! exists .weg/run/procs.json
+
+# A failing run fails weg with its own status, and the services still stop.
+env FAKE_EXIT=1
+exits 1 weg test --module x --failfast
+! stdout .
+! stderr 'Set allow_tests'
+stderr 'FAILED'
+! exists .weg/run/procs.json
+
+# Services that already run are left running.
+exits 0 weg start
+env FAKE_EXIT=0
+exits 0 weg test
+! stderr 'Starting MariaDB'
+! stderr 'Stopped MariaDB'
+exists .weg/run/procs.json
+exits 0 weg stop
+
+-- app/pyproject.toml --
+[project]
+name = "my-app"
+version = "0.1.0"
+
+[tool.weg.frappe]
+version = "15"
+database = "mariadb"
+
+[tool.weg.apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[tool.weg.sites]]
+name = "my-app.localhost"
+default = true
+apps = ["frappe", "my_app"]
+-- app/my_app/__init__.py --
+__version__ = "0.1.0"
+-- app/.weg/bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- app/.weg/bench/sites/my-app.localhost/site_config.json --
+{"db_name": "site1"}
+-- app/.weg/bench/sites/assets/.keep --
+-- app/.weg/bench/env/bin/python --
+#!/bin/sh
+printf '%s\n' "$WEG_FRAPPE_ARGV" >"$CALLS/argv.json"
+if [ "${FAKE_EXIT:-0}" = 0 ]; then
+  echo 'Ran 1 test' >&2
+else
+  echo 'FAILED (failures=1)' >&2
+fi
+exit "${FAKE_EXIT:-0}"

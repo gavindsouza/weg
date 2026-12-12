@@ -46,7 +46,6 @@ var (
 )
 
 func init() {
-	rootCmd.AddCommand(testCmd)
 	testCmd.Flags().BoolVar(&testAllVersions, "all-versions", false, "Run tests against all compatible Frappe versions")
 	testCmd.Flags().StringVar(&testVersion, "version", "", "Specific Frappe version to test against")
 	testCmd.Flags().BoolVar(&testParallel, "parallel", false, "Run multi-version tests in parallel")

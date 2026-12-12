@@ -8,6 +8,7 @@ import (
 	"os"
 	"sync"
 
+	cliapptest "github.com/gavindsouza/weg/internal/cli/apptest"
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
 	clidb "github.com/gavindsouza/weg/internal/cli/db"
 	clidoc "github.com/gavindsouza/weg/internal/cli/doc"
@@ -163,6 +164,7 @@ func Root(f *cmdutil.Factory) *cobra.Command {
 			cliservices.NewCmdRestart(f, nil),
 			cliservices.NewCmdStatus(f, nil),
 			cliservices.NewCmdLogs(f, nil),
+			cliapptest.NewCmdTest(f, nil),
 		} {
 			c.GroupID = groupDailyDev
 			rootCmd.AddCommand(c)
@@ -206,7 +208,6 @@ func init() {
 		id   string
 		cmds []*cobra.Command
 	}{
-		{groupDailyDev, []*cobra.Command{testCmd}},
 		{groupWegItself, []*cobra.Command{selfCmd, versionCmd}},
 	} {
 		for _, c := range gc.cmds {

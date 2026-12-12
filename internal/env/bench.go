@@ -122,6 +122,17 @@ func ownApp(p project.Project, cfg *wegtoml.Config) (string, error) {
 	return name, nil
 }
 
+// OwnApp returns an app layout's own app, the one linked to the project
+// root; a bench layout has none, and so returns "".
+func (b Bench) OwnApp() string {
+	for _, name := range b.Apps {
+		if b.isOwnApp(name) {
+			return name
+		}
+	}
+	return ""
+}
+
 // isOwnApp reports whether app is an app layout's own app, the one linked
 // to the project root.
 func (b Bench) isOwnApp(app string) bool {
