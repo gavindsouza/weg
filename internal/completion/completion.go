@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/gavindsouza/weg/internal/config"
+	"github.com/gavindsouza/weg/internal/files/state"
 	"github.com/gavindsouza/weg/internal/remote/site"
-	"github.com/gavindsouza/weg/internal/state"
 	"github.com/spf13/cobra"
 )
 
@@ -108,7 +108,7 @@ func GetInstalledAppNames() []string {
 		return nil
 	}
 
-	return st.AppNames()
+	return st.Apps
 }
 
 // CommonDocTypes lists common Frappe DocTypes for completion, which need no

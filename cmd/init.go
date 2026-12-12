@@ -5,12 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/gavindsouza/weg/internal/config"
 	"github.com/gavindsouza/weg/internal/errors"
+	"github.com/gavindsouza/weg/internal/files/state"
 	"github.com/gavindsouza/weg/internal/output"
-	"github.com/gavindsouza/weg/internal/state"
 	"github.com/gavindsouza/weg/tools"
 	"github.com/spf13/cobra"
 )
@@ -468,28 +469,18 @@ name = "%s"%s
 		return errors.Config("weg.toml", "write", err)
 	}
 
-	// Create initial state
-	st := state.NewState()
-	st.Frappe.Version = frappeVersion
-	st.Frappe.Database = "mariadb"
-
-	for name, appInfo := range apps {
-		st.AddApp(state.AppState{
-			Name:   name,
-			URL:    appInfo.URL,
-			Branch: appInfo.Branch,
-			Path:   appInfo.Path,
-		})
+	// Record the adopted apps and sites. Frappe stays empty: weg did not
+	// build this environment.
+	appNames := make([]string, 0, len(apps))
+	for name := range apps {
+		appNames = append(appNames, name)
 	}
-
-	for i, site := range sites {
-		st.AddSite(state.SiteState{
-			Name:        site,
-			DefaultSite: i == 0,
-		})
-	}
-
-	if err := st.Save(path); err != nil {
+	sort.Strings(appNames)
+	if err := state.Update(path, func(st *state.State) error {
+		st.Apps = appNames
+		st.Sites = append([]string(nil), sites...)
+		return nil
+	}); err != nil {
 		return errors.State("save", err)
 	}
 
@@ -515,12 +506,12 @@ func showExistingStatus(path string, result *config.DetectionResult) error {
 	st, err := state.Load(path)
 	if err != nil {
 		PrintVerbose("Could not load state: %v", err)
-	} else if !st.IsEmpty() {
+	} else if len(st.Apps) > 0 || len(st.Sites) > 0 {
 		PrintInfo("\nCurrent state:")
 		PrintInfo("  Apps: %d installed", len(st.Apps))
 		PrintInfo("  Sites: %d configured", len(st.Sites))
-		if st.Frappe.Version != "" {
-			PrintInfo("  Frappe: %s", st.Frappe.Version)
+		if st.Frappe != "" {
+			PrintInfo("  Frappe: %s", st.Frappe)
 		}
 	}
 

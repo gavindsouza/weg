@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -414,74 +413,10 @@ func renderCIFrom(moduleName string, versions []string) (string, error) {
 	return content, nil
 }
 
-// stepDevelopmentEnvironment creates the hidden .weg bench and site via the
-// same pipeline 'weg sync' uses.
+// stepDevelopmentEnvironment does not set up the hidden app-layout bench:
+// this build leaves that to the rebuilt init.
 func stepDevelopmentEnvironment(absPath string, plan *bootstrapPlan) error {
-	wegDir := filepath.Join(absPath, ".weg")
-
-	if _, err := os.Stat(filepath.Join(wegDir, "apps")); err == nil {
-		PrintInfo("\nDevelopment environment already exists at .weg/")
-		if prompt.ConfirmDefault(false, "Re-sync it now (reinstall apps, sites)?") {
-			if err := ensureEnvironment(wegDir, plan.devVersion, ""); err != nil {
-				return fmt.Errorf("failed to re-initialize environment: %w", err)
-			}
-			return syncAppWithWegToml(absPath, wegDir, filepath.Join(wegDir, "weg.toml"))
-		}
-		PrintInfo("  Skipping.")
-		return nil
-	}
-
-	PrintInfo("\nDevelopment environment setup:")
-	PrintInfo("  .weg/        hidden bench on this machine")
-	PrintInfo("  devbox       python/node/mariadb runtime (devbox install)")
-	PrintInfo("  site         %s with your app installed", plan.siteName)
-	if !prompt.ConfirmDefault(true, "Set up the development environment now? This installs Frappe and takes a few minutes.") {
-		PrintInfo("  Skipping. Next: 'weg sync' when you're ready.")
-		return nil
-	}
-
-	if _, err := exec.LookPath("devbox"); err != nil {
-		return fmt.Errorf("devbox is required to set up the environment; install it from https://jetpack.io/devbox then run 'weg sync'")
-	}
-
-	for _, dir := range []string{"apps", "sites", "config", "config/pids", "logs"} {
-		if err := os.MkdirAll(filepath.Join(wegDir, dir), 0755); err != nil {
-			return errors.Config(filepath.Join(".weg", dir), "create", err)
-		}
-	}
-
-	wegTomlContent, err := renderWegToml(plan)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(wegDir, "weg.toml"), []byte(wegTomlContent), 0644); err != nil {
-		return errors.Config(".weg/weg.toml", "write", err)
-	}
-
-	// Initialize the devbox runtime + venv before sync, so bench has a working
-	// Python environment to install apps and create the site. ensureEnvironment
-	// is idempotent (skips if devbox.json already exists).
-	if err := ensureEnvironment(wegDir, plan.devVersion, ""); err != nil {
-		return fmt.Errorf("failed to initialize development environment: %w", err)
-	}
-
-	// The wizard already confirmed the env setup, so the sync pipeline's own
-	// "apply these changes?" confirm should not re-ask.
-	assumeYes := prompt.AssumeYes
-	prompt.AssumeYes = true
-	syncErr := syncAppWithWegToml(absPath, wegDir, filepath.Join(wegDir, "weg.toml"))
-	prompt.AssumeYes = assumeYes
-	if syncErr != nil {
-		return fmt.Errorf("failed to set up environment: %w", syncErr)
-	}
-
-	siteDir := filepath.Join(wegDir, "sites", plan.siteName)
-	if _, err := os.Stat(siteDir); err != nil {
-		PrintInfo("  Environment was not set up (sync had no changes to apply or was cancelled).")
-		PrintInfo("  Run 'weg sync' to retry.")
-		return nil
-	}
-	PrintInfo("  Development environment ready at .weg/ (site %s).", plan.siteName)
+	fmt.Fprintln(os.Stderr, "\nNote: this build does not set up the hidden app-layout bench (rebuilt with init).")
 	return nil
 }
 

@@ -8,7 +8,6 @@ import (
 
 	"github.com/gavindsouza/weg/internal/config"
 	"github.com/gavindsouza/weg/internal/errors"
-	"github.com/gavindsouza/weg/internal/state"
 )
 
 // BenchContext holds resolved bench context information
@@ -48,44 +47,6 @@ func ResolveBenchPathFrom(path string) (*BenchContext, error) {
 		Context:   result.Context,
 		Result:    result,
 	}, nil
-}
-
-// ResolveDefaultSite returns the default site for the project.
-// It first checks the state, then falls back to config.
-func ResolveDefaultSite(absPath string) string {
-	// Try state first
-	st, err := state.Load(absPath)
-	if err == nil {
-		if site := st.GetDefaultSite(); site != "" {
-			return site
-		}
-	}
-	return ""
-}
-
-// ResolveDefaultSiteWithFallback returns the default site, falling back to
-// finding any site in the sites directory.
-func ResolveDefaultSiteWithFallback(benchPath string) string {
-	// Try state first using bench path
-	st, err := state.Load(benchPath)
-	if err == nil {
-		if site := st.GetDefaultSite(); site != "" {
-			return site
-		}
-	}
-
-	// Fallback: look for any site directory
-	sitesDir := filepath.Join(benchPath, "sites")
-	entries, err := os.ReadDir(sitesDir)
-	if err != nil {
-		return ""
-	}
-	for _, entry := range entries {
-		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") && entry.Name() != "assets" {
-			return entry.Name()
-		}
-	}
-	return ""
 }
 
 // HasDevbox checks if the project uses devbox.

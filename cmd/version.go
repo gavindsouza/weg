@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/gavindsouza/weg/internal/config"
+	"github.com/gavindsouza/weg/internal/files/state"
 	"github.com/gavindsouza/weg/internal/output"
-	"github.com/gavindsouza/weg/internal/state"
 	"github.com/spf13/cobra"
 )
 
@@ -109,19 +109,15 @@ func installedAppVersions() map[string]string {
 
 	// Load state
 	st, err := state.Load(absPath)
-	if err != nil || st.IsEmpty() {
+	if err != nil || len(st.Apps) == 0 {
 		return nil
 	}
 
 	versions := make(map[string]string, len(st.Apps))
-	for name, app := range st.Apps {
+	for _, name := range st.Apps {
 		version := getAppVersion(benchPath, name)
 		if version == "" {
-			if app.Branch != "" {
-				version = app.Branch
-			} else {
-				version = "(unknown)"
-			}
+			version = "(unknown)"
 		}
 		versions[name] = version
 	}

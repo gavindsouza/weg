@@ -426,3 +426,14 @@ func showRuntimeStatus(path string) {
 		output.Printf("Run ID:   %s", rtConfig.RunID)
 	}
 }
+
+// ResolveDefaultSite returns the default site recorded in the legacy state.
+func ResolveDefaultSite(absPath string) string {
+	st, err := state.Load(absPath)
+	if err == nil {
+		if site := st.GetDefaultSite(); site != "" {
+			return site
+		}
+	}
+	return ""
+}
