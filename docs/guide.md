@@ -1,28 +1,28 @@
 # weg Guide
 
-A practical tour of weg beyond the [README](../README.md) quickstart. Everything here works against the current release; each command also has detailed `--help` output with more examples.
+See [getting started](getting-started.md), [the toolchain](toolchain.md) and [testing](test.md) first. A practical tour of weg beyond the [README](../README.md) quickstart. Everything here works against the current release; each command also has detailed `--help` output with more examples.
 
 ## Choosing a starting command
 
-Four commands create or adopt projects — pick by situation:
+Two commands create or adopt projects — pick by situation:
 
 | Situation | Command |
 |-----------|---------|
 | Brand-new Frappe app | `weg new myapp` |
 | Existing app or bench checkout | `weg init` |
 
-`weg init` is context-aware: in a fresh directory it runs interactive setup, in a Frappe app it adds `[tool.weg]` to `pyproject.toml`, and in a traditional bench it generates `weg.toml` from the existing structure. Force a style with `--app` or `--bench`.
+`weg init` is context-aware: in a Frappe app it adds `[tool.weg]` to `pyproject.toml`, and in a traditional bench it generates `weg.toml` from the existing structure. Force a style with `--app` or `--bench`.
 
 ## Creating a new app
 
 ```bash
 weg new my-awesome-app                 # New directory
-weg new .                              # In the current directory
-weg new my-app --version 15 --database mariadb
-weg new my-app -y                      # Non-interactive, use defaults
+weg new my-bench --bench               # A bench layout project
+weg new my-app --frappe 15
+weg new my-app --yes                   # Non-interactive, use defaults
 ```
 
-This creates the app module (`hooks.py`, `__init__.py`), a `pyproject.toml` with a `[tool.weg]` section, and a hidden `.weg/` development environment (skip with `--skip-init`).
+This creates the app module (`hooks.py`, `__init__.py`), a `pyproject.toml` with a `[tool.weg]` section, and a hidden `.weg/bench` development environment (skip with `--no-sync`). See [getting started](getting-started.md).
 
 ## Project structure
 
@@ -55,7 +55,7 @@ my-bench/
     └── state.json
 ```
 
-Switch between the two layouts any time with `weg convert app` / `weg convert bench`.
+Pick a layout with [getting started](getting-started.md#pick-a-layout); to change one, make a new project with `weg new` and move the app over.
 
 Weg works from any subdirectory of a project, and from anywhere with `-C`:
 
@@ -122,7 +122,7 @@ url = "https://github.com/frappe/erpnext"
 branch = "version-15"
 ```
 
-`weg test --all-versions` uses the `compatibility.frappe` list to run your tests against every supported version.
+`weg test --frappe 15,16` runs your tests against each listed version in its own bench; see [testing](test.md).
 
 ### App-defined services
 
@@ -170,7 +170,7 @@ weg status                          # Am I in sync?
 
 Sync installs new apps, switches changed branches and creates sites to match the configuration. It never drops a site or an app that the config no longer lists; it names the command that does. See [local.md](local.md).
 
-The `weg app` group is gone. Change an app's branch, or set `excluded = true` to skip it, in its `[apps.<name>]` table in `weg.toml` and run `weg sync`. Put apps on a site with `weg site install-app`, and run anything else through Frappe's own CLI:
+The app commands are gone. Change an app's branch, or set `excluded = true` to skip it, in its `[apps.<name>]` table in `weg.toml` and run `weg sync`. Put apps on a site with `weg site install-app`, and run anything else through Frappe's own CLI:
 
 ```bash
 weg site install-app site1.localhost hrms
@@ -316,11 +316,7 @@ weg doctor          # Project health: devbox, services, site config, symlinks, P
 
 `weg doctor` exits non-zero when a check fails, so it works as a CI gate.
 
-**"devbox not found" / "uv not found"** — install the required tooling:
-
-```bash
-weg self install-tools
-```
+**"devbox not found" / "uv not found"** — weg installs both itself; see [the toolchain](toolchain.md).
 
 On NixOS, or anywhere a flake provides your dev shell, add `pkgs.devbox` to the shell's packages instead.
 

@@ -1,5 +1,7 @@
 # Services
 
+The app layout and the bench layout are described in [getting started](getting-started.md#pick-a-layout).
+
 `weg start`, `weg stop`, `weg restart`, `weg status` and `weg logs` run a bench's processes: MariaDB, Redis, web, socketio, the workers, the scheduler and the asset watcher. This page says what each command does, where weg keeps what it needs, and what `stop` guarantees.
 
 These commands work on a bench layout, a directory with `weg.toml`, and on an app layout, an app repository whose `pyproject.toml` has `[tool.weg]` and whose bench lives in `.weg/bench/`. A bench an older weg made directly in `.weg/` makes them exit 2 with code `old_layout` and the message in [the local environment](local.md), which starts ``<root>/.weg holds a bench made by an older weg, with its files directly in .weg/. ... Run `weg init` in <root> to re-initialise ...``.

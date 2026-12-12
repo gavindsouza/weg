@@ -39,15 +39,15 @@ git clone https://github.com/gavindsouza/weg && cd weg
 go build -o ~/.local/bin/weg .
 ```
 
-Weg needs `git`; everything else (devbox, direnv, …) can be installed with `weg self install-tools`.
+Weg needs `git`, `curl` and Nix. It installs devbox and uv itself and prints the Nix installer command; see [getting started](docs/getting-started.md) and [the toolchain](docs/toolchain.md).
 
 ## Quickstart
 
-Weg supports three development modes. Pick the one that matches how you work.
+Weg supports three development modes. Pick the one that matches how you work; [getting started](docs/getting-started.md) has the details.
 
 ### 1. App-centric — your app is the project root
 
-The bench lives hidden in `.weg/`; config lives in `pyproject.toml [tool.weg]`. Ideal for developing a single Frappe app with modern tooling.
+The bench lives hidden in `.weg/bench/`; config lives in `pyproject.toml [tool.weg]`. Ideal for developing a single Frappe app with modern tooling.
 
 ```bash
 weg new myapp
@@ -98,7 +98,7 @@ weg start                    # Start db, redis, web, workers and scheduler in th
 weg stop                     # Stop everything; returns once it has all exited
 weg status                   # Sites, apps and what's running (--json for a script)
 weg doctor                   # Health checks; exits non-zero on failure
-weg test                     # Run app tests (--all-versions for a version matrix)
+weg test                     # Run app tests (--frappe 15,16 for a version matrix)
 weg logs web -f              # Follow web's log; weg logs prints every log
 ```
 
@@ -219,7 +219,6 @@ Apps can also declare extra devbox packages and processes they need under `[tool
 | `weg call` | `bench execute` |
 | `weg sync --update` | `bench update` |
 | `weg version` | `bench version` |
-| `weg convert` | *(new — switch app-centric ⇄ bench-centric layout)* |
 | `weg exec -- <cmd>` | *(new — run any command in the bench env)* |
 | `weg doc` / `weg db query` / `weg py` | *(new — direct data access, see [shell access](docs/shell.md))* |
 | `weg remote` | *(new — remote-site development)* |

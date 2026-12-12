@@ -1,5 +1,7 @@
 # The local environment
 
+The two layouts are described in [getting started](getting-started.md#pick-a-layout).
+
 `weg sync` makes the bench on disk match `weg.toml`. This page covers what it reads, the plan it prints, what it keeps, and the `.weg/` directory. Services are on [their own page](services.md) and sites on [another](sites.md).
 
 These commands work on both layouts. A bench layout is a directory with `weg.toml`, and the bench is that directory. An app layout is an app's own repository whose `pyproject.toml` has `[tool.weg]`: the same tables sit under `[tool.weg]`, the bench lives in `.weg/bench/`, and the app is linked into `.weg/bench/apps/<module>` rather than cloned. The module is the `[project] name` in lower case with `-` as `_`, unless an `[tool.weg.apps.<name>]` already has `path = "."`. A relative `path` is taken from the project root in both layouts. Outside any project `weg sync` exits 2 and tells you to run `weg init`.
