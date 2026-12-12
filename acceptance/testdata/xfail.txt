@@ -6,8 +6,6 @@
 
 usage               13  cobra's unknown-command error maps to exit 1; the new root maps usage errors to exit 2
 version_json        13  version has no --json flag, and the legacy auto format turns plain version into JSON off a terminal
-no_project          6   outside a project sync exits 3 through the legacy NotWegProject mapping, and there are no --json errors with a no_project code
-sync_streams        10  sync prints its progress and the dry-run notice on stdout through output.Printf, mixed into the plan
 doctor              10  doctor has no --json flag, and the legacy auto format turns plain doctor into JSON off a terminal
 new_streams         11  new prints its prompts and progress on stdout through fmt.Printf and PrintInfo
 init_streams        11  init prints its progress and next steps on stdout through PrintInfo

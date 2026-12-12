@@ -83,6 +83,10 @@ components:
   cliservices:
     in: internal/cli/services
 
+  # The sync command.
+  clienv:
+    in: internal/cli/env
+
   sitetoml:
     in: internal/files/sitetoml
 
@@ -432,6 +436,20 @@ deps:
       - services
       - site
   cliservices:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - project
+      - wegtoml
+      - state
+      - compat
+      - frappe
+      - services
+      - env
+  clienv:
     mayDependOn:
       - cmdutil
       - errs

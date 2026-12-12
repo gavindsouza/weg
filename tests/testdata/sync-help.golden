@@ -1,27 +1,36 @@
-Apply configuration changes to the environment.
+Make the bench on disk match weg.toml.
 
-Sync compares the current configuration (weg.toml or pyproject.toml)
-against the recorded state and applies any differences:
+sync reads weg.toml and what weg recorded in .weg/state.json, works out
+what differs and prints that plan on stdout: the apps to install, the sites
+to create and the other steps with the reason for each. It then carries the
+steps out, in order, with progress on stderr. A second sync right after a
+successful one plans nothing and prints nothing.
 
-  - Installs new apps
-  - Removes deleted apps
-  - Updates changed app versions
-  - Creates new sites
-  - Lists sites removed from the config (drop them with 'weg site drop')
+sync never drops anything. A site or an app that weg created and weg.toml
+no longer lists stays; the plan names it and the command that drops it.
 
-By default, sync will show a preview of changes and ask for confirmation.
+--dry-run prints the plan and changes nothing. --update also pulls every
+app's branch and migrates the sites whose code moved; it replaces the old
+weg update. --json prints {"plan": ..., "applied": ...}; --jq filters it.
+
+When weg.toml asks for another Frappe major than the bench was built for,
+sync prints the plan, changes nothing and exits 3.
 
 Examples:
-  weg sync           # Interactive sync with confirmation
-  weg sync -y        # Apply changes without confirmation
-  weg sync --dry-run # Preview changes without applying
+  weg sync --dry-run
+  weg sync
+  weg sync --update
+  weg sync --json --dry-run
 
 Usage:
   weg sync [flags]
 
 Flags:
-      --dry-run   Preview changes without applying
-  -h, --help      help for sync
+      --dry-run     Print the plan and change nothing
+  -h, --help        help for sync
+      --jq string   Filter the JSON plan with a jq expression (implies --json)
+      --json        Print the plan as JSON
+      --update      Also pull the apps' branches and migrate the sites whose code moved
 
 Global Flags:
   -C, --chdir string              Run as if weg was started in <path>

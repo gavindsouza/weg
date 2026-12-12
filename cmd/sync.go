@@ -40,7 +40,6 @@ var (
 )
 
 func init() {
-	rootCmd.AddCommand(syncCmd)
 	syncCmd.Flags().BoolVar(&dryRun, "dry-run", false, "Preview changes without applying")
 }
 

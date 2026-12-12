@@ -164,12 +164,11 @@ Weg's core loop: edit config, then apply it.
 weg add frappe/erpnext version-15   # Edit config only
 weg remove erpnext                  # Edit config only
 weg sync --dry-run                  # Preview what would change
-weg sync                            # Apply (interactive confirmation)
-weg sync -y                         # Apply without confirmation
+weg sync                            # Print the plan, then apply it
 weg status                          # Am I in sync?
 ```
 
-Sync installs new apps, removes deleted ones, updates changed branches, and creates or removes sites to match the configuration.
+Sync installs new apps, switches changed branches and creates sites to match the configuration. It never drops a site or an app that the config no longer lists; it names the command that does. See [local.md](local.md).
 
 To act immediately instead of declaratively, use the `weg app` commands:
 
@@ -187,10 +186,7 @@ weg app reinstall myapp
 Two distinct operations:
 
 ```bash
-weg update                  # Update all apps within the current Frappe version
-weg update frappe           # Update one app
-weg update --pull           # Only pull code, skip dependency install
-weg update --no-build       # Skip asset rebuild
+weg sync --update           # Pull every app's branch and migrate the sites whose code moved
 ```
 
 ## Sites
@@ -302,7 +298,7 @@ weg logs web                  # web, socketio, worker, scheduler, mariadb, redis
 weg logs web -n 20 -f         # The last 20 lines, then follow until Ctrl-C
 ```
 
-[services.md](services.md) covers start, stop, status and logs.
+[local.md](local.md) covers `weg sync`, the plan and the `.weg/` layout. [services.md](services.md) covers start, stop, status and logs.
 
 ## Shell completions
 

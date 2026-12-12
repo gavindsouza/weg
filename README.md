@@ -126,7 +126,7 @@ weg add frappe/erpnext version-15    # Declare an app in config...
 weg sync                             # ...and apply the config
 weg app get frappe/hrms              # Or clone + install immediately (with deps)
 weg app switch frappe version-15     # Switch an app's branch
-weg update                           # Update all apps within the current version
+weg sync --update                    # Pull every app's branch and migrate the sites
 ```
 
 ### Remote sites
@@ -220,7 +220,7 @@ Apps can also declare extra devbox packages and processes they need under `[tool
 | `weg app get` | `bench get-app` |
 | `weg app remove` | `bench remove-app` |
 | `weg call` | `bench execute` |
-| `weg update` | `bench update` |
+| `weg sync --update` | `bench update` |
 | `weg version` | `bench version` |
 | `weg convert` | *(new — switch app-centric ⇄ bench-centric layout)* |
 | `weg exec -- <cmd>` | *(new — run any command in the bench env)* |

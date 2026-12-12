@@ -11,6 +11,7 @@ import (
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
 	clidb "github.com/gavindsouza/weg/internal/cli/db"
 	clidoc "github.com/gavindsouza/weg/internal/cli/doc"
+	clienv "github.com/gavindsouza/weg/internal/cli/env"
 	cliremote "github.com/gavindsouza/weg/internal/cli/remote"
 	cliservices "github.com/gavindsouza/weg/internal/cli/services"
 	clishell "github.com/gavindsouza/weg/internal/cli/shell"
@@ -143,6 +144,7 @@ func Root(f *cmdutil.Factory) *cobra.Command {
 		rootCmd.AddCommand(ex)
 
 		for _, c := range []*cobra.Command{
+			clienv.NewCmdSync(f, nil),
 			cliservices.NewCmdStart(f, nil),
 			cliservices.NewCmdStop(f, nil),
 			cliservices.NewCmdRestart(f, nil),
@@ -189,9 +191,9 @@ func init() {
 		cmds []*cobra.Command
 	}{
 		{groupGettingStarted, []*cobra.Command{newCmd, initCmd, bootstrapCmd}},
-		{groupDailyDev, []*cobra.Command{syncCmd, testCmd, doctorCmd}},
+		{groupDailyDev, []*cobra.Command{testCmd, doctorCmd}},
 		{groupSiteData, []*cobra.Command{site.SiteCmd}},
-		{groupApps, []*cobra.Command{addCmd, removeCmd, app.AppCmd, updateCmd}},
+		{groupApps, []*cobra.Command{addCmd, removeCmd, app.AppCmd}},
 		{groupWegItself, []*cobra.Command{selfCmd, versionCmd, convertCmd}},
 	} {
 		for _, c := range gc.cmds {

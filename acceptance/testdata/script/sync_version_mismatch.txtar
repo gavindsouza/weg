@@ -1,0 +1,55 @@
+# weg.toml asks for Frappe 16 and the bench was built for 15: sync prints
+# the plan, exits 3 and changes nothing.
+cd bench
+exits 3 weg sync
+stdout 'Frappe version change: v15 to v16'
+stderr 'nothing was changed'
+exits 3 weg sync --json
+stdout '"from": "15"'
+stdout '"to": "16"'
+cmp weg.toml weg.before
+cmp .weg/state.json state.before
+! exists $CALLS/devbox.log
+! exists $CALLS/uv.log
+! exists $CALLS/yarn.log
+! exists $CALLS/git.log
+! exists $CALLS/bench.log
+! exists $CALLS/process-compose.log
+
+-- bench/weg.toml --
+[frappe]
+version = "16"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/weg.before --
+[frappe]
+version = "16"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/.weg/state.json --
+{
+  "version": 1,
+  "frappe": "15"
+}
+-- bench/state.before --
+{
+  "version": 1,
+  "frappe": "15"
+}
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

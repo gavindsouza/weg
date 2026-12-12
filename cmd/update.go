@@ -41,7 +41,6 @@ var (
 )
 
 func init() {
-	rootCmd.AddCommand(updateCmd)
 	updateCmd.Flags().BoolVar(&pullOnly, "pull", false, "Only pull latest code, skip dependency install")
 	updateCmd.Flags().BoolVar(&noBuild, "no-build", false, "Skip asset rebuild after update")
 	updateCmd.Flags().BoolVar(&noDeps, "no-deps", false, "Skip dependency installation")

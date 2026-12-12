@@ -26,7 +26,7 @@ Daily Development:
   start       Start development services
   status      Show the bench's sites, apps and services
   stop        Stop development services
-  sync        Synchronize environment with configuration
+  sync        Make the bench match weg.toml
   test        Run tests for the current app
 
 Site & Data:
@@ -41,7 +41,6 @@ Apps:
   add         Add an app to the project
   app         Manage Frappe apps
   remove      Remove an app from the project
-  update      Update apps to latest versions
 
 Deployment:
   bench       Run Frappe's bench commands

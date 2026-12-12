@@ -39,7 +39,7 @@ const (
 // shimmed are the tools that must resolve to a shim, and unreachable the
 // ones that must not resolve at all: the machine's real databases.
 var (
-	shimmed     = []string{"devbox", "uv", "process-compose", "bench", "git", "gh"}
+	shimmed     = []string{"devbox", "uv", "yarn", "process-compose", "bench", "git", "gh"}
 	unreachable = []string{"mysql", "mariadb", "redis-cli"}
 )
 
@@ -57,6 +57,7 @@ func TestMain(m *testing.M) {
 		"weg":             runWeg,
 		"devbox":          shim("devbox"),
 		"uv":              shim("uv"),
+		"yarn":            shim("yarn"),
 		"process-compose": shimProcessCompose,
 		"bench":           shim("bench"),
 		"git":             shimGit,
