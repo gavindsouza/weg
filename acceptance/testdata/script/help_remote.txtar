@@ -1,0 +1,374 @@
+# Help output of every command in this group is compared byte for byte with the
+# golden files below; regenerate with: go test ./acceptance -run TestScripts/help_ -update
+
+exec weg remote --help
+cmp stdout remote-help.golden
+! stderr .
+
+exec weg remote clone --help
+cmp stdout remote-clone-help.golden
+! stderr .
+
+exec weg remote login --help
+cmp stdout remote-login-help.golden
+! stderr .
+
+exec weg remote logout --help
+cmp stdout remote-logout-help.golden
+! stderr .
+
+exec weg remote pull --help
+cmp stdout remote-pull-help.golden
+! stderr .
+
+exec weg remote push --help
+cmp stdout remote-push-help.golden
+! stderr .
+
+exec weg remote status --help
+cmp stdout remote-status-help.golden
+! stderr .
+
+exec weg remote sync --help
+cmp stdout remote-sync-help.golden
+! stderr .
+
+-- remote-help.golden --
+Work with remote Frappe sites without direct bench access.
+
+An export is a git repository that mirrors a site's customizations: its
+DocTypes, custom fields, scripts, reports, print formats and the other
+types weg exports, one file per document. Clone creates the export and
+records the site's history as commits on the site branch weg/site/<name>.
+Pull brings the site's later changes onto that branch and merges them into
+the branch you work on. You edit the files and commit them with git, and
+push sends your commits to the site; sync is a pull followed by a push.
+
+Credentials come from --api-key and --api-secret, from WEG_API_KEY and
+WEG_API_SECRET, or from the ones login saved for the site.
+
+Example workflow:
+  weg remote login https://mysite.frappe.cloud
+  weg remote clone https://mysite.frappe.cloud mysite
+  cd mysite
+  # Edit files and commit them...
+  weg remote pull
+  weg remote sync
+
+See docs/remote.md for the full behaviour.
+
+Usage:
+  weg remote [flags]
+  weg remote [command]
+
+Available Commands:
+  clone       Clone a remote site's customizations
+  login       Save credentials for a remote site
+  logout      Remove saved credentials for a remote site
+  pull        Pull changes from the remote site
+  push        Push committed changes to the remote site
+  status      Show the export's site, site branch and unpushed changes
+  sync        Pull from the remote site, then push committed changes
+
+Flags:
+  -h, --help   help for remote
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+
+Use "weg remote [command] --help" for more information about a command.
+-- remote-clone-help.golden --
+Clone a remote Frappe site's customizations to a local git-backed directory.
+
+This creates a local directory that mirrors the site's customization structure,
+enabling local file editing, version control via git, and team collaboration.
+
+The clone includes:
+  - Custom DocTypes
+  - Custom Fields (user-created, not system-generated)
+  - Property Setters
+  - Client Scripts
+  - Server Scripts
+  - Custom Reports
+  - Custom Print Formats
+  - Workflows
+  - Notifications
+  - Letter Heads
+  - Flow Agents, Tools, Triggers and Skills (Frappe 16.60.0 and later)
+
+Each document's version history becomes git commits holding the whole
+document, on the site branch weg/site/<name>, which is checked out as your
+branch. --modules saves [scope] modules in .weg/site.toml; a module the site
+does not have exits 2. See docs/remote.md.
+
+Authentication can be provided via:
+  - Environment variables: WEG_API_KEY and WEG_API_SECRET
+  - Command flags: --api-key and --api-secret
+  - Interactive prompt during clone
+
+Examples:
+  weg clone https://mysite.frappe.cloud
+  weg clone https://mysite.frappe.cloud mysite
+  weg clone https://mysite.frappe.cloud --api-key=KEY --api-secret=SECRET
+  weg clone https://mysite.frappe.cloud --modules=Custom,Selling
+
+Usage:
+  weg remote clone <url> [directory] [flags]
+
+Flags:
+      --api-key string      API key for authentication
+      --api-secret string   API secret for authentication
+      --exclude string      Comma-separated list of entity types to exclude
+  -h, --help                help for clone
+      --modules string      Comma-separated modules to export (saved as [scope] modules in .weg/site.toml)
+      --no-history          Skip version history (faster, single commit)
+      --non-interactive     Skip interactive prompts
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- remote-login-help.golden --
+Save API credentials for a remote Frappe site globally.
+
+The secret goes to the system keyring when one is usable, and otherwise
+to ~/.config/weg/credentials.toml, which is created readable only by you
+(0600). The credentials file records which store holds each site, and the
+saved credentials are used automatically when cloning or syncing with this
+site. Set WEG_CREDENTIALS_STORE to "file" or "keyring" to choose the store.
+
+The key and secret come from --api-key and --api-secret, then from
+WEG_API_KEY and WEG_API_SECRET, and otherwise are asked for on the
+terminal. Without a terminal to ask on, login exits 3 and names the flag
+to pass. The connection is tested before anything is saved.
+
+Examples:
+  weg remote login https://mysite.frappe.cloud
+  weg remote login https://mysite.frappe.cloud --api-key=KEY --api-secret=SECRET
+
+Usage:
+  weg remote login <url> [flags]
+
+Flags:
+      --api-key string      API key
+      --api-secret string   API secret
+  -h, --help                help for login
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- remote-logout-help.golden --
+Remove saved API credentials for a remote Frappe site.
+
+This removes the credentials from the system keyring and from
+~/.config/weg/credentials.toml, wherever they are stored. The argument is
+the site's URL or its bare host name.
+
+Examples:
+  weg remote logout https://mysite.frappe.cloud
+
+Usage:
+  weg remote logout <url> [flags]
+
+Flags:
+  -h, --help   help for logout
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- remote-pull-help.golden --
+Fetch changes from the remote site and update local files.
+
+By default, pull replays the site's version history since the last pull as
+git commits, each holding the whole document, followed by a reconcile commit
+for what no Version explains. The commits are written to the site branch,
+weg/site/<name>, and that branch is then merged into the branch you work on:
+a fast-forward, a merge commit, or git's conflict state when you and the site
+changed the same file.
+
+Pull exits 3 and changes nothing when a file it would change has uncommitted
+changes, or anything is staged and the pull must merge into local commits
+(uncommitted_changes), when the site branch is behind the team's git
+remote (site_branch_behind), when an export made before the site branch has
+a push baseline that cannot start it (unknown_push_baseline), or when [scope]
+modules names a module the site does not have (unknown_module). Ctrl-C
+leaves the export unchanged.
+
+A 404 removes a file only when the same API user can list the document's
+DocType; otherwise the file stays and a warning says why.
+
+Pass --no-history for the fast path: a single snapshot commit of the current
+state.
+
+See docs/remote.md for the full behaviour.
+
+This command:
+  1. Connects to the remote site
+  2. Fetches the enabled entity types in scope
+  3. Replays version history since last_sync as per-document commits
+     (or a single snapshot commit with --no-history)
+  4. Merges the site branch into your branch and updates last_sync
+
+Examples:
+  weg remote pull                    # Pull, reconstructing history since last sync
+  weg remote pull --no-history       # Pull as a single snapshot commit
+  weg remote pull -m "Update scripts" # Snapshot pull with a custom message (implies --no-history)
+  weg remote pull --dry-run          # Preview changes without applying
+
+Usage:
+  weg remote pull [flags]
+
+Flags:
+      --dry-run          Preview changes without applying
+  -h, --help             help for pull
+  -m, --message string   Commit message for a snapshot pull (implies --no-history)
+      --no-history       Skip version history (single snapshot commit)
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- remote-push-help.golden --
+Push the export's committed changes to the remote site.
+
+What is sent: the documents HEAD changed since the site branch,
+weg/site/<name>, which holds the last state the site is known to have.
+Only committed changes are sent; a pushed file with uncommitted changes
+refuses the push. A document is reassembled from its JSON and its sibling
+files, fields the export leaves out (such as passwords) are never sent, and
+a document the site already holds as it is is skipped.
+
+The preflight runs before anything is written. Every document to update or
+delete is checked against the site's current modified time; if any changed
+on the site since the site branch, the push writes nothing and names them.
+--force sends edits over such site changes, but never deletions. A link to
+a document the site lacks, and that the push does not create, is refused the
+same way. Every update carries the modified time it is based on, so Frappe
+itself refuses an update over a change made after the preflight; that
+document is reported as a conflict.
+
+A deletion on the site, of a document or of child table rows, needs
+--allow-delete or a confirmation in a terminal that lists what would be
+deleted. Off a terminal, without the flag, the push is refused. Declined
+deletions are held back and stay local changes.
+
+Documents are written in link order and the push stops at the first one the
+site refuses. The ones already written are recorded on the site branch; the
+failed one and the ones not sent stay local edits, and the summary names
+each. Fix what the site refused, commit, and push again: the rerun sends only
+what is left. After a push the site branch records what the site now holds
+and is merged into your branch.
+
+Exit codes: 0 when everything was pushed or there was nothing to push; 1
+when the site or git failed, including a push that stopped partway; 3 when
+the push was refused and nothing was written, or a document changed on the
+site during the push.
+
+See docs/push.md for the full behaviour.
+
+Examples:
+  weg remote push                  # Push committed changes
+  weg remote push --dry-run        # Show what would be pushed
+  weg remote push --allow-delete   # Push, deleting without asking
+  weg remote push --json           # Print the result as JSON
+
+Usage:
+  weg remote push [flags]
+
+Flags:
+      --allow-delete   Delete on the site without asking
+  -n, --dry-run        Show what would be pushed without writing
+  -f, --force          Send edits over site changes; never deletions
+  -h, --help           help for push
+      --jq string      Filter the JSON result with a jq expression (implies --json)
+      --json           Print the result as JSON
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- remote-status-help.golden --
+Show the export's site, site branch and unpushed changes.
+
+Status reads only the export and git. It never contacts the site and never
+reads a secret from the keyring, so it works offline and prints nothing on
+stderr.
+
+It shows the site and its Frappe version, the installed apps, the modules in
+scope, the entity types and the credentials' location (never the secret); the
+site branch weg/site/<name> and how many commits HEAD is ahead of it or behind
+it; the documents a push would send; and the files with uncommitted changes.
+Where the documents a push would send cannot be worked out (the export has no
+site branch, or a team's remote copy is ahead), the reason is shown in place
+of them.
+
+--json prints one object with the keys site, site_branch, ahead, behind,
+unpushed, unpushed_error (only when unpushed is null), excluded, dirty and
+credentials. --jq filters it.
+
+Examples:
+  weg remote status
+  weg remote status --json
+  weg remote status --jq .site.url
+
+Usage:
+  weg remote status [flags]
+
+Aliases:
+  status, info
+
+Flags:
+  -h, --help        help for status
+      --jq string   Filter the JSON status with a jq expression (implies --json)
+      --json        Print the status as JSON
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- remote-sync-help.golden --
+Pull the site's changes, then push your committed changes to it.
+
+Sync is weg remote pull followed by weg remote push, with one check before
+either starts: it stops rather than overwrite uncommitted edits. When any
+export file (a document's JSON or sibling file, .weg/site.toml or
+modules.txt) has uncommitted changes, sync refuses and changes nothing;
+commit the edits first. A push that would delete on the site needs
+--allow-delete or a confirmation in a terminal, and off a terminal without
+the flag sync refuses before it pulls.
+
+The pull merges the site branch into your branch; the push then sends what
+HEAD changed since the site branch, as weg remote push does, with the same
+preflight, deletion and partial failure rules.
+
+--dry-run prints what the pull would change and what the push would send
+now, and changes nothing.
+
+Exit codes are those of pull and push: 0 when done, 1 when the site or git
+failed, 3 when refused with nothing changed.
+
+See docs/push.md for the full behaviour.
+
+Examples:
+  weg remote sync              # Pull, then push committed changes
+  weg remote sync --dry-run    # Show what sync would do
+
+Usage:
+  weg remote sync [flags]
+
+Flags:
+      --allow-delete   Delete on the site without asking
+      --dry-run        Show what sync would do without changing anything
+  -f, --force          Send edits over site changes; never deletions
+  -h, --help           help for sync
+      --jq string      Filter the JSON result with a jq expression (implies --json)
+      --json           Print the result as JSON
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)

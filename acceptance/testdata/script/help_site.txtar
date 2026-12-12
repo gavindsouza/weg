@@ -1,0 +1,249 @@
+# Help output of every command in this group is compared byte for byte with the
+# golden files below; regenerate with: go test ./acceptance -run TestScripts/help_ -update
+
+exec weg site --help
+cmp stdout site-help.golden
+! stderr .
+
+exec weg site backup --help
+cmp stdout site-backup-help.golden
+! stderr .
+
+exec weg site browse --help
+cmp stdout site-browse-help.golden
+! stderr .
+
+exec weg site drop --help
+cmp stdout site-drop-help.golden
+! stderr .
+
+exec weg site install-app --help
+cmp stdout site-install-app-help.golden
+! stderr .
+
+exec weg site list --help
+cmp stdout site-list-help.golden
+! stderr .
+
+exec weg site new --help
+cmp stdout site-new-help.golden
+! stderr .
+
+exec weg site restore --help
+cmp stdout site-restore-help.golden
+! stderr .
+
+exec weg site uninstall-app --help
+cmp stdout site-uninstall-app-help.golden
+! stderr .
+
+exec weg site use --help
+cmp stdout site-use-help.golden
+! stderr .
+
+-- site-help.golden --
+Create, list, change and drop the sites of the bench, and back them up.
+
+A command that takes an optional site uses, in order, the argument,
+WEG_SITE, the site marked default in weg.toml, and the only site there is.
+
+Examples:
+  weg site list
+  weg site new shop.localhost --apps erpnext
+  weg site backup
+  weg site drop shop.localhost --destroy
+
+Usage:
+  weg site [flags]
+  weg site [command]
+
+Available Commands:
+  backup        Back a site up
+  browse        Print the address of a site
+  drop          Drop a site
+  install-app   Install apps on a site
+  list          List the sites
+  new           Create a site
+  restore       Restore a site from a backup
+  uninstall-app Remove an app from a site
+  use           Make a site the default
+
+Flags:
+  -h, --help   help for site
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+
+Use "weg site [command] --help" for more information about a command.
+-- site-backup-help.golden --
+Back a site up, files included, into .weg/backups/<site>/<time>/ with a copy
+of its site_config.json. weg never removes a backup.
+
+Without a site it takes the default one. stdout is the backup directory;
+--json prints the record of the backup instead, with paths relative to the
+bench.
+
+Usage:
+  weg site backup [<site>] [flags]
+
+Flags:
+  -h, --help   help for backup
+      --json   Print the backup's record as JSON
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- site-browse-help.golden --
+Print the address the bench serves a site on, http://<site>:<web port>. It
+opens nothing; pass the address to a browser.
+
+Usage:
+  weg site browse [<site>] [flags]
+
+Flags:
+  -h, --help   help for browse
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- site-drop-help.golden --
+Drop a site: its database is deleted and its directory is archived by
+Frappe. weg.toml loses the site and weg forgets it.
+
+The site is backed up first, into .weg/backups/<site>/, unless --no-backup
+says otherwise. On a terminal the command asks first; off a terminal it
+exits 3 unless --destroy is given.
+
+weg sync never drops a site; this is the one command that does.
+
+Usage:
+  weg site drop <site> [flags]
+
+Flags:
+      --destroy     Drop the site without asking
+  -h, --help        help for drop
+      --no-backup   Do not back the site up first
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- site-install-app-help.golden --
+Install apps of the bench on a site and list them for the site in weg.toml.
+The apps must be fetched already; weg sync fetches them.
+
+Usage:
+  weg site install-app <site> <app>... [flags]
+
+Flags:
+  -h, --help   help for install-app
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- site-list-help.golden --
+List the sites of the bench: those weg.toml lists, those weg created and
+those found under sites/.
+
+--json prints the list as JSON, one object per site with name, default,
+in_config, in_state, exists and apps; --jq filters it.
+
+Usage:
+  weg site list [flags]
+
+Flags:
+  -h, --help        help for list
+      --jq string   Filter the JSON with a jq expression (implies --json)
+      --json        Print the sites as JSON
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- site-new-help.golden --
+Create a site: list it in weg.toml, create it with Frappe and install its apps.
+
+The site stays listed in weg.toml when a step fails, so running the command
+again, or weg sync, resumes it. Progress goes to stderr; nothing goes to
+stdout.
+
+Examples:
+  weg site new shop.localhost
+  weg site new shop.localhost --apps erpnext --default
+
+Usage:
+  weg site new <name> [flags]
+
+Flags:
+      --apps strings   Apps to install on the site, comma separated
+      --default        Make it the default site
+  -h, --help           help for new
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- site-restore-help.golden --
+Restore a site from a backup in .weg/backups/<site>/: the newest one, or the
+directory --from names.
+
+Restoring over a site that exists replaces its database and files. On a
+terminal the command asks first; off a terminal it exits 3 unless
+--overwrite is given. A site that was dropped needs no confirmation: its
+site_config.json comes back from the backup.
+
+--from-version-change restores the backup the last Frappe version change
+took, with the site_config.json it saved, and takes the site off the
+sites that going back left awaiting restore. See docs/version-change.md.
+
+Usage:
+  weg site restore <site> [flags]
+
+Flags:
+      --from string           Backup directory to restore (default: the newest)
+      --from-version-change   Restore the backup the last Frappe version change took
+  -h, --help                  help for restore
+      --overwrite             Replace the site's data without asking
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- site-uninstall-app-help.golden --
+Remove an app from a site: its tables and data on that site are deleted.
+
+The site is backed up first, into .weg/backups/<site>/, unless --no-backup
+says otherwise. On a terminal the command asks first; off a terminal it
+exits 3 unless --destroy is given.
+
+Usage:
+  weg site uninstall-app <site> <app> [flags]
+
+Flags:
+      --destroy     Delete the app's data without asking
+  -h, --help        help for uninstall-app
+      --no-backup   Do not back the site up first
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- site-use-help.golden --
+Make a site the default in weg.toml. Commands that take an optional site act
+on the default when none is named. Comments in weg.toml are kept.
+
+Usage:
+  weg site use <name> [flags]
+
+Flags:
+  -h, --help   help for use
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)

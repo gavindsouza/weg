@@ -1,0 +1,489 @@
+# Help output of every command in this group is compared byte for byte with the
+# golden files below; regenerate with: go test ./acceptance -run TestScripts/help_ -update
+
+exec weg doc --help
+cmp stdout doc-help.golden
+! stderr .
+
+exec weg doc delete --help
+cmp stdout doc-delete-help.golden
+! stderr .
+
+exec weg doc get --help
+cmp stdout doc-get-help.golden
+! stderr .
+
+exec weg doc list --help
+cmp stdout doc-list-help.golden
+! stderr .
+
+exec weg doc new --help
+cmp stdout doc-new-help.golden
+! stderr .
+
+exec weg doc set --help
+cmp stdout doc-set-help.golden
+! stderr .
+
+exec weg call --help
+cmp stdout call-help.golden
+! stderr .
+
+exec weg db --help
+cmp stdout db-help.golden
+! stderr .
+
+exec weg db console --help
+cmp stdout db-console-help.golden
+! stderr .
+
+exec weg db query --help
+cmp stdout db-query-help.golden
+! stderr .
+
+exec weg py --help
+cmp stdout py-help.golden
+! stderr .
+
+exec weg exec --help
+cmp stdout exec-help.golden
+! stderr .
+
+exec weg bench --help
+cmp stdout bench-help.golden
+! stderr .
+
+-- doc-help.golden --
+Read, create, change and delete documents on a Frappe site.
+
+Where it runs: with --url the command goes over the site's REST API with the
+API key and secret from --api-key and --api-secret, WEG_API_KEY and
+WEG_API_SECRET, or the stored credential. Inside an export it goes to the
+export's site the same way. Otherwise it runs on the local bench, on the site
+named by --site, WEG_SITE or the project's default, as --user.
+
+Output: data goes to stdout only; notes and what Frappe or an app prints go to
+stderr. --json prints the result as JSON and --jq filters it.
+
+Exit codes: 0 on success; 1 when Frappe or the site failed; 2 on a usage
+error; 3 when the request was refused; 130 when interrupted.
+
+Examples:
+  weg doc get User Administrator
+  weg doc list ToDo --filters '{"status":"Open"}' --fields name,description
+  weg doc new ToDo description="Write the docs"
+  weg doc set ToDo x status=Closed
+  weg doc delete ToDo x --allow-delete
+  weg doc get ToDo x --url https://erp.example.com --json
+
+Usage:
+  weg doc <command> [flags]
+  weg doc [command]
+
+Available Commands:
+  delete      Delete a document
+  get         Print a document as JSON
+  list        List documents of a doctype
+  new         Create a document
+  set         Change fields of a document
+
+Flags:
+  -h, --help   help for doc
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+
+Use "weg doc [command] --help" for more information about a command.
+-- doc-delete-help.golden --
+Delete a document.
+
+On a terminal the command asks first. Without a terminal it refuses with
+exit code 3 unless --allow-delete is given, and runs nothing.
+
+Examples:
+  weg doc delete ToDo x
+  weg doc delete ToDo x --allow-delete
+  weg doc delete ToDo x --allow-delete --url https://erp.example.com --json
+
+Usage:
+  weg doc delete <doctype> <name> [flags]
+
+Flags:
+      --allow-delete        Delete without asking
+      --api-key string      API key for the remote site (default: WEG_API_KEY, then stored)
+      --api-secret string   API secret for the remote site (default: WEG_API_SECRET, then stored)
+      --debug               Show Frappe tracebacks
+  -h, --help                help for delete
+      --jq string           Filter the JSON result with a jq expression (implies --json)
+      --json                Print the result as JSON
+      --site string         Site of the local bench (default: WEG_SITE, then the project's default site)
+      --url string          Act on this remote site over its REST API instead of a local bench
+      --user string         Frappe user to act as on a local bench (default Administrator)
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- doc-get-help.golden --
+Print one document as indented JSON, with its child tables.
+
+The text form and --json carry the same bytes; --jq filters them.
+
+Examples:
+  weg doc get User Administrator
+  weg doc get ToDo x --jq .status
+  weg doc get ToDo x --url https://erp.example.com
+
+Usage:
+  weg doc get <doctype> <name> [flags]
+
+Flags:
+      --api-key string      API key for the remote site (default: WEG_API_KEY, then stored)
+      --api-secret string   API secret for the remote site (default: WEG_API_SECRET, then stored)
+      --debug               Show Frappe tracebacks
+  -h, --help                help for get
+      --jq string           Filter the JSON result with a jq expression (implies --json)
+      --json                Print the result as JSON
+      --site string         Site of the local bench (default: WEG_SITE, then the project's default site)
+      --url string          Act on this remote site over its REST API instead of a local bench
+      --user string         Frappe user to act as on a local bench (default Administrator)
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- doc-list-help.golden --
+List the documents of a doctype that the filters select.
+
+With only the name field, text output is one name per line. With more fields
+it is a header row and one tab-separated row per document, in --fields order.
+--json prints an array of objects.
+
+Examples:
+  weg doc list ToDo
+  weg doc list ToDo --filters '{"status":"Open"}' --fields name,description
+  echo '{"owner":"Administrator"}' | weg doc list ToDo --filters - --limit 0 --json
+
+Usage:
+  weg doc list <doctype> [flags]
+
+Flags:
+      --api-key string      API key for the remote site (default: WEG_API_KEY, then stored)
+      --api-secret string   API secret for the remote site (default: WEG_API_SECRET, then stored)
+      --debug               Show Frappe tracebacks
+      --fields string       Comma-separated fields to return (default "name")
+      --filters string      JSON object of filters; - reads it from standard input
+  -h, --help                help for list
+      --jq string           Filter the JSON result with a jq expression (implies --json)
+      --json                Print the result as JSON
+      --limit int           Most documents to return; 0 returns every match (default 20)
+      --order-by string     Order, as in "modified desc"
+      --site string         Site of the local bench (default: WEG_SITE, then the project's default site)
+      --url string          Act on this remote site over its REST API instead of a local bench
+      --user string         Frappe user to act as on a local bench (default Administrator)
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- doc-new-help.golden --
+Create a document of a doctype and print its new name.
+
+The fields come from --data, a JSON object, and from key=value arguments,
+which win over the same key in --data. A value that parses as JSON is sent
+as JSON, so n=3 is a number; anything else is a string. --json prints the
+whole saved document.
+
+Examples:
+  weg doc new ToDo description="Write the docs"
+  echo '{"description":"x","priority":"High"}' | weg doc new ToDo --data -
+  weg doc new ToDo description=x --url https://erp.example.com --json
+
+Usage:
+  weg doc new <doctype> [key=value...] [flags]
+
+Flags:
+      --api-key string      API key for the remote site (default: WEG_API_KEY, then stored)
+      --api-secret string   API secret for the remote site (default: WEG_API_SECRET, then stored)
+      --data string         Fields as a JSON object; - reads it from standard input
+      --debug               Show Frappe tracebacks
+  -h, --help                help for new
+      --jq string           Filter the JSON result with a jq expression (implies --json)
+      --json                Print the result as JSON
+      --site string         Site of the local bench (default: WEG_SITE, then the project's default site)
+      --url string          Act on this remote site over its REST API instead of a local bench
+      --user string         Frappe user to act as on a local bench (default Administrator)
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- doc-set-help.golden --
+Change fields of a document and print its name.
+
+The fields come from --data, a JSON object, and from key=value arguments,
+which win over the same key in --data. A modified in the fields is the
+version the change is based on: a local site's Frappe rejects a stale one,
+and a remote write without one is based on the document as the site holds it
+now. --json prints the whole saved document.
+
+Examples:
+  weg doc set ToDo x status=Closed
+  echo '{"status":"Closed"}' | weg doc set ToDo x --data - --json
+  weg doc set ToDo x status=Closed --url https://erp.example.com
+
+Usage:
+  weg doc set <doctype> <name> [key=value...] [flags]
+
+Flags:
+      --api-key string      API key for the remote site (default: WEG_API_KEY, then stored)
+      --api-secret string   API secret for the remote site (default: WEG_API_SECRET, then stored)
+      --data string         Fields as a JSON object; - reads it from standard input
+      --debug               Show Frappe tracebacks
+  -h, --help                help for set
+      --jq string           Filter the JSON result with a jq expression (implies --json)
+      --json                Print the result as JSON
+      --site string         Site of the local bench (default: WEG_SITE, then the project's default site)
+      --url string          Act on this remote site over its REST API instead of a local bench
+      --user string         Frappe user to act as on a local bench (default Administrator)
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- call-help.golden --
+Call a whitelisted Frappe method and print what it returns.
+
+Arguments are key=value pairs after the method name, or a JSON object given
+with --args; --args - reads the object from standard input. A value that
+parses as JSON is sent as JSON (n=3 is a number), any other value as a
+string. Pairs win over --args.
+
+Where it runs: with --url the call goes over the site's REST API with the
+API key and secret from --api-key and --api-secret, WEG_API_KEY and
+WEG_API_SECRET, or the stored credential. Inside an export it goes to the
+export's site the same way. Otherwise it runs on the local bench, on the site
+named by --site, WEG_SITE or the project's default, as --user.
+
+Output: a string prints as itself, nothing prints for null, and anything else
+prints as indented JSON. --json prints the value as JSON and --jq filters it.
+Data goes to stdout only; notes and what the method itself prints go to
+stderr.
+
+Exit codes: 0 on success; 1 when Frappe or the site failed; 2 on a usage
+error; 3 when the call was refused (a permission or a stale document);
+130 when interrupted. A Frappe error shows its type and message; --debug adds
+the traceback.
+
+Examples:
+  weg call frappe.ping
+  weg call frappe.client.get doctype=User name=Administrator --json
+  weg call myapp.api.create --args '{"customer":"CUST-001"}'
+  echo '{"limit":5}' | weg call myapp.api.recent --args -
+  weg call frappe.ping --url https://erp.example.com
+
+Usage:
+  weg call <method> [key=value...] [flags]
+
+Flags:
+      --api-key string      API key for the remote site (default: WEG_API_KEY, then stored)
+      --api-secret string   API secret for the remote site (default: WEG_API_SECRET, then stored)
+      --args string         JSON object of arguments; - reads it from standard input
+      --debug               Show Frappe tracebacks
+  -h, --help                help for call
+      --jq string           Filter the JSON result with a jq expression (implies --json)
+      --json                Print the result as JSON
+      --site string         Site of the local bench (default: WEG_SITE, then the project's default site)
+      --url string          Act on this remote site over its REST API instead of a local bench
+      --user string         Frappe user to act as on a local bench (default Administrator)
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- db-help.golden --
+Run SQL on the site's database or open its database shell.
+
+Both commands are local only: a remote site has no SQL access, so --url is
+refused with exit code 2. Migrations are Frappe's own command:
+weg bench migrate.
+
+Examples:
+  weg db query 'SELECT name FROM tabUser LIMIT 5'
+  weg db query --write "UPDATE tabToDo SET status = 'Closed'"
+  weg db console
+
+Usage:
+  weg db <command> [flags]
+  weg db [command]
+
+Available Commands:
+  console     Open the site's database shell
+  query       Run a SQL statement, read-only unless --write
+
+Flags:
+  -h, --help   help for db
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+
+Use "weg db [command] --help" for more information about a command.
+-- db-console-help.golden --
+Open the site's database shell.
+
+The shell is Frappe's db-console, run in the bench's own Python with the
+terminal handed over to it: Ctrl-C reaches the shell, not weg. weg exits
+with the shell's status.
+
+Local only: --url is refused with exit code 2.
+
+Examples:
+  weg db console
+  weg db console --site dev.localhost
+
+Usage:
+  weg db console [flags]
+
+Flags:
+  -h, --help          help for console
+      --site string   Site of the local bench (default: WEG_SITE, then the project's default site)
+      --url string    Refused: db console is local only
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- db-query-help.golden --
+Run one SQL statement on the site's database.
+
+The statement runs in a read-only transaction that is rolled back, so one
+that writes fails with exit code 3; --write lets it run and commits it. The
+SQL is the argument, or - to read it from standard input.
+
+Output: a header row of the column names, then one tab-separated row per
+result row; a value that is not a string prints as JSON. --json prints an
+array of objects in column order and --jq filters it. Data goes to stdout
+only; what Frappe prints goes to stderr.
+
+Local only: --url is refused with exit code 2.
+
+Examples:
+  weg db query 'SELECT name, email FROM tabUser LIMIT 5'
+  weg db query 'SELECT COUNT(*) AS n FROM tabToDo' --json
+  echo 'SHOW TABLES' | weg db query -
+  weg db query --write "UPDATE tabToDo SET status = 'Closed' WHERE name = 'x'"
+
+Usage:
+  weg db query <sql|-> [flags]
+
+Flags:
+      --debug         Show Frappe tracebacks
+  -h, --help          help for query
+      --jq string     Filter the JSON rows with a jq expression (implies --json)
+      --json          Print the rows as JSON
+      --site string   Site of the local bench (default: WEG_SITE, then the project's default site)
+      --url string    Refused: db query is local only
+      --write         Allow the statement to write, and commit it
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- py-help.golden --
+Run Python on the local bench's site, with frappe connected.
+
+The code comes from -c, from a file, or from standard input: a file
+argument is read as the script, "-" or no argument with a pipe reads
+standard input. Positional inline code is not accepted; use -c.
+
+The code runs in the bench's Python, behind devbox when the bench has a
+devbox.json, as --user (default Administrator). Changes are committed when
+the code finishes without an exception and rolled back when it raises.
+
+Everything the code prints is the command's output: print goes to stdout,
+warnings and logging to stderr. weg's own notes never use stdout.
+
+Local only: --url is refused with exit code 2.
+
+Exit codes: 0 on success; 1 when the code or Frappe raised, which prints the
+exception's type and message and, with --debug, the traceback; 2 on a usage
+error; 130 when interrupted.
+
+Examples:
+  weg py -c 'print(frappe.db.count("User"))'
+  weg py script.py
+  echo 'print(frappe.local.site)' | weg py -
+  weg py --site dev.localhost -c 'print(frappe.get_all("User", pluck="name"))'
+
+Usage:
+  weg py [file|-] [-c code] [flags]
+
+Flags:
+  -c, --code string   Run this code instead of a file
+      --debug         Show Frappe tracebacks
+  -h, --help          help for py
+      --site string   Site of the local bench (default: WEG_SITE, then the project's default site)
+      --url string    Refused: py is local only
+      --user string   Frappe user to act as on a local bench (default Administrator)
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- exec-help.golden --
+Run any program in the bench's environment.
+
+The program runs from the current directory, behind devbox when the bench
+has a devbox.json, with FRAPPE_BENCH_ROOT set to the bench and FRAPPE_SITE to
+the site when one is chosen (--site, WEG_SITE, then the project's default).
+Arguments reach the program byte for byte. The terminal is handed to it, so
+Ctrl-C reaches it, and weg exits with its status.
+
+Frappe's own commands have their own entry point: use weg bench.
+
+Examples:
+  weg exec -- ls sites
+  weg exec --site dev.localhost -- python -c "import frappe"
+  weg exec -- sh -c 'echo "$FRAPPE_SITE"'
+
+Usage:
+  weg exec [--site S] -- <command> [args...] [flags]
+
+Flags:
+  -h, --help          help for exec
+      --site string   Site for FRAPPE_SITE (default: WEG_SITE, then the project's default)
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
+-- bench-help.golden --
+Run one of Frappe's own commands in the bench's Python.
+
+Everything after bench goes to Frappe unchanged, flags included. The command
+runs in the bench's own environment, behind devbox when the bench has a
+devbox.json. A command that acts on one site (migrate, console, backup and
+so on) gets the site from WEG_SITE or the project's default unless you pass
+--site yourself. The terminal is handed to the command, so Ctrl-C reaches it,
+and weg exits with the command's status.
+
+Examples:
+  weg bench migrate
+  weg bench --site dev.localhost console
+  weg bench list-apps
+  weg bench frappe --help
+
+Usage:
+  weg bench <command> [args...] [flags]
+
+Flags:
+  -h, --help   help for bench
+
+Global Flags:
+  -C, --chdir string    Run as if weg was started in <path>
+  -q, --quiet           Suppress non-essential output
+  -v, --verbose count   Show debug output, such as Frappe tracebacks (-vv is the same as -v)
