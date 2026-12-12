@@ -1,12 +1,14 @@
 package services
 
 import (
+	"context"
 	"net"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gavindsouza/weg/internal/files/compose"
@@ -196,19 +198,139 @@ func TestVersionWithoutVersionLine(t *testing.T) {
 }
 
 func TestReady(t *testing.T) {
-	ps := []Proc{{Name: "a", Status: StateRunning}, {Name: "b", Status: "Pending"}, {Name: "c", Status: StateDisabled}}
+	ps := []Proc{
+		{Name: "a", Status: StateRunning, Pid: 1073741900},
+		{Name: "b", Status: "Pending"},
+		{Name: "c", Status: StateDisabled},
+		{Name: "d", Status: StateRunning},
+	}
 	if ready(ps, nil) {
 		t.Error("ready with b pending")
 	}
 	if !ready(ps, []string{"a", "c"}) {
 		t.Error("not ready for a and c")
 	}
+	if ready(ps, []string{"d"}) {
+		t.Error("ready with d running but no pid reported")
+	}
 	if ready(nil, nil) {
 		t.Error("ready with no processes")
 	}
-	if got := describe(ps); got != "a Running, b Pending, c Disabled" {
+	if got := describe(ps); got != "a Running, b Pending, c Disabled, d Running" {
 		t.Errorf("describe = %q", got)
 	}
+}
+
+// listSequence answers the process list with each of lists in turn,
+// repeating the last, and every other call from its Fake. A process it
+// starts runs until the test ends, as a launcher does.
+type listSequence struct {
+	*run.Fake
+	mu    sync.Mutex
+	lists []string
+	seen  int
+	done  chan struct{}
+}
+
+func newListSequence(t *testing.T, f *run.Fake, lists []string) *listSequence {
+	t.Helper()
+	s := &listSequence{Fake: f, lists: lists, done: make(chan struct{})}
+	t.Cleanup(func() { close(s.done) })
+	return s
+}
+
+func (s *listSequence) Start(ctx context.Context, c run.Cmd) (run.Process, error) {
+	p, err := s.Fake.Start(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	return runningProcess{Process: p, done: s.done}, nil
+}
+
+// runningProcess is a fake process whose Wait returns once done closes.
+type runningProcess struct {
+	run.Process
+	done <-chan struct{}
+}
+
+func (p runningProcess) Wait() error {
+	<-p.done
+	return p.Process.Wait()
+}
+
+func (s *listSequence) Output(ctx context.Context, c run.Cmd) ([]byte, error) {
+	out, err := s.Fake.Output(ctx, c)
+	if err != nil || !slices.Contains(c.Args, "list") {
+		return out, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seen++
+	out = []byte(s.lists[0])
+	if len(s.lists) > 1 {
+		s.lists = s.lists[1:]
+	}
+	return out, nil
+}
+
+// process-compose can list a process as running before it reports its
+// pid. These lists show that first, then the pid.
+var pidLateLists = []string{
+	`[{"name":"a","status":"Running","pid":0}]`,
+	`[{"name":"a","status":"Running","pid":1073741900}]`,
+}
+
+// assertRecordedPid checks that child a is recorded with the pid the
+// second list reports and that the list was asked for it.
+func assertRecordedPid(t *testing.T, bench string, s *listSequence) {
+	t.Helper()
+	rec, found, err := procs.Load(bench)
+	if err != nil || !found {
+		t.Fatalf("procs.Load = %v, %v", found, err)
+	}
+	if want := []procs.Child{{Name: "a", Pid: 1073741900}}; !slices.Equal(rec.Children, want) {
+		t.Errorf("children = %+v, want %+v: a running child recorded without its group", rec.Children, want)
+	}
+	if s.seen < 2 {
+		t.Errorf("process list asked %d times, want it asked again for the pid", s.seen)
+	}
+}
+
+// Start waits for the pid of a process listed as running, so the record
+// never holds a running child stop cannot reach.
+func TestStartWaitsForThePidOfARunningProcess(t *testing.T) {
+	bench := filepath.Join(shortDir(t), "bench")
+	s := newListSequence(t, fakeRunner("^"), pidLateLists)
+	if _, err := Start(t.Context(), s, Bench{Dir: bench}, sleepSpec("a"), StartOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	assertRecordedPid(t, bench, s)
+}
+
+// Joining a running daemon waits for the pid of a process listed as
+// running too, though it starts nothing.
+func TestJoinWaitsForThePidOfARunningProcess(t *testing.T) {
+	bench := filepath.Join(shortDir(t), "bench")
+	sock := filepath.Join(shortDir(t), "pc.sock")
+	if err := procs.Update(bench, func(rec *procs.Record) error { rec.Socket = sock; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	f := &run.Fake{}
+	f.Register(`^process-compose process list -o json -U -u \S+$`, "", 0)
+	s := newListSequence(t, f, pidLateLists)
+	st, err := Start(t.Context(), s, Bench{Dir: bench}, sleepSpec("a"), StartOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.AlreadyRunning {
+		t.Errorf("Status = %+v, want already running", st)
+	}
+	assertRecordedPid(t, bench, s)
 }
 
 // The bench's process-compose.override.yaml is merged over the generated

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,8 +17,10 @@ import (
 
 // realBench returns a bench directory for a real process-compose, with a
 // cleanup that stops it: down over the socket, then SIGKILL to each group
-// this bench recorded that is still alive and whose leader still has the
-// recorded start time. Nothing else is ever signalled.
+// this bench recorded, or its daemon listed as running, that is still
+// alive and whose leader still has the start time read for it. Nothing
+// else is ever signalled. A running process the record does not hold
+// fails the test.
 func realBench(t *testing.T, dir string) Bench {
 	t.Helper()
 	if _, err := run.LookPath("process-compose"); err != nil {
@@ -38,15 +41,25 @@ func stopRecorded(t *testing.T, dir string) bool {
 	if err != nil || !found {
 		return true
 	}
-	ctx := context.Background()
-	if answers(ctx, rec.Socket) {
-		if err := newClient(run.Exec{}, dir, rec.Socket).down(ctx, defaultDownTimeout); err != nil {
-			t.Logf("down: %v", err)
-		}
-	}
 	groups := []procs.Group{rec.Launcher}
 	for _, c := range rec.Children {
-		groups = append(groups, procs.Group{Pid: c.Pid, Start: c.Start})
+		if c.Pid != 0 {
+			groups = append(groups, procs.Group{Pid: c.Pid, Start: c.Start})
+		}
+	}
+	ctx := context.Background()
+	if answers(ctx, rec.Socket) {
+		c := newClient(run.Exec{}, dir, rec.Socket)
+		groups = append(groups, unrecorded(t, rec, c)...)
+		if err := c.down(ctx, defaultDownTimeout); err != nil {
+			t.Logf("down: %v", err)
+		}
+	} else {
+		for _, c := range rec.Children {
+			if c.Pid == 0 {
+				t.Errorf("child %s is recorded as pending and its daemon is gone: if it ran, nothing stops it", c.Name)
+			}
+		}
 	}
 	if waitGroupsGone(groups, 10*time.Second) {
 		return true
@@ -58,6 +71,31 @@ func stopRecorded(t *testing.T, dir string) bool {
 		}
 	}
 	return false
+}
+
+// unrecorded fails the test for each process the daemon lists as running
+// that the record does not hold, and returns the group of each one with a
+// pid, so the cleanup stops it too.
+func unrecorded(t *testing.T, rec *procs.Record, c *client) []procs.Group {
+	t.Helper()
+	ps, err := c.list(context.Background())
+	if err != nil {
+		t.Logf("list: %v", err)
+		return nil
+	}
+	var groups []procs.Group
+	for _, p := range ps {
+		if p.Status != StateRunning || slices.ContainsFunc(rec.Children, func(ch procs.Child) bool {
+			return ch.Name == p.Name && ch.Pid == p.Pid && p.Pid != 0
+		}) {
+			continue
+		}
+		t.Errorf("process %s (pid %d) runs but the record does not hold its group", p.Name, p.Pid)
+		if start, err := startTime(p.Pid); p.Pid > 1 && err == nil {
+			groups = append(groups, procs.Group{Pid: p.Pid, Start: start})
+		}
+	}
+	return groups
 }
 
 // waitGroupsGone waits until no recorded group has members.

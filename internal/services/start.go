@@ -152,20 +152,16 @@ func (c *client) join(ctx context.Context, only []string, noWatch bool) (Status,
 	if err != nil {
 		return Status{}, err
 	}
-	var stopped []string
-	for _, p := range ps {
-		if len(only) == 0 && noWatch && p.Name == procWatch {
-			continue
-		}
-		if (len(only) == 0 || slices.Contains(only, p.Name)) && p.Status != StateRunning {
-			stopped = append(stopped, p.Name)
-		}
-	}
+	stopped, pending := joinSplit(ps, only, noWatch)
 	if len(stopped) > 0 {
 		if err = c.startProcs(ctx, stopped); err != nil {
 			return Status{}, err
 		}
-		if ps, err = c.waitReady(ctx, nil, defaultReadyTimeout, stopped); err != nil {
+	}
+	// A running process with no pid yet is waited for too, so the record
+	// holds its group.
+	if wait := slices.Concat(stopped, pending); len(wait) > 0 {
+		if ps, err = c.waitReady(ctx, nil, defaultReadyTimeout, wait); err != nil {
 			return Status{}, err
 		}
 	}
@@ -173,6 +169,25 @@ func (c *client) join(ctx context.Context, only []string, noWatch bool) (Status,
 		return Status{}, err
 	}
 	return Status{AlreadyRunning: len(stopped) == 0, Running: true, Socket: c.sock, Processes: ps}, nil
+}
+
+// joinSplit names the processes join starts: those of only, or every one
+// when only is empty, that are not running, leaving the asset watcher off
+// with noWatch and no names. It also names each process listed as running
+// with no pid yet.
+func joinSplit(ps []Proc, only []string, noWatch bool) (stopped, pending []string) {
+	for _, p := range ps {
+		if p.Status == StateRunning && p.Pid <= 0 {
+			pending = append(pending, p.Name)
+		}
+		if len(only) == 0 && noWatch && p.Name == procWatch {
+			continue
+		}
+		if (len(only) == 0 || slices.Contains(only, p.Name)) && p.Status != StateRunning {
+			stopped = append(stopped, p.Name)
+		}
+	}
+	return stopped, pending
 }
 
 // launchRecorded launches process-compose and records it as the bench's
@@ -299,7 +314,9 @@ func (c *client) waitReady(
 	}
 }
 
-// ready reports whether every process of interest has settled.
+// ready reports whether every process of interest has settled. A process
+// process-compose lists as running before it reports its pid has not: its
+// group could not be recorded, and stop would have no handle on it.
 func ready(ps []Proc, names []string) bool {
 	if len(ps) == 0 {
 		return false
@@ -309,7 +326,11 @@ func ready(ps []Proc, names []string) bool {
 			continue
 		}
 		switch p.Status {
-		case StateRunning, StateCompleted, StateDisabled:
+		case StateRunning:
+			if p.Pid <= 0 {
+				return false
+			}
+		case StateCompleted, StateDisabled:
 		default:
 			return false
 		}
