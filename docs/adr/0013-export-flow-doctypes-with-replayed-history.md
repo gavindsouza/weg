@@ -26,7 +26,7 @@ Accepted for export and pull. The push preconditions (cross-site links, Trigger 
 1. **Registry rows.** Four rows: `flow_agent`, `flow_tool`, `flow_trigger` and `flow_skill`, all with history mode `replay` and the generic fetch, push and delete handlers. Flow Skill is added because Flow Agent links to it; without the row, an exported agent cannot be pushed to a site that lacks its skills.
 2. **Path.** None of the four has a `module` field, so the module is fixed as `Flow`: `flow/<type>/<name>.json`. The record-placement code gets a case for the Flow types, like Letter Head's fixed `Custom`.
 3. **Scope.** List with `is_system_generated = 0`, `order_by=name asc` and a name cursor. App-shipped rows (names `<app>/<x>`) are never exported, pushed or deleted.
-   - Known gap: skills and knowledge-base bindings a site adds to the Flow Agent that Frappe ships are site customizations on an app-shipped row. They are not exported in v2.0, and the docs say so.
+   - Known gap: skills and knowledge-base bindings a site adds to the Flow Agent that Frappe ships are site customizations on an app-shipped row. They are not exported in the first release, and the docs say so.
 4. **Sibling files.** The JSON keeps no copy of these fields. An empty field gets no file; on push a missing file means an empty value.
 
    | Type | Field | File |
