@@ -28,7 +28,7 @@ Tested on 2026-12-03 on Linux against the GitHub CLI's attested v2.106.0 release
 
 Accepted. The release job verifies `dist/` before the draft release is published, so no tag can publish an unverified release. The attest action itself runs for the first time on the first weg tag.
 
-**Release workflow** (`.github/workflows/release.yml`, on `v*` tags, one ubuntu-latest job, replacing the matrix build):
+**Release workflow** (`.github/workflows/release.yml`, on `v*` tags, a read-only check job, then the job that signs and publishes, replacing the matrix build):
 
 1. Permissions `contents: write`, `id-token: write`, `attestations: write`; `create-storage-record: false`, as the GitHub CLI does, so `artifact-metadata: write` is not needed.
 2. Every action pinned by SHA; checkout with `fetch-depth: 0`; `actions/setup-go`; syft for the SBOM; GoReleaser with `release --clean`.

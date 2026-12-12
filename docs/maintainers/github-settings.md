@@ -121,7 +121,7 @@ it on a manual run or a `v*` tag, but only once Pages is enabled:
   tags**, add a tag rule for `v*` so a tag's run can deploy. A manual run
   from the default branch is allowed by default.
 
-The site then lives at <https://gavindsouza.github.io/weg/>.
+The site then lives at <https://weg.gavv.in/>: Settings, Pages has `weg.gavv.in` as the custom domain, and DNS has a CNAME from that name to `gavindsouza.github.io`.
 
 ## Loosening a gate on purpose
 
