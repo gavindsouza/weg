@@ -106,3 +106,49 @@ func TestBadInput(t *testing.T) {
 		t.Error("wrong shapes accepted")
 	}
 }
+
+// A package in the object form is kept as it is, and SetPackageOutputs
+// writes that form, so devbox installs the outputs it names.
+func TestObjectPackages(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "devbox.json")
+	orig := `{"packages": {"git": {"version": "latest", "platforms": ["x86_64-linux"]}, "python": "3.11"}}`
+	if err := os.WriteFile(p, []byte(orig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.SetPackages(map[string]string{"python": "3.14"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.SetPackageOutputs("libmysqlclient", "latest", []string{"out", "dev"}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := f.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{
+  "packages": {
+    "git": {
+      "version": "latest",
+      "platforms": [
+        "x86_64-linux"
+      ]
+    },
+    "libmysqlclient": {
+      "version": "latest",
+      "outputs": [
+        "out",
+        "dev"
+      ]
+    },
+    "python": "3.14"
+  }
+}
+`
+	if string(b) != want {
+		t.Errorf("Bytes =\n%s\nwant\n%s", b, want)
+	}
+}

@@ -55,6 +55,33 @@ func mustDecodeTools(data string) map[string]string {
 	return raw.Tools
 }
 
+// BuildPackage is a devbox package the Python dependencies of a Frappe
+// major need to build, with the outputs to install when the default ones
+// are not enough.
+type BuildPackage struct {
+	Name    string   `toml:"name"`
+	Version string   `toml:"version"`
+	Outputs []string `toml:"outputs"`
+}
+
+var pythonBuild = mustDecodeBuild(versionsData)
+
+func mustDecodeBuild(data string) map[string][]BuildPackage {
+	var raw struct {
+		Build map[string][]BuildPackage `toml:"python_build"`
+	}
+	if _, err := toml.Decode(data, &raw); err != nil {
+		panic("compat: embedded versions.toml is invalid: " + err.Error())
+	}
+	return raw.Build
+}
+
+// PythonBuildPackages returns the devbox packages p's Python dependencies
+// need to build, in versions.toml order; none for most majors.
+func PythonBuildPackages(p Profile) []BuildPackage {
+	return pythonBuild[strconv.Itoa(p.Major)]
+}
+
 var mariadbSupported = mustDecodeMariaDB(versionsData)
 
 func mustDecodeMariaDB(data string) map[string]string {
@@ -82,11 +109,12 @@ func ProcessComposePin() string {
 // decode parses the versions table into profiles keyed by major.
 func decode(data string) (map[int]Profile, error) {
 	var raw struct {
-		Frappe   map[string]Profile `toml:"frappe"`
-		Devbox   map[string]string  `toml:"devbox"`
-		Features map[string]string  `toml:"features"`
-		Tools    map[string]string  `toml:"tools"`
-		MariaDB  map[string]string  `toml:"mariadb_supported"`
+		Frappe   map[string]Profile        `toml:"frappe"`
+		Devbox   map[string]string         `toml:"devbox"`
+		Features map[string]string         `toml:"features"`
+		Tools    map[string]string         `toml:"tools"`
+		MariaDB  map[string]string         `toml:"mariadb_supported"`
+		Build    map[string][]BuildPackage `toml:"python_build"`
 	}
 	md, err := toml.Decode(data, &raw)
 	if err != nil {

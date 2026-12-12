@@ -46,6 +46,20 @@ flow = "16.60.0"
 [mariadb_supported]
 16 = ">=10.6,<11.9"
 
+# Devbox packages a Frappe major's Python dependencies need to build, by
+# their devbox names. Frappe 16 depends on mysqlclient, which has no Linux
+# wheel: uv builds it against MariaDB Connector/C, whose headers and
+# libmariadb.pc are in libmysqlclient's dev output, and pkg-config finds
+# them through PKG_CONFIG_PATH.
+[[python_build.16]]
+name = "pkg-config"
+version = "latest"
+
+[[python_build.16]]
+name = "libmysqlclient"
+version = "latest"
+outputs = ["out", "dev"]
+
 # Devbox package name for each tool.
 [devbox]
 python = "python"

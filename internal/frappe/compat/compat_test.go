@@ -224,3 +224,21 @@ func TestDevboxNodeSpec(t *testing.T) {
 		t.Errorf("v15 Node = %q, want the major 20", p.Node)
 	}
 }
+
+// Frappe 16's mysqlclient builds against MariaDB Connector/C, so its
+// bench gets pkg-config and the connector's dev output; Frappe 15 builds
+// nothing.
+func TestPythonBuildPackages(t *testing.T) {
+	p15, _ := Lookup(15)
+	if got := PythonBuildPackages(p15); len(got) != 0 {
+		t.Errorf("PythonBuildPackages(v15) = %+v, want none", got)
+	}
+	p16, _ := Lookup(16)
+	want := []BuildPackage{
+		{Name: "pkg-config", Version: "latest"},
+		{Name: "libmysqlclient", Version: "latest", Outputs: []string{"out", "dev"}},
+	}
+	if got := PythonBuildPackages(p16); !reflect.DeepEqual(got, want) {
+		t.Errorf("PythonBuildPackages(v16) = %+v, want %+v", got, want)
+	}
+}

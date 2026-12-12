@@ -274,3 +274,41 @@ func TestDesiredServiceConfigsAreTheLegacyFiles(t *testing.T) {
 		t.Errorf("common config = %v", cfg)
 	}
 }
+
+// Frappe 16's mysqlclient compiles against MariaDB Connector/C: a v16
+// bench's devbox.json gets pkg-config, the connector with its dev output
+// and the PKG_CONFIG_PATH that finds it. A v15 bench gets none of them.
+func TestDesiredDevboxHasWhatMysqlclientBuildsWith(t *testing.T) {
+	for _, tt := range []struct {
+		version string
+		want    bool
+	}{{"15", false}, {"16", true}} {
+		b, _ := newBench(t, strings.Replace(benchToml, `version = "15"`, `version = "`+tt.version+`"`, 1))
+		f, err := desiredDevbox(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := f.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Env      map[string]string          `json:"env"`
+			Packages map[string]json.RawMessage `json:"packages"`
+		}
+		if err = json.Unmarshal(data, &got); err != nil {
+			t.Fatal(err)
+		}
+		lib := strings.Join(strings.Fields(string(got.Packages["libmysqlclient"])), "")
+		has := map[string]bool{
+			"pkg-config":      string(got.Packages["pkg-config"]) == `"latest"`,
+			"libmysqlclient":  lib == `{"version":"latest","outputs":["out","dev"]}`,
+			"PKG_CONFIG_PATH": got.Env["PKG_CONFIG_PATH"] == pkgConfigPath,
+		}
+		for what, ok := range has {
+			if ok != tt.want {
+				t.Errorf("v%s devbox.json has %s = %v, want %v:\n%s", tt.version, what, ok, tt.want, data)
+			}
+		}
+	}
+}

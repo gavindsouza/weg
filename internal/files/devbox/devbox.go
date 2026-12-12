@@ -54,39 +54,70 @@ func Load(path string) (*File, error) {
 func (f *File) Exists() bool { return f.exists }
 
 // SetPackages merges name to version pairs into "packages". The legacy list
-// form ("name@version" strings) is converted to the map form.
+// form ("name@version" strings) is converted to the map form; a package
+// given in the object form is kept as it is unless pkgs names it.
 func (f *File) SetPackages(pkgs map[string]string) error {
 	cur, err := f.currentPackages()
 	if err != nil {
 		return err
 	}
 	for k, v := range pkgs {
-		cur[k] = v
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return errs.Failure(errs.CodeFailure, "encode devbox.json", err)
+		}
+		cur[k] = raw
 	}
 	return f.set("packages", cur)
 }
 
-func (f *File) currentPackages() (map[string]string, error) {
-	cur := map[string]string{}
+// SetPackageOutputs sets package name to version in the object form
+// devbox uses to install more than the default outputs, such as a
+// library's dev output with its headers and pkg-config files.
+func (f *File) SetPackageOutputs(name, version string, outputs []string) error {
+	cur, err := f.currentPackages()
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(struct {
+		Version string   `json:"version"`
+		Outputs []string `json:"outputs"`
+	}{version, outputs})
+	if err != nil {
+		return errs.Failure(errs.CodeFailure, "encode devbox.json", err)
+	}
+	cur[name] = raw
+	return f.set("packages", cur)
+}
+
+func (f *File) currentPackages() (map[string]json.RawMessage, error) {
+	cur := map[string]json.RawMessage{}
 	raw, ok := f.keys["packages"]
 	if !ok {
 		return cur, nil
 	}
 	err := json.Unmarshal(raw, &cur)
 	if err == nil {
+		if cur == nil {
+			cur = map[string]json.RawMessage{}
+		}
 		return cur, nil
 	}
 	var list []string
 	if lerr := json.Unmarshal(raw, &list); lerr != nil {
 		return nil, errs.Failure(errs.CodeConfig, `devbox.json "packages" is neither a map nor a list`, err)
 	}
-	cur = map[string]string{}
+	cur = map[string]json.RawMessage{}
 	for _, p := range list {
 		n, v, ok := strings.Cut(p, "@")
 		if !ok {
 			v = "latest"
 		}
-		cur[n] = v
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return nil, errs.Failure(errs.CodeFailure, "encode devbox.json", err)
+		}
+		cur[n] = raw
 	}
 	return cur, nil
 }
