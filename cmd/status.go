@@ -31,10 +31,6 @@ Examples:
 	RunE: runStatus,
 }
 
-func init() {
-	rootCmd.AddCommand(statusCmd)
-}
-
 func runStatus(cmd *cobra.Command, args []string) error {
 	path := "."
 	absPath, err := filepath.Abs(path)

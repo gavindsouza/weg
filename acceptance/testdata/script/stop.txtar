@@ -1,9 +1,13 @@
-# stop asks process-compose to bring the services down. The bench has no
-# record of a run, so nothing is signalled.
+# stop on a bench with no record of a run and no socket exits 0, says the
+# services are not running and signals nothing: process-compose is never
+# called, since nothing answers on the socket.
 cd bench
 exits 0 weg stop
-grep '^process-compose down -f .*/bench/process-compose\.yaml' $CALLS/process-compose.log
+! stdout .
+stderr 'not running'
+! exists $CALLS/process-compose.log
 ! exists $CALLS/devbox.log
+! exists .weg/run/procs.json
 
 -- bench/weg.toml --
 [bench]

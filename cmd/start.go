@@ -46,7 +46,6 @@ var (
 )
 
 func init() {
-	rootCmd.AddCommand(startCmd)
 	startCmd.Flags().BoolVarP(&foreground, "foreground", "f", false, "Run in foreground with TUI")
 	startCmd.Flags().BoolVar(&noWatch, "no-watch", false, "Disable file watcher")
 	startCmd.Flags().BoolVar(&noSync, "no-sync", false, "Skip sync check before starting")

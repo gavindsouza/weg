@@ -172,8 +172,9 @@ func (c *client) launch(ctx context.Context, only []string) (run.Process, error)
 	if err != nil {
 		return nil, errs.Failure(errs.CodeFailure, "open the launcher output", err)
 	}
-	args := append([]string{"up", "-t=false", "-f", l.Compose, "--ordered-shutdown"}, only...)
-	cmd := c.cmd(pcArgv(c.sock, args...))
+	// The order is ADR 0016's: up -t=false -U -u <sock> -f <file>.
+	rest := append([]string{"-f", l.Compose, "--ordered-shutdown"}, only...)
+	cmd := c.cmd(pcArgv(c.sock, []string{"up", "-t=false"}, rest...))
 	cmd.Stdout, cmd.Stderr, cmd.Session = out, out, true
 	p, err := c.r.Start(context.WithoutCancel(ctx), cmd)
 	// The child holds its own copy of the file.

@@ -24,7 +24,6 @@ Examples:
 }
 
 func init() {
-	rootCmd.AddCommand(stopCmd)
 	stopCmd.Flags().BoolVarP(&forceStop, "force", "F", false, "Force stop with SIGKILL (faster, but may interrupt jobs)")
 }
 

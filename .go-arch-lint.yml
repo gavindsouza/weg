@@ -79,6 +79,10 @@ components:
   clidoc:
     in: internal/cli/doc
 
+  # The service commands: start, stop, restart, status and logs.
+  cliservices:
+    in: internal/cli/services
+
   sitetoml:
     in: internal/files/sitetoml
 
@@ -407,6 +411,19 @@ deps:
       - run
       - frappe
       - frappetarget
+  cliservices:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - project
+      - wegtoml
+      - state
+      - compat
+      - frappe
+      - services
   # The bridge: the one strict component that may reach legacy code. It
   # mounts the legacy command tree until phase 13 drains it.
   cli:

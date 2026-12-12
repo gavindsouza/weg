@@ -21,10 +21,10 @@ Getting Started:
 
 Daily Development:
   doctor      Check environment health
-  log         View and manage logs
+  logs        Show the logs of development services
   restart     Restart development services
   start       Start development services
-  status      Show the current state of the weg environment
+  status      Show the bench's sites, apps and services
   stop        Stop development services
   sync        Synchronize environment with configuration
   test        Run tests for the current app

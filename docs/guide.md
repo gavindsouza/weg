@@ -297,13 +297,12 @@ What a commit means, the `weg/site/<name>` branch a pull replays onto, scope, si
 ## Logs
 
 ```bash
-weg log tail                  # Tail all logs
-weg log tail web              # web, worker, schedule, error, all
-weg log tail --lines 100
-weg log show                  # Recent entries
-weg log list
-weg log clear
+weg logs                      # The last 100 lines of every log
+weg logs web                  # web, socketio, worker, scheduler, mariadb, redis
+weg logs web -n 20 -f         # The last 20 lines, then follow until Ctrl-C
 ```
+
+[services.md](services.md) covers start, stop, status and logs.
 
 ## Shell completions
 

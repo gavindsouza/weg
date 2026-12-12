@@ -1,20 +1,27 @@
-Display the current status of the weg-managed environment.
+Show the bench: its Frappe version, default site, sites, apps and
+services.
 
-Shows:
-  - Detected context (app or bench)
-  - Installed apps and their versions
-  - Configured sites
-  - Whether sync is needed
+A site exists when sites/<name>/site_config.json does; an app is present
+when apps/<name> does. When process-compose answers on the bench's socket,
+the processes are its own list; otherwise they come from the groups weg
+recorded at start.
+
+Output: text by default, in the same form on a terminal or not. --json
+prints one object with context, path, bench_dir, frappe, default_site,
+apps, sites and services; --jq filters it.
 
 Examples:
-  weg status         # Show status of current directory
-  weg status -v      # Show verbose status with more details
+  weg status
+  weg status --json
+  weg status --jq '.services.processes[].name'
 
 Usage:
   weg status [flags]
 
 Flags:
-  -h, --help   help for status
+  -h, --help        help for status
+      --jq string   Filter the JSON status with a jq expression (implies --json)
+      --json        Print the status as JSON
 
 Global Flags:
   -C, --chdir string              Run as if weg was started in <path>

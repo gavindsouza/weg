@@ -12,13 +12,13 @@ import (
 	clidb "github.com/gavindsouza/weg/internal/cli/db"
 	clidoc "github.com/gavindsouza/weg/internal/cli/doc"
 	cliremote "github.com/gavindsouza/weg/internal/cli/remote"
+	cliservices "github.com/gavindsouza/weg/internal/cli/services"
 	clishell "github.com/gavindsouza/weg/internal/cli/shell"
 	internalconfig "github.com/gavindsouza/weg/internal/config"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/prompt"
 
 	"github.com/gavindsouza/weg/cmd/app"
-	"github.com/gavindsouza/weg/cmd/log"
 	"github.com/gavindsouza/weg/cmd/site"
 	"github.com/spf13/cobra"
 )
@@ -141,6 +141,17 @@ func Root(f *cmdutil.Factory) *cobra.Command {
 		ex := clishell.NewCmdExec(f, nil)
 		ex.GroupID = groupSiteData
 		rootCmd.AddCommand(ex)
+
+		for _, c := range []*cobra.Command{
+			cliservices.NewCmdStart(f, nil),
+			cliservices.NewCmdStop(f, nil),
+			cliservices.NewCmdRestart(f, nil),
+			cliservices.NewCmdStatus(f, nil),
+			cliservices.NewCmdLogs(f, nil),
+		} {
+			c.GroupID = groupDailyDev
+			rootCmd.AddCommand(c)
+		}
 	})
 	return rootCmd
 }
@@ -161,7 +172,6 @@ func init() {
 
 	// Add subcommand groups
 	rootCmd.AddCommand(app.AppCmd)
-	rootCmd.AddCommand(log.LogCmd)
 	rootCmd.AddCommand(site.SiteCmd)
 
 	// Group commands in the root help output
@@ -179,7 +189,7 @@ func init() {
 		cmds []*cobra.Command
 	}{
 		{groupGettingStarted, []*cobra.Command{newCmd, initCmd, bootstrapCmd}},
-		{groupDailyDev, []*cobra.Command{startCmd, stopCmd, restartCmd, statusCmd, syncCmd, testCmd, log.LogCmd, doctorCmd}},
+		{groupDailyDev, []*cobra.Command{syncCmd, testCmd, doctorCmd}},
 		{groupSiteData, []*cobra.Command{site.SiteCmd}},
 		{groupApps, []*cobra.Command{addCmd, removeCmd, app.AppCmd, updateCmd}},
 		{groupWegItself, []*cobra.Command{selfCmd, versionCmd, convertCmd}},

@@ -48,13 +48,15 @@ func newClient(r run.Runner, bench, sock string) *client {
 	return &client{r: r, bench: bench, sock: sock, pcLog: Paths(bench).PCLog}
 }
 
-// pcArgv is the one place a process-compose argv is built. Every call
-// reaches the daemon over its unix socket, never over TCP.
-func pcArgv(sock string, sub ...string) []string {
-	argv := make([]string, 0, len(sub)+4)
+// pcArgv is the one place a process-compose argv is built: head, then
+// -U -u <sock>, then rest. Every call reaches the daemon over its unix
+// socket, never over TCP.
+func pcArgv(sock string, head []string, rest ...string) []string {
+	argv := make([]string, 0, len(head)+len(rest)+4)
 	argv = append(argv, "process-compose")
-	argv = append(argv, sub...)
-	return append(argv, "-U", "-u", sock)
+	argv = append(argv, head...)
+	argv = append(argv, "-U", "-u", sock)
+	return append(argv, rest...)
 }
 
 // cmd runs argv inside the bench's devbox shell when the bench has a
@@ -75,7 +77,7 @@ func (c *client) cmd(argv []string) run.Cmd {
 }
 
 func (c *client) output(ctx context.Context, sub ...string) ([]byte, error) {
-	return c.r.Output(ctx, c.cmd(pcArgv(c.sock, sub...)))
+	return c.r.Output(ctx, c.cmd(pcArgv(c.sock, sub)))
 }
 
 // list returns every configured process, sorted by name.

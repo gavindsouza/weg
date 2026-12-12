@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/rogpeppe/go-internal/testscript"
 
@@ -56,7 +57,7 @@ func TestMain(m *testing.M) {
 		"weg":             runWeg,
 		"devbox":          shim("devbox"),
 		"uv":              shim("uv"),
-		"process-compose": shim("process-compose"),
+		"process-compose": shimProcessCompose,
 		"bench":           shim("bench"),
 		"git":             shimGit,
 		"gh":              shimGh,
@@ -271,8 +272,28 @@ func copyGoldens(dst string) error {
 	return nil
 }
 
-func params(files []string) testscript.Params {
+// workRoot returns the directory the scripts' $WORK directories go in:
+// a fresh one under /tmp, removed when the test ends. The default, under
+// TMPDIR, can be deep enough to push a bench's .weg/run/pc.sock past the
+// 107 bytes a unix socket path may have, which would move the socket out
+// of the bench.
+func workRoot(t *testing.T) string {
+	t.Helper()
+	dir := fmt.Sprintf("/tmp/wacc-%d-%d", os.Getpid(), time.Now().UnixNano())
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("remove the script directories: %v", err)
+		}
+	})
+	return dir
+}
+
+func params(root string, files []string) testscript.Params {
 	return testscript.Params{
+		WorkdirRoot:         root,
 		Files:               files,
 		Setup:               setup,
 		Cmds:                commands(),
@@ -350,6 +371,7 @@ func TestScripts(t *testing.T) {
 			t.Errorf("%s names %s, which has no script", xfailFile, name)
 		}
 	}
+	root := workRoot(t)
 	var passing []string
 	for _, name := range all {
 		if _, ok := expected[name]; !ok {
@@ -357,7 +379,7 @@ func TestScripts(t *testing.T) {
 		}
 	}
 	if len(passing) > 0 {
-		testscript.Run(t, params(passing))
+		testscript.Run(t, params(root, passing))
 	}
 	t.Run("xfail", func(t *testing.T) {
 		t.Parallel()
@@ -367,7 +389,7 @@ func TestScripts(t *testing.T) {
 			}
 			t.Run(x.script, func(t *testing.T) {
 				t.Parallel()
-				runExpectedFailure(t, x)
+				runExpectedFailure(t, root, x)
 			})
 		}
 	})
@@ -380,10 +402,10 @@ var scriptLineFailure = regexp.MustCompile(`(?m)^FAIL: \S+:([1-9]\d*): .*$`)
 // runExpectedFailure runs one listed script and passes only when it fails
 // at a script line. A pass means the listed phase landed early or the
 // script stopped testing anything; either way the entry must go.
-func runExpectedFailure(t *testing.T, x xfail) {
+func runExpectedFailure(t *testing.T, root string, x xfail) {
 	t.Helper()
 	rec := &recorder{}
-	rec.do(func() { testscript.RunT(rec, params([]string{scriptFile(x.script)})) })
+	rec.do(func() { testscript.RunT(rec, params(root, []string{scriptFile(x.script)})) })
 	log := rec.String()
 	switch {
 	case rec.skipped:

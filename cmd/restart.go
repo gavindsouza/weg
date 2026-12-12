@@ -28,7 +28,6 @@ Examples:
 var gracefulRestart bool
 
 func init() {
-	rootCmd.AddCommand(restartCmd)
 	restartCmd.Flags().BoolVarP(&foreground, "foreground", "f", false, "Run in foreground with TUI")
 	restartCmd.Flags().BoolVar(&noWatch, "no-watch", false, "Disable file watcher")
 	restartCmd.Flags().BoolVar(&noSync, "no-sync", false, "Skip sync check before starting")

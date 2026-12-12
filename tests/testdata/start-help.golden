@@ -1,29 +1,28 @@
-Start all development services for the current project.
+Start the bench's services in the background.
 
-This command starts:
-  - MariaDB (database)
-  - Redis (cache and queue)
-  - Web server (Gunicorn)
-  - Socket.io server
-  - Background workers
-  - Scheduler
-  - File watcher (for auto-rebuild)
+weg writes .weg/run/process-compose.yaml from weg.toml and starts
+process-compose on the unix socket .weg/run/pc.sock, never on a TCP port.
+MariaDB and Redis listen on unix sockets; web, socketio, the workers and
+the scheduler start once the databases answer. weg waits until every
+process runs, then records each process group in .weg/run/procs.json for
+weg stop.
 
-Services run in the background by default. Use 'weg stop' to stop them.
+process-compose runs in a session of its own, so closing the terminal that
+ran start leaves the services running. With service names, only those start,
+with what they depend on. When the services already run, start starts the
+named ones that are stopped and otherwise changes nothing.
+
+Progress goes to stderr; start prints nothing on stdout.
 
 Examples:
-  weg start              # Start services in background
-  weg start -f           # Start with TUI (foreground)
-  weg start --no-watch   # Start without file watcher
+  weg start
+  weg start web worker
 
 Usage:
-  weg start [flags]
+  weg start [service...] [flags]
 
 Flags:
-  -f, --foreground   Run in foreground with TUI
-  -h, --help         help for start
-      --no-sync      Skip sync check before starting
-      --no-watch     Disable file watcher
+  -h, --help   help for start
 
 Global Flags:
   -C, --chdir string              Run as if weg was started in <path>

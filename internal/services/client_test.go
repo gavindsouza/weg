@@ -53,8 +53,8 @@ func assertSocketFlags(t *testing.T, f *run.Fake, sock string) {
 func fakeRunner(prefix string) *run.Fake {
 	f := &run.Fake{}
 	f.Register(prefix+`process-compose version -U -u \S+$`, fakeVersion, 0)
-	const up = `process-compose up -t=false -f \S+/\.weg/run/process-compose\.yaml --ordered-shutdown( \w+)* `
-	f.Register(prefix+up+`-U -u \S+$`, "", 0)
+	const up = `process-compose up -t=false -U -u \S+ -f \S+/\.weg/run/process-compose\.yaml --ordered-shutdown( \w+)*$`
+	f.Register(prefix+up, "", 0)
 	f.Register(prefix+`process-compose process list -o json -U -u \S+$`, fakeList, 0)
 	return f
 }

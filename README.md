@@ -94,13 +94,12 @@ weg init                     # Adopt an existing app or bench directory
 ### Daily development
 
 ```bash
-weg start                    # Start db, redis, web, workers, scheduler, watcher
-weg start -f                 # Same, in the foreground with a TUI
-weg stop                     # Stop everything
-weg status                   # What's installed, what's running, is sync needed
+weg start                    # Start db, redis, web, workers and scheduler in the background
+weg stop                     # Stop everything; returns once it has all exited
+weg status                   # Sites, apps and what's running (--json for a script)
 weg doctor                   # Health checks; exits non-zero on failure
 weg test                     # Run app tests (--all-versions for a version matrix)
-weg log tail web             # Tail web/worker/schedule/error logs
+weg logs web -f              # Follow web's log; weg logs prints every log
 ```
 
 ### Site & data

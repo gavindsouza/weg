@@ -85,7 +85,6 @@ func TestGolden_Help(t *testing.T) {
 		{"bench-help", []string{"bench"}},
 		{"db-help", []string{"db"}},
 		{"doc-help", []string{"doc"}},
-		{"log-help", []string{"log"}},
 		{"remote-help", []string{"remote"}},
 		{"self-help", []string{"self"}},
 		{"site-help", []string{"site"}},
