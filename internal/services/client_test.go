@@ -1,6 +1,7 @@
 package services
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -207,5 +208,64 @@ func TestReady(t *testing.T) {
 	}
 	if got := describe(ps); got != "a Running, b Pending, c Disabled" {
 		t.Errorf("describe = %q", got)
+	}
+}
+
+// The bench's process-compose.override.yaml is merged over the generated
+// file, and with NoWatch a file that disables the watcher comes last.
+func TestStartMergesTheOverrideAndDisablesTheWatcher(t *testing.T) {
+	bench := filepath.Join(shortDir(t), "bench")
+	if err := os.MkdirAll(bench, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	l := Paths(bench)
+	if err := os.WriteFile(l.Override, []byte("processes: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := &run.Fake{}
+	f.Register(`^process-compose version -U -u \S+$`, fakeVersion, 0)
+	f.Register(`^process-compose up -t=false -U -u \S+ -f `+regexp.QuoteMeta(l.Compose)+
+		` -f `+regexp.QuoteMeta(l.Override)+` -f `+regexp.QuoteMeta(l.NoWatch)+` --ordered-shutdown$`, "", 0)
+	f.Register(`^process-compose process list -o json -U -u \S+$`, fakeList, 0)
+	if _, err := Start(t.Context(), f, Bench{Dir: bench}, sleepSpec("a", "b"), StartOptions{NoWatch: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.Verify(t)
+	data, err := os.ReadFile(l.NoWatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "processes:\n  watch:\n    disabled: true\n" {
+		t.Errorf("no-watch file = %q", data)
+	}
+}
+
+// Joining a running daemon with NoWatch starts every stopped process but
+// the watcher.
+func TestJoinWithNoWatchLeavesTheWatcherOff(t *testing.T) {
+	bench := filepath.Join(shortDir(t), "bench")
+	sock := filepath.Join(shortDir(t), "pc.sock")
+	if err := procs.Update(bench, func(rec *procs.Record) error { rec.Socket = sock; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	f := &run.Fake{}
+	// A completed process counts as settled once started again.
+	f.Register(`^process-compose process list -o json -U -u \S+$`,
+		`[{"name":"watch","status":"Disabled"},{"name":"web","status":"Completed"}]`, 0)
+	f.Register(`^process-compose process start web -U -u \S+$`, "", 0)
+	_, err = Start(t.Context(), f, Bench{Dir: bench}, sleepSpec("web", "watch"), StartOptions{NoWatch: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Verify(t)
+	for _, c := range f.Calls() {
+		if slices.Contains(c.Args, "start") && slices.Contains(c.Args, "watch") {
+			t.Errorf("Start asked to start the watcher: %q", c.Args)
+		}
 	}
 }

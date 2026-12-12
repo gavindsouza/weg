@@ -23,16 +23,18 @@ const (
 // standard queue.
 const allQueues = "all"
 
-// The database processes every bench runs.
+// The database processes every bench runs, and the asset watcher.
 const (
 	procMariaDB = "mariadb"
 	procRedis   = "redis"
+	procWatch   = "watch"
 )
 
 // Spec returns the process-compose configuration of the bench at benchDir,
 // which must be absolute, as cfg describes it: MariaDB and Redis on unix
-// sockets only, then web, socketio, the workers of [services.workers] and
-// the scheduler. The app services depend on the databases, so with
+// sockets only, then web, socketio, the workers of [services.workers], the
+// scheduler and the asset watcher, which start --no-watch disables. The
+// app services depend on the databases, so with
 // --ordered-shutdown they stop first. Every command line is built from an
 // argv; none carries Python source.
 func Spec(benchDir string, cfg wegtoml.Config) compose.Config {
@@ -59,6 +61,7 @@ func Spec(benchDir string, cfg wegtoml.Config) compose.Config {
 		procs[name] = benchProcess(benchDir, appDeps(true), "worker", "--queue", queues)
 	}
 	procs["scheduler"] = benchProcess(benchDir, appDeps(true), "schedule")
+	procs[procWatch] = benchProcess(benchDir, appDeps(true), "watch")
 	for name, p := range procs {
 		// frappe's dev-server detection.
 		p.Environment = append(p.Environment, "DEV_SERVER=1")
@@ -70,12 +73,12 @@ func Spec(benchDir string, cfg wegtoml.Config) compose.Config {
 }
 
 // AppServices returns the names of the processes that run Frappe code: web,
-// socketio, the workers and the scheduler. A Frappe version change stops
-// these and leaves the databases running.
+// socketio, the workers, the scheduler and the asset watcher. A Frappe
+// version change stops these and leaves the databases running.
 func AppServices(cfg wegtoml.Config) []string {
 	names := []string{"web", "socketio"}
 	names = append(names, slices.Sorted(maps.Keys(workers(cfg)))...)
-	return append(names, "scheduler")
+	return append(names, "scheduler", procWatch)
 }
 
 // DatabaseServices returns the names of the database processes, MariaDB

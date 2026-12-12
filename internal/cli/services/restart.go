@@ -22,6 +22,8 @@ type RestartOptions struct {
 
 	// Services names the processes to restart; empty restarts the bench.
 	Services []string
+	// NoWatch leaves the asset watcher off when the bench starts again.
+	NoWatch bool
 }
 
 const restartLong = `Restart the bench's services.
@@ -29,19 +31,20 @@ const restartLong = `Restart the bench's services.
 With service names, restart stops and starts only those over the running
 process-compose's socket; the databases and every other process keep
 running. Without names it runs weg stop, then weg start, which also picks
-up a changed weg.toml.
+up a changed weg.toml; --no-watch then leaves the asset watcher off.
 
 Progress goes to stderr; restart prints nothing on stdout.
 
 Examples:
   weg restart
+  weg restart --no-watch   # Restart without file watcher
   weg restart web worker`
 
 // NewCmdRestart returns the restart command. runF replaces the run, for
 // tests of the arguments; nil restarts the services.
 func NewCmdRestart(f *cmdutil.Factory, runF func(*RestartOptions) error) *cobra.Command {
 	opts := &RestartOptions{IO: f.IOStreams, Runner: f.Runner, Getenv: f.Getenv, Chatter: f.Chatter}
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "restart [service...]",
 		Short: "Restart development services",
 		Long:  restartLong,
@@ -53,6 +56,8 @@ func NewCmdRestart(f *cmdutil.Factory, runF func(*RestartOptions) error) *cobra.
 			return runRestart(cmd.Context(), opts)
 		},
 	}
+	cmd.Flags().BoolVar(&opts.NoWatch, "no-watch", false, "Disable file watcher")
+	return cmd
 }
 
 func runRestart(ctx context.Context, o *RestartOptions) error {
@@ -86,7 +91,9 @@ func restartServices(ctx context.Context, o *RestartOptions) error {
 		return err
 	}
 	reportStop(w, res)
-	st, err := svc.Start(ctx, o.Runner, b, svc.Spec(eb.Dir, eb.Config), svc.StartOptions{Progress: w, Getenv: o.Getenv})
+	st, err := svc.Start(ctx, o.Runner, b, svc.Spec(eb.Dir, eb.Config), svc.StartOptions{
+		Progress: w, Getenv: o.Getenv, NoWatch: o.NoWatch,
+	})
 	if err != nil {
 		return err
 	}

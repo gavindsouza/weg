@@ -12,6 +12,11 @@ type Layout struct {
 	Logs string
 	// Compose is the generated process-compose.yaml.
 	Compose string
+	// Override is the bench's own process-compose.override.yaml, merged
+	// over Compose when it exists.
+	Override string
+	// NoWatch disables the asset watcher, merged last for start --no-watch.
+	NoWatch string
 	// Output receives the launcher's standard output and error.
 	Output string
 	// PCLog is process-compose's own log, passed as PC_LOG_FILE.
@@ -35,6 +40,8 @@ func Paths(benchDir string) Layout {
 		Run:           run,
 		Logs:          filepath.Join(run, "logs"),
 		Compose:       filepath.Join(run, "process-compose.yaml"),
+		Override:      filepath.Join(benchDir, "process-compose.override.yaml"),
+		NoWatch:       filepath.Join(run, "no-watch.yaml"),
 		Output:        filepath.Join(run, "process-compose.out"),
 		PCLog:         filepath.Join(run, "process-compose.log"),
 		RedisSocket:   filepath.Join(benchDir, ".devbox", "virtenv", "redis", "redis.sock"),

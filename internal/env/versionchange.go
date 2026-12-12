@@ -29,7 +29,7 @@ func versionChange(b Bench, st *state.State, to string) *VersionChange {
 	}
 	add := vc.adder(done)
 	sites := diskSites(b)
-	add(KindStopAppServices, "", "web, workers, scheduler and socketio stop; MariaDB and Redis stay up")
+	add(KindStopAppServices, "", "web, workers, scheduler, socketio and the asset watcher stop; MariaDB and Redis stay up")
 	for _, site := range sites {
 		add(KindBackup, site, "a backup with files into .weg/backups/"+site+"/ before anything changes")
 	}

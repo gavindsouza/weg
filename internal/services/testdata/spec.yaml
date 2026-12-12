@@ -64,6 +64,22 @@ processes:
         condition: process_healthy
       web:
         condition: process_started
+  watch:
+    command: exec /bench/env/bin/python -m frappe.utils.bench_helper frappe watch
+    working_dir: /bench/sites
+    environment:
+      - FRAPPE_BENCH_ROOT=/bench
+      - DEV_SERVER=1
+    log_location: /bench/.weg/run/logs/watch.log
+    log_configuration:
+      flush_each_line: true
+    depends_on:
+      mariadb:
+        condition: process_healthy
+      redis:
+        condition: process_healthy
+      web:
+        condition: process_started
   web:
     command: exec /bench/env/bin/python -m frappe.utils.bench_helper frappe serve --port 8100
     working_dir: /bench/sites

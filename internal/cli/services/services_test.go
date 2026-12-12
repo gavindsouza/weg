@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/run"
@@ -180,5 +182,37 @@ func TestRestartWithoutNamesStopsThenStarts(t *testing.T) {
 	got := errOut.String()
 	if out.String() != "" || !strings.Contains(got, "not running") || !strings.Contains(got, "running on") {
 		t.Errorf("stdout %q, stderr %q: want the stop note, then the start note", out, got)
+	}
+}
+
+// noWatchRunner is startRunner for a launch with the watcher disabled: the
+// disabling file comes after the generated one.
+func noWatchRunner(bench string) *run.Fake {
+	f := &run.Fake{}
+	f.Register(`^process-compose version -U -u \S+$`, fakeVersion, 0)
+	runDir := regexp.QuoteMeta(bench) + `/\.weg/run/`
+	f.Register(`^process-compose up -t=false -U -u `+runDir+`pc\.sock -f `+runDir+`process-compose\.yaml -f `+
+		runDir+`no-watch\.yaml --ordered-shutdown$`, "", 0)
+	f.Register(`^process-compose process list -o json -U -u \S+$`, fakeList, 0)
+	return f
+}
+
+// start --no-watch and restart --no-watch, the legacy flag, launch with
+// the watcher disabled.
+func TestNoWatchDisablesTheWatcher(t *testing.T) {
+	for name, cmd := range map[string]func(*cmdutil.Factory) *cobra.Command{
+		"start":   func(f *cmdutil.Factory) *cobra.Command { return NewCmdStart(f, nil) },
+		"restart": func(f *cmdutil.Factory) *cobra.Command { return NewCmdRestart(f, nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := newBench(t)
+			f, _, _ := testFactory()
+			fake := noWatchRunner(dir)
+			f.Runner = fake
+			if err := execute(t, cmd(f), "--no-watch"); err != nil {
+				t.Fatal(err)
+			}
+			fake.Verify(t)
+		})
 	}
 }

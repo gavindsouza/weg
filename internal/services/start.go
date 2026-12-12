@@ -3,8 +3,10 @@ package services
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,6 +46,9 @@ type StartOptions struct {
 	// Getenv reads variables for the socket fallback; nil means
 	// os.Getenv.
 	Getenv func(string) string
+	// NoWatch leaves the asset watcher off: a new launcher gets it
+	// disabled, and a running one is not asked to start it.
+	NoWatch bool
 }
 
 // Status is what runs for a bench.
@@ -60,30 +65,31 @@ type Status struct {
 // on it, unless it already answers on the bench's socket; then it starts
 // only the processes of opts.Only that are not running. A new launcher
 // leads a session of its own, so it outlives weg and the terminal, and a
-// Ctrl-C typed at weg never reaches it. Start records the launcher before
-// waiting, then waits until every process runs or has completed, and
-// records each child's group.
+// Ctrl-C typed at weg never reaches it. The bench's
+// process-compose.override.yaml, when it exists, is merged over the
+// generated file. Start records the launcher before waiting, then waits
+// until every process runs or has completed, and records each child's
+// group. It refuses to launch while a group the record holds still runs
+// as the one weg started, such as the processes a killed process-compose
+// left behind: replacing the record would lose the only handle stop has
+// on them.
 func Start(ctx context.Context, r run.Runner, b Bench, spec compose.Config, opts StartOptions) (Status, error) {
 	c, err := prepare(ctx, r, b, spec, opts)
 	if err != nil {
 		return Status{}, err
 	}
 	if answers(ctx, c.sock) {
-		return c.join(ctx, opts.Only)
+		return c.join(ctx, opts.Only, opts.NoWatch)
 	}
 	if err = c.checkVersion(ctx); err != nil {
 		return Status{}, err
 	}
-	progressf(opts.Progress, "Starting process-compose on %s\n", c.sock)
-	launcher, err := c.launch(ctx, opts.Only)
+	launcher, err := c.launchRecorded(ctx, opts)
 	if err != nil {
 		return Status{}, err
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- launcher.Wait() }()
-	if err = recordLauncher(c.bench, c.sock, launcher.Pid()); err != nil {
-		return Status{}, err
-	}
 	timeout := opts.ReadyTimeout
 	if timeout == 0 {
 		timeout = defaultReadyTimeout
@@ -139,14 +145,18 @@ func startSocket(ctx context.Context, dir string, opts StartOptions) (string, er
 // join handles a daemon that already answers: it starts the processes of
 // only, or every process when only is empty, that are not running and
 // refreshes the record. A daemon sync started for MariaDB and Redis alone
-// has the other processes disabled until then.
-func (c *client) join(ctx context.Context, only []string) (Status, error) {
+// has the other processes disabled until then. With noWatch and no names,
+// the asset watcher is left as it is.
+func (c *client) join(ctx context.Context, only []string, noWatch bool) (Status, error) {
 	ps, err := c.list(ctx)
 	if err != nil {
 		return Status{}, err
 	}
 	var stopped []string
 	for _, p := range ps {
+		if len(only) == 0 && noWatch && p.Name == procWatch {
+			continue
+		}
 		if (len(only) == 0 || slices.Contains(only, p.Name)) && p.Status != StateRunning {
 			stopped = append(stopped, p.Name)
 		}
@@ -165,17 +175,63 @@ func (c *client) join(ctx context.Context, only []string) (Status, error) {
 	return Status{AlreadyRunning: len(stopped) == 0, Running: true, Socket: c.sock, Processes: ps}, nil
 }
 
+// launchRecorded launches process-compose and records it as the bench's
+// launcher, holding the record's lock from the check to the write. It
+// refuses while a group the record holds is alive and passes the pid-reuse
+// guard: a killed daemon's orphans, or the launcher of a start that runs
+// at the same time. A group that fails the guard is not this bench's, and
+// one with no members is gone; either is dropped with the old record.
+func (c *client) launchRecorded(ctx context.Context, opts StartOptions) (run.Process, error) {
+	var launcher run.Process
+	err := procs.Update(c.bench, func(rec *procs.Record) error {
+		if live := liveGroups(rec); len(live) > 0 {
+			return errs.Failure(errs.CodeFailure, fmt.Sprintf(
+				"process-compose does not answer on %s, but these processes this bench started still run: %s; "+
+					"weg stop stops them, then weg start starts the bench again",
+				c.sock, strings.Join(live, ", ")), nil)
+		}
+		progressf(opts.Progress, "Starting process-compose on %s\n", c.sock)
+		p, err := c.launch(ctx, opts)
+		if err != nil {
+			return err
+		}
+		launcher = p
+		*rec = launcherRecord(c.sock, p.Pid())
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return launcher, nil
+}
+
+// liveGroups names each group of rec that has members and passes the
+// pid-reuse guard, with its number.
+func liveGroups(rec *procs.Record) []string {
+	var live []string
+	for _, g := range recordedGroups(rec) {
+		if groupAlive(g.Pid) && verify(g.Group, rec.BootID).kind == verdictOK {
+			live = append(live, fmt.Sprintf("%s (process group %d)", g.name, g.Pid))
+		}
+	}
+	return live
+}
+
 // launch starts process-compose up in a new session with its output in
 // the bench's run directory. The context passed on is never cancelled: the
 // daemon outlives this call.
-func (c *client) launch(ctx context.Context, only []string) (run.Process, error) {
+func (c *client) launch(ctx context.Context, opts StartOptions) (run.Process, error) {
 	l := Paths(c.bench)
+	files, err := composeFiles(l, opts)
+	if err != nil {
+		return nil, err
+	}
 	out, err := fsutil.OpenAppend(l.Output)
 	if err != nil {
 		return nil, errs.Failure(errs.CodeFailure, "open the launcher output", err)
 	}
 	// The order is ADR 0016's: up -t=false -U -u <sock> -f <file>.
-	rest := append([]string{"-f", l.Compose, "--ordered-shutdown"}, only...)
+	rest := slices.Concat(files, []string{"--ordered-shutdown"}, opts.Only)
 	cmd := c.cmd(pcArgv(c.sock, []string{"up", "-t=false"}, rest...))
 	cmd.Stdout, cmd.Stderr, cmd.Session = out, out, true
 	p, err := c.r.Start(context.WithoutCancel(ctx), cmd)
@@ -187,6 +243,27 @@ func (c *client) launch(ctx context.Context, only []string) (run.Process, error)
 		return nil, err
 	}
 	return p, nil
+}
+
+// composeFiles returns the -f arguments of a launch: the generated file,
+// then the bench's override file when it exists, then, for NoWatch, a file
+// that disables the watcher. A later file is merged over the earlier ones.
+func composeFiles(l Layout, opts StartOptions) ([]string, error) {
+	files := []string{"-f", l.Compose}
+	switch _, err := os.Stat(l.Override); {
+	case err == nil:
+		progressf(opts.Progress, "Merging %s\n", l.Override)
+		files = append(files, "-f", l.Override)
+	case !errors.Is(err, fs.ErrNotExist):
+		return nil, errs.Failure(errs.CodeFailure, "read "+l.Override, err)
+	}
+	if opts.NoWatch {
+		if err := compose.WriteDisabled(l.NoWatch, procWatch); err != nil {
+			return nil, err
+		}
+		files = append(files, "-f", l.NoWatch)
+	}
+	return files, nil
 }
 
 // waitReady polls the process list until every process listed in names,
@@ -265,24 +342,21 @@ func tail(path string) string {
 	return strings.Join(lines, "\n")
 }
 
-// recordLauncher replaces the bench's record with a new launcher and no
-// children yet. A start time or boot id that cannot be read is recorded
-// empty, and a group recorded that way is never signalled.
-func recordLauncher(dir, sock string, pid int) error {
+// launcherRecord is the record of a new launcher with no children yet. A
+// start time or boot id that cannot be read is recorded empty, and a group
+// recorded that way is never signalled.
+func launcherRecord(sock string, pid int) procs.Record {
 	boot, bootErr := bootID()
 	start, startErr := startTime(pid)
 	if bootErr != nil || startErr != nil {
 		boot, start = "", 0
 	}
-	return procs.Update(dir, func(rec *procs.Record) error {
-		*rec = procs.Record{
-			Socket:    sock,
-			BootID:    boot,
-			Launcher:  procs.Group{Pid: pid, Start: start},
-			StartedAt: time.Now().UTC().Format(time.RFC3339),
-		}
-		return nil
-	})
+	return procs.Record{
+		Socket:    sock,
+		BootID:    boot,
+		Launcher:  procs.Group{Pid: pid, Start: start},
+		StartedAt: time.Now().UTC().Format(time.RFC3339),
+	}
 }
 
 // recordChildren rewrites the children of the bench's record from a

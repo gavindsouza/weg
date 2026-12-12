@@ -21,14 +21,18 @@ type StartOptions struct {
 
 	// Services names the processes to start; empty starts them all.
 	Services []string
+	// NoWatch leaves the asset watcher off.
+	NoWatch bool
 }
 
 const startLong = `Start the bench's services in the background.
 
 weg writes .weg/run/process-compose.yaml from weg.toml and starts
 process-compose on the unix socket .weg/run/pc.sock, never on a TCP port.
-MariaDB and Redis listen on unix sockets; web, socketio, the workers and
-the scheduler start once the databases answer. weg waits until every
+MariaDB and Redis listen on unix sockets; web, socketio, the workers, the
+scheduler and the asset watcher start once the databases answer.
+--no-watch leaves the watcher off. A process-compose.override.yaml in the
+bench is merged over the generated file. weg waits until every
 process runs, then records each process group in .weg/run/procs.json for
 weg stop.
 
@@ -43,13 +47,14 @@ Progress goes to stderr; start prints nothing on stdout.
 
 Examples:
   weg start
+  weg start --no-watch   # Start without file watcher
   weg start web worker`
 
 // NewCmdStart returns the start command. runF replaces the run, for tests
 // of the arguments; nil starts the services.
 func NewCmdStart(f *cmdutil.Factory, runF func(*StartOptions) error) *cobra.Command {
 	opts := &StartOptions{IO: f.IOStreams, Runner: f.Runner, Getenv: f.Getenv, Chatter: f.Chatter}
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "start [service...]",
 		Short: "Start development services",
 		Long:  startLong,
@@ -61,6 +66,8 @@ func NewCmdStart(f *cmdutil.Factory, runF func(*StartOptions) error) *cobra.Comm
 			return runStart(cmd.Context(), opts)
 		},
 	}
+	cmd.Flags().BoolVar(&opts.NoWatch, "no-watch", false, "Disable file watcher")
+	return cmd
 }
 
 func runStart(ctx context.Context, o *StartOptions) error {
@@ -79,7 +86,7 @@ func startServices(ctx context.Context, o *StartOptions) error {
 	}
 	w := progress(o.IO, o.Chatter)
 	st, err := svc.Start(ctx, o.Runner, svc.Bench{Dir: b.Dir}, svc.Spec(b.Dir, b.Config), svc.StartOptions{
-		Only: o.Services, Progress: w, Getenv: o.Getenv,
+		Only: o.Services, Progress: w, Getenv: o.Getenv, NoWatch: o.NoWatch,
 	})
 	if err != nil {
 		return err

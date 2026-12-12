@@ -16,7 +16,7 @@
       {
         "id": "stop-app-services",
         "kind": "stop-app-services",
-        "reason": "web, workers, scheduler and socketio stop; MariaDB and Redis stay up"
+        "reason": "web, workers, scheduler, socketio and the asset watcher stop; MariaDB and Redis stay up"
       },
       {
         "id": "backup:one.localhost",

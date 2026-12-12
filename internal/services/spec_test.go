@@ -54,7 +54,7 @@ func TestSpecDefaults(t *testing.T) {
 			}
 		}
 	})
-	want := []string{"mariadb", "redis", "scheduler", "socketio", "web", "worker"}
+	want := []string{"mariadb", "redis", "scheduler", "socketio", "watch", "web", "worker"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("processes = %v, want %v", names, want)
 	}
@@ -82,7 +82,7 @@ func TestSpecDefaults(t *testing.T) {
 
 func TestAppServices(t *testing.T) {
 	got := AppServices(specConfig())
-	want := []string{"web", "socketio", "worker", "worker_long_1", "worker_long_2", "scheduler"}
+	want := []string{"web", "socketio", "worker", "worker_long_1", "worker_long_2", "scheduler", "watch"}
 	if !slices.Equal(got, want) {
 		t.Errorf("AppServices = %v, want %v", got, want)
 	}
@@ -124,6 +124,8 @@ func TestPaths(t *testing.T) {
 		l.Run:            "/b/.weg/run",
 		l.Logs:           "/b/.weg/run/logs",
 		l.Compose:        "/b/.weg/run/process-compose.yaml",
+		l.Override:       "/b/process-compose.override.yaml",
+		l.NoWatch:        "/b/.weg/run/no-watch.yaml",
 		l.Output:         "/b/.weg/run/process-compose.out",
 		l.PCLog:          "/b/.weg/run/process-compose.log",
 		l.RedisSocket:    "/b/.devbox/virtenv/redis/redis.sock",

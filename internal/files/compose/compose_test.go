@@ -2,6 +2,7 @@ package compose
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -93,5 +94,22 @@ func TestWriteRead(t *testing.T) {
 	}
 	if _, err := Read(filepath.Join(t.TempDir(), "none.yaml")); err == nil {
 		t.Error("missing file read without error")
+	}
+}
+
+// The disabling file names each process with disabled: true and nothing
+// else, so merged over the full file it changes no other field.
+func TestWriteDisabled(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "no-watch.yaml")
+	if err := WriteDisabled(path, "watch"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "processes:\n  watch:\n    disabled: true\n"
+	if string(data) != want {
+		t.Errorf("WriteDisabled wrote\n%s\nwant\n%s", data, want)
 	}
 }

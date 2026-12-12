@@ -1,6 +1,6 @@
 # Services
 
-`weg start`, `weg stop`, `weg restart`, `weg status` and `weg logs` run a bench's processes: MariaDB, Redis, web, socketio, the workers and the scheduler. This page says what each command does, where weg keeps what it needs, and what `stop` guarantees.
+`weg start`, `weg stop`, `weg restart`, `weg status` and `weg logs` run a bench's processes: MariaDB, Redis, web, socketio, the workers, the scheduler and the asset watcher. This page says what each command does, where weg keeps what it needs, and what `stop` guarantees.
 
 These commands work on a bench layout, a directory with `weg.toml`. In an app layout they exit 2 and say so.
 
@@ -9,6 +9,7 @@ These commands work on a bench layout, a directory with `weg.toml`. In an app la
 ```bash
 weg start                     # every service, in the background
 weg start web worker          # only these, with what they depend on
+weg start --no-watch          # every service but the asset watcher
 weg stop                      # every service; returns once all have exited
 weg restart                   # stop, then start
 weg restart web               # only web, over the running process-compose
@@ -20,13 +21,32 @@ weg logs                      # every log, each under a "==> name <==" header
 weg logs worker -n 20 -f      # the last 20 lines, then new lines until Ctrl-C
 ```
 
-- **`start`** writes `.weg/run/process-compose.yaml` from `weg.toml` and starts process-compose on the bench's unix socket. It waits until every process runs, records their process groups and exits 0. When the services already run, it starts those that are stopped (only the named ones, with names), so after a `sync`, which leaves MariaDB and Redis alone running, `start` starts the rest. Otherwise it prints a note and exits 0.
+- **`start`** writes `.weg/run/process-compose.yaml` from `weg.toml` and starts process-compose on the bench's unix socket. It waits until every process runs, records their process groups and exits 0. When the services already run, it starts those that are stopped (only the named ones, with names), so after a `sync`, which leaves MariaDB and Redis alone running, `start` starts the rest. Otherwise it prints a note and exits 0. `--no-watch` leaves the asset watcher (`bench watch`, which rebuilds JS and CSS as you edit) off, on `start` and on `restart`.
+- **When process-compose was killed**, the processes it started may still run on their own. `start` then refuses, names them and exits 1, because launching a second process-compose over them would fight them for the database files and ports. `weg stop` stops them (see below); `weg start` works again after it.
 - **`stop`** brings every process down and returns only once they have all exited (see below). When nothing of the bench runs, it prints a note and exits 0.
 - **`restart`** with names stops and starts only those processes; the databases and the rest keep running. Without names it is `stop` followed by `start`, which also picks up a changed `weg.toml`.
 - **`status`** reports the Frappe version, the default site (the site with `default = true`, else the only site), each site and whether `sites/<name>/site_config.json` exists, each app and whether `apps/<name>` exists, and the services. The text form is the same on a terminal and off one; `--json` gives `context`, `path`, `bench_dir`, `frappe`, `default_site`, `apps`, `sites` and `services`, with every list present even when empty.
 - **`logs`** reads `.weg/run/logs/<service>.log`. `-n` sets how many lines of each log print first (default 100, 0 for none); `-f` then polls for new lines every 200 ms. A log that is truncated or replaced prints again from its start.
 
 `weg log` is gone; `weg logs` replaces it.
+
+## Your own changes: process-compose.override.yaml
+
+A `process-compose.override.yaml` at the bench root is merged over the generated file each time `start` launches process-compose: a process it names gets the fields it sets, and a process only it names is added. `start` prints a line when it merges one.
+
+```yaml
+# process-compose.override.yaml
+processes:
+  web:
+    environment:
+      - GUNICORN_WORKERS=4
+  watch:
+    disabled: true            # never run the asset watcher
+  mailhog:
+    command: mailhog          # a process of your own
+```
+
+A process you add is recorded and stopped like the generated ones. Leave out `is_tty`: process-compose gives such a process no group of its own, and `stop` stops a bench by its groups.
 
 ## Output and exit codes
 
@@ -42,6 +62,8 @@ Everything a run needs is under `.weg/run/` in the bench:
 |---|---|
 | `.weg/run/pc.sock` | process-compose's unix socket |
 | `.weg/run/process-compose.yaml` | the generated process list |
+| `.weg/run/no-watch.yaml` | written by `start --no-watch`, merged last to switch the watcher off |
+| `process-compose.override.yaml` | your own changes, merged over the generated list (optional) |
 | `.weg/run/procs.json` | the recorded process groups, with their start times and boot id |
 | `.weg/run/logs/<service>.log` | one log per process |
 | `.weg/run/process-compose.out`, `.weg/run/process-compose.log` | process-compose's own output and log |

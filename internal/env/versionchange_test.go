@@ -521,7 +521,7 @@ func TestVersionChangeStopsOnlyTheAppServices(t *testing.T) {
 			starts = append(starts, rest)
 		}
 	}
-	wantStop := []string{"web socketio worker scheduler -U -u " + sock}
+	wantStop := []string{"web socketio worker scheduler watch -U -u " + sock}
 	if !slices.Equal(stops, wantStop) {
 		t.Errorf("stops = %q, want %q", stops, wantStop)
 	}
@@ -530,10 +530,11 @@ func TestVersionChangeStopsOnlyTheAppServices(t *testing.T) {
 			t.Errorf("a database was stopped or restarted: %q", s)
 		}
 	}
-	if len(starts) != 4 {
+	if len(starts) != 5 {
 		t.Errorf("starts = %q, want one per app service", starts)
 	}
-	if !strings.Contains(progress.String(), "Stopping web, socketio, worker, scheduler; MariaDB and Redis stay up") {
+	const stopping = "Stopping web, socketio, worker, scheduler, watch; MariaDB and Redis stay up"
+	if !strings.Contains(progress.String(), stopping) {
 		t.Errorf("progress:\n%s", progress.String())
 	}
 }

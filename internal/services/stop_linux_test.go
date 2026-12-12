@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -351,4 +352,78 @@ func openPty(t *testing.T) (*os.File, *os.File) {
 	slave := os.NewFile(uintptr(sfd), name)
 	t.Cleanup(func() { _ = slave.Close() })
 	return master, slave
+}
+
+// After process-compose is killed, its children run on as orphans and the
+// record is the only handle on them. A second Start must not launch over
+// them and replace that record: it refuses, names them and keeps the
+// record, so Stop still stops every one of them.
+func TestStartRefusesWhileAKilledDaemonsGroupsRun(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(shortDir(t), "a")
+	b := realBench(t, dir)
+	if _, err := Start(t.Context(), run.Exec{}, b, sleepSpec("a", "b"), StartOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	rec := loadRecord(t, dir)
+	killLauncher(t, rec.Launcher)
+	children := groupsOf(t, rec)[1:]
+
+	_, err := Start(t.Context(), run.Exec{}, b, sleepSpec("a", "b"), StartOptions{})
+	if err == nil || errs.ExitCode(err) != errs.ExitFailure {
+		t.Fatalf("Start over orphans = %v, want a failure with exit 1", err)
+	}
+	for _, c := range rec.Children {
+		if !strings.Contains(err.Error(), strconv.Itoa(c.Pid)) {
+			t.Errorf("Start's error does not name %s (%d):\n%v", c.Name, c.Pid, err)
+		}
+	}
+	if again := loadRecord(t, dir); again.Launcher != rec.Launcher || !slices.Equal(again.Children, rec.Children) {
+		t.Errorf("record = %+v, want it kept as %+v", again, rec)
+	}
+	assertGroupsAlive(t, children)
+
+	res, err := Stop(t.Context(), run.Exec{}, b, testStop)
+	if err != nil || res.Outcome != Stopped || !res.Forced {
+		t.Fatalf("Stop = %+v, %v; want stopped by signals", res, err)
+	}
+	assertGroupsGone(t, children)
+}
+
+// A launcher recorded by another start, alive and passing the guard but
+// not yet answering, keeps a second Start from launching.
+func TestStartRefusesWhileARecordedLauncherRuns(t *testing.T) {
+	t.Parallel()
+	p := startGroup(t, "sleep 300")
+	dir := filepath.Join(shortDir(t), "b")
+	writeRecord(t, dir, procs.Group{Pid: p.Pid(), Start: procStart(t, p.Pid())})
+	f := fakeRunner("^")
+	_, err := Start(t.Context(), f, Bench{Dir: dir}, sleepSpec("a"), StartOptions{})
+	if err == nil || !strings.Contains(err.Error(), strconv.Itoa(p.Pid())) {
+		t.Fatalf("Start = %v, want a refusal naming launcher %d", err, p.Pid())
+	}
+	for _, c := range f.Calls() {
+		if slices.Contains(c.Args, "up") {
+			t.Errorf("Start launched %q over a live launcher", c.Args)
+		}
+	}
+	if rec := loadRecord(t, dir); rec.Launcher.Pid != p.Pid() {
+		t.Errorf("launcher record = %+v, want %d kept", rec.Launcher, p.Pid())
+	}
+}
+
+// A recorded launcher whose number now belongs to another process fails
+// the guard, so it is not this bench's and Start replaces the record.
+func TestStartReplacesARecordOfAReusedGroup(t *testing.T) {
+	t.Parallel()
+	p := startGroup(t, "sleep 300")
+	dir := filepath.Join(shortDir(t), "c")
+	writeRecord(t, dir, procs.Group{Pid: p.Pid(), Start: procStart(t, p.Pid()) + 1})
+	f := fakeRunner("^")
+	if _, err := Start(t.Context(), f, Bench{Dir: dir}, sleepSpec("a", "b"), StartOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := loadRecord(t, dir); rec.Launcher.Pid == p.Pid() {
+		t.Errorf("record still names the reused group %d", p.Pid())
+	}
 }

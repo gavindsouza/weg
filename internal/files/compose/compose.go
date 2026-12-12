@@ -109,6 +109,39 @@ func Write(path string, c Config) error {
 	return nil
 }
 
+// disabledFile is a partial process-compose.yaml that only switches
+// processes off. Passed after the full file with a second -f, it is merged
+// over it field by field, so each named process keeps its command.
+type disabledFile struct {
+	Processes map[string]disabledProcess `yaml:"processes"`
+}
+
+type disabledProcess struct {
+	Disabled bool `yaml:"disabled"`
+}
+
+// WriteDisabled writes to path, atomically with mode 0644, a partial file
+// that disables the named processes.
+func WriteDisabled(path string, names ...string) error {
+	f := disabledFile{Processes: map[string]disabledProcess{}}
+	for _, n := range names {
+		f.Processes[n] = disabledProcess{Disabled: true}
+	}
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(f); err != nil {
+		return errs.Failure(errs.CodeFailure, "encode "+path, err)
+	}
+	if err := enc.Close(); err != nil {
+		return errs.Failure(errs.CodeFailure, "encode "+path, err)
+	}
+	if err := fsutil.AtomicWrite(path, buf.Bytes(), 0o644); err != nil {
+		return errs.Failure(errs.CodeFailure, fmt.Sprintf("write %s", path), err)
+	}
+	return nil
+}
+
 // Read decodes the file at path.
 func Read(path string) (Config, error) {
 	data, err := os.ReadFile(path)

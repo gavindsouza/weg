@@ -1,5 +1,5 @@
 Frappe version change 15 -> 16:
-  1. stop-app-services: web, workers, scheduler and socketio stop; MariaDB and Redis stay up
+  1. stop-app-services: web, workers, scheduler, socketio and the asset watcher stop; MariaDB and Redis stay up
   2. backup one.localhost: a backup with files into .weg/backups/one.localhost/ before anything changes
   3. backup two.localhost: a backup with files into .weg/backups/two.localhost/ before anything changes
   4. switch frappe: apps/frappe moves to version-16

@@ -2,8 +2,10 @@ Start the bench's services in the background.
 
 weg writes .weg/run/process-compose.yaml from weg.toml and starts
 process-compose on the unix socket .weg/run/pc.sock, never on a TCP port.
-MariaDB and Redis listen on unix sockets; web, socketio, the workers and
-the scheduler start once the databases answer. weg waits until every
+MariaDB and Redis listen on unix sockets; web, socketio, the workers, the
+scheduler and the asset watcher start once the databases answer.
+--no-watch leaves the watcher off. A process-compose.override.yaml in the
+bench is merged over the generated file. weg waits until every
 process runs, then records each process group in .weg/run/procs.json for
 weg stop.
 
@@ -18,13 +20,15 @@ Progress goes to stderr; start prints nothing on stdout.
 
 Examples:
   weg start
+  weg start --no-watch   # Start without file watcher
   weg start web worker
 
 Usage:
   weg start [service...] [flags]
 
 Flags:
-  -h, --help   help for start
+  -h, --help       help for start
+      --no-watch   Disable file watcher
 
 Global Flags:
   -C, --chdir string              Run as if weg was started in <path>
