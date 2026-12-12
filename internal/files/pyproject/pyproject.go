@@ -25,13 +25,38 @@ type Info struct {
 	// "~=6.5.0", that `bench setup requirements --dev` installs. Nil
 	// means the file has no such table.
 	DevDependencies map[string]string
+	// Name is [project] name. Empty means the file sets none.
+	Name string
+	// HasToolWeg reports whether the file has a [tool.weg] table.
+	HasToolWeg bool
+	// LegacyWeg holds the values the previous weg wrote under
+	// [tool.weg.compatibility] and [tool.weg.dev]. They are only read.
+	LegacyWeg LegacyWeg
+}
+
+// LegacyWeg is what the previous weg wrote into [tool.weg]. Every field is
+// empty when the file does not carry it; a value of the wrong type is
+// ignored rather than refused, since the table is not weg's to enforce.
+type LegacyWeg struct {
+	// CompatibilityFrappe is [tool.weg.compatibility] frappe, such as
+	// ["15", "16"].
+	CompatibilityFrappe []string
+	// CompatibilityDatabases is [tool.weg.compatibility] databases.
+	CompatibilityDatabases []string
+	// DevFrappe is [tool.weg.dev] frappe, such as "15".
+	DevFrappe string
+	// DevDatabase is [tool.weg.dev] database.
+	DevDatabase string
 }
 
 type document struct {
 	Project struct {
+		Name           string `toml:"name"`
 		RequiresPython string `toml:"requires-python"`
 	} `toml:"project"`
 	Tool struct {
+		// Decoded loosely: the previous weg's table is only read.
+		Weg   map[string]any `toml:"weg"`
 		Bench struct {
 			// Decoded loosely: the decoder turns a string into an empty
 			// map without an error, so the type is checked below.
@@ -48,7 +73,11 @@ func Decode(src []byte) (Info, error) {
 	if _, err := toml.Decode(string(src), &doc); err != nil {
 		return Info{}, errs.Failure(errs.CodeConfig, "parse pyproject.toml", err)
 	}
-	info := Info{RequiresPython: doc.Project.RequiresPython}
+	info := Info{RequiresPython: doc.Project.RequiresPython, Name: doc.Project.Name}
+	if doc.Tool.Weg != nil {
+		info.HasToolWeg = true
+		info.LegacyWeg = legacyWeg(doc.Tool.Weg)
+	}
 	if raw := doc.Tool.Bench.FrappeDependencies; raw != nil {
 		deps, err := dependencies("frappe-dependencies", raw)
 		if err != nil {
@@ -83,4 +112,32 @@ func dependencies(key string, v any) (map[string]string, error) {
 		out[name] = s
 	}
 	return out, nil
+}
+
+// legacyWeg reads the previous weg's values out of the decoded [tool.weg].
+func legacyWeg(weg map[string]any) LegacyWeg {
+	compat, _ := weg["compatibility"].(map[string]any)
+	dev, _ := weg["dev"].(map[string]any)
+	return LegacyWeg{
+		CompatibilityFrappe:    stringList(compat["frappe"]),
+		CompatibilityDatabases: stringList(compat["databases"]),
+		DevFrappe:              scalar(dev["frappe"]),
+		DevDatabase:            scalar(dev["database"]),
+	}
+}
+
+func stringList(v any) []string {
+	list, _ := v.([]any)
+	var out []string
+	for _, item := range list {
+		if s, ok := item.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func scalar(v any) string {
+	s, _ := v.(string)
+	return s
 }

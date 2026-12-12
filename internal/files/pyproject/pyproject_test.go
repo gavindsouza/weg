@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/gavindsouza/weg/internal/errs"
@@ -100,5 +101,52 @@ func TestDecodeRefusesBadFiles(t *testing.T) {
 				t.Errorf("Decode = %v (code %q), want a config error", err, code)
 			}
 		})
+	}
+}
+
+func TestLegacyWegValuesAreRead(t *testing.T) {
+	src := `[project]
+name = "my-app"
+
+[tool.weg.compatibility]
+frappe = ["15", "16"]
+databases = ["mariadb"]
+
+[tool.weg.dev]
+frappe = "15"
+database = "mariadb"
+`
+	got, err := Decode([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "my-app" || !got.HasToolWeg {
+		t.Errorf("Name = %q, HasToolWeg = %v", got.Name, got.HasToolWeg)
+	}
+	want := LegacyWeg{
+		CompatibilityFrappe:    []string{"15", "16"},
+		CompatibilityDatabases: []string{"mariadb"},
+		DevFrappe:              "15",
+		DevDatabase:            "mariadb",
+	}
+	if !reflect.DeepEqual(got.LegacyWeg, want) {
+		t.Errorf("LegacyWeg = %+v, want %+v", got.LegacyWeg, want)
+	}
+}
+
+func TestLegacyWegIgnoresOddTypesAndAbsence(t *testing.T) {
+	got, err := Decode([]byte("[project]\nname = \"x\"\n\n[tool.weg.compatibility]\nfrappe = \"15\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.HasToolWeg || got.LegacyWeg.CompatibilityFrappe != nil {
+		t.Errorf("got %+v", got)
+	}
+	none, err := Decode([]byte("[project]\nname = \"x\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if none.HasToolWeg {
+		t.Error("HasToolWeg set without [tool.weg]")
 	}
 }
