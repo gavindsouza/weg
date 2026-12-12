@@ -10,7 +10,7 @@
 
 - [ ] `go test -race ./...` passes
 - [ ] `gofmt` applied (pre-commit hook will verify)
-- [ ] Golden files updated if help text changed (`go test ./tests/ -run TestGolden -update`)
+- [ ] Golden files updated if help text changed (`go test ./acceptance -run TestScripts -update`)
 
 ## Related Issues
 

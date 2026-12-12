@@ -229,8 +229,6 @@ components:
       - internal/prompt/**
       - internal/testutil
       - internal/testutil/**
-      - tests
-      - tests/**
       - cmd
       # END GENERATED legacy paths
 

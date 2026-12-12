@@ -229,7 +229,6 @@ linters:
       - ^internal/output/
       - ^internal/prompt/
       - ^internal/testutil/
-      - ^tests/
       - ^cmd/configure_output_test\.go$
       - ^cmd/helpers\.go$
       - ^cmd/helpers_test\.go$
@@ -255,7 +254,6 @@ formatters:
       - ^internal/output/
       - ^internal/prompt/
       - ^internal/testutil/
-      - ^tests/
       - ^cmd/configure_output_test\.go$
       - ^cmd/helpers\.go$
       - ^cmd/helpers_test\.go$
