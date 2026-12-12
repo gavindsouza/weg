@@ -454,16 +454,8 @@ func StatusOf(ctx context.Context, r run.Runner, b Bench) (Status, error) {
 	if err != nil || !found || rec.Socket == "" {
 		return Status{}, err
 	}
-	if answers(ctx, rec.Socket) {
-		c := newClient(r, root, dir, rec.Socket)
-		ps, err := c.list(ctx)
-		if err != nil {
-			return Status{}, err
-		}
-		if err := recordChildren(root, ps); err != nil {
-			return Status{}, err
-		}
-		return Status{Running: true, Socket: rec.Socket, Processes: ps}, nil
+	if st, live, err := liveStatus(ctx, r, root, dir, rec.Socket); live || err != nil {
+		return st, err
 	}
 	// The daemon is gone, so nothing is running; a child that still runs
 	// under the guard's verdict is orphaned.
@@ -476,6 +468,27 @@ func StatusOf(ctx context.Context, r run.Runner, b Bench) (Status, error) {
 		st.Processes = append(st.Processes, p)
 	}
 	return st, nil
+}
+
+// liveStatus lists the processes of the daemon on sock and refreshes the
+// record; live is false when no daemon answers. A daemon killed a moment
+// ago can still accept a connection before it exits, so a failed list
+// means no daemon once the socket stops answering.
+func liveStatus(ctx context.Context, r run.Runner, root, dir, sock string) (Status, bool, error) {
+	if !answers(ctx, sock) {
+		return Status{}, false, nil
+	}
+	ps, err := newClient(r, root, dir, sock).list(ctx)
+	if err != nil {
+		if answers(ctx, sock) {
+			return Status{}, true, err
+		}
+		return Status{}, false, nil
+	}
+	if err = recordChildren(root, ps); err != nil {
+		return Status{}, true, err
+	}
+	return Status{Running: true, Socket: sock, Processes: ps}, true, nil
 }
 
 // Answers reports whether the bench's recorded process-compose answers on
