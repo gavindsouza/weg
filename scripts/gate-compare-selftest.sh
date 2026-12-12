@@ -98,6 +98,8 @@ bridge_component() {
 }
 case_bridge_strict() { bridge_component internal/zz; }
 case_bridge_legacy_pkg() { bridge_component internal/zzlegacy/zz; }
+# internal/cli was once exempt as the bridge; it now gets the same rule.
+case_bridge_cli() { yq -i '.deps.cli.mayDependOn += ["legacy"]' .go-arch-lint.yml; }
 # The dep_gained cases add components that exist only in head and make an
 # existing component depend on them.
 case_dep_gained_existing() { yq -i '.deps.site.mayDependOn += ["gitx"]' .go-arch-lint.yml; }
@@ -175,6 +177,7 @@ cases=(
 	"component_added|0|no gate loosened"
 	"bridge_strict|1|component zz may not depend on legacy: internal/zz is not on the legacy list"
 	"bridge_legacy_pkg|0|no gate loosened"
+	"bridge_cli|1|component cli may not depend on legacy: internal/cli is not on the legacy list"
 	"dep_gained_existing|1|component site mayDependOn gained gitx$"
 	"dep_gained_new_subset|0|no gate loosened"
 	"dep_gained_new_wider|1|component fsutil mayDependOn gained zz \\(zz reaches run, which fsutil may not\\)"

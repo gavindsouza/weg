@@ -33,7 +33,6 @@ vet:
 
 lint:
 	golangci-lint run ./...
-	bash scripts/check-output-usage.sh
 	shellcheck scripts/*.sh scripts/real-frappe/*.sh .claude/hooks/*.sh
 
 # --min-severity low skips informational advisories such as release.yml's

@@ -1,5 +1,5 @@
-# Strict lint for every path outside legacy.txt. Legacy paths are exempt
-# until the phase named in legacy.txt removes them. Run through make check.
+# Strict lint for every path. The generated blocks mirror legacy.txt, which
+# is empty, so no path is exempt. Run through make check.
 version: "2"
 
 run:
@@ -223,13 +223,7 @@ linters:
         text: file writes go through
     paths:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
-      - ^internal/config/
-      - ^internal/completion/
-      - ^internal/errors/
-      - ^internal/output/
-      - ^internal/prompt/
-      - ^internal/testutil/
-      - ^scripts/check-output-usage\.sh$
+      []
       # END GENERATED legacy paths
 
 formatters:
@@ -243,11 +237,5 @@ formatters:
   exclusions:
     paths:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
-      - ^internal/config/
-      - ^internal/completion/
-      - ^internal/errors/
-      - ^internal/output/
-      - ^internal/prompt/
-      - ^internal/testutil/
-      - ^scripts/check-output-usage\.sh$
+      []
       # END GENERATED legacy paths

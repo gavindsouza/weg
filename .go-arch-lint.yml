@@ -4,10 +4,12 @@
 #   1  run, result, remote/progress
 #   2  project, creds, files/*
 #   3  frappe, remote/site, remote/gitx
-#   4  remote/export, frappe/target, services, toolchain, scaffold, selfupdate
+#   4  remote/export, frappe/target, services, toolchain, scaffold
 #   5  remote/history, remote/sitebranch
 #   6  remote/pull, remote/push, env
-#   7  cli/cmdutil, cli/*  (cli/shell: shell-access commands)
+#   7  cli/cmdutil, cli/root, cli/version, cli/self, cli/*
+#      (cli/shell: shell-access commands; cli/root mounts the other groups)
+#   top  cli, which only main depends on
 #
 # docs/adr/0019 records why export sits below history.
 #
@@ -17,10 +19,8 @@
 # not exist. A Go file outside every component fails the check, so new code
 # cannot land unmapped.
 #
-# Only the bridge (internal/cli), and a component whose packages are all on
-# legacy.txt, may list legacy in mayDependOn; scripts/legacy.sh check
-# enforces it, and a component drops legacy in the change that takes its
-# packages off the list.
+# legacy.txt is empty and there is no legacy component: no component may
+# list legacy in mayDependOn, and scripts/legacy.sh check enforces it.
 # Vendor imports are confined by depguard in .golangci.yml, not here.
 version: 3
 workdir: .
@@ -65,8 +65,7 @@ components:
   cli:
     in: internal/cli
 
-  # The remote command group, built as Factory constructors. It never
-  # reaches legacy code.
+  # The remote command group, built as Factory constructors.
   cliremote:
     in: internal/cli/remote
 
@@ -213,28 +212,6 @@ components:
   # The reconcile engine: reads weg.toml and state, plans and applies sync.
   env:
     in: internal/env
-
-  # go-arch-lint maps whole packages. A legacy.txt directory entry becomes
-  # the directory and its subtree. A legacy file inside a package that also
-  # holds strict code is not listed: golangci-lint and deadcode exempt it,
-  # and the package stays strict here. A package whose every non-test file
-  # is a legacy file entry is a legacy package and is listed by directory.
-  legacy:
-    in:
-      # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
-      - internal/config
-      - internal/config/**
-      - internal/completion
-      - internal/completion/**
-      - internal/errors
-      - internal/errors/**
-      - internal/output
-      - internal/output/**
-      - internal/prompt
-      - internal/prompt/**
-      - internal/testutil
-      - internal/testutil/**
-      # END GENERATED legacy paths
 
 deps:
   fsutil:
@@ -601,8 +578,6 @@ deps:
       - cliapptest
       - cliversion
       - cliself
-  legacy:
-    anyProjectDeps: true
   main:
     mayDependOn:
       - cli

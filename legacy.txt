@@ -10,14 +10,6 @@
 #   the entry. The reason is mandatory.
 #
 # Entries may only ever be removed. Adding one fails the gate comparison.
-
-# Phase 6: configuration becomes one typed loader.
-internal/config/        6  legacy config loader, replaced by the typed config package
-
-# Phase 13: the last legacy shell is drained and deleted.
-internal/completion/          13  shell completion helpers, replaced by the new cli root
-internal/errors/              13  legacy error types, replaced by the errs package
-internal/output/              13  legacy output helpers, replaced by iostreams and result
-internal/prompt/              13  legacy prompts, replaced by iostreams
-internal/testutil/            13  legacy test helpers
-scripts/check-output-usage.sh 13  lint for output.* usage, deleted once output.* is drained
+#
+# The list has been empty since phase 12 and stays so, so that the gate
+# comparison refuses any new entry.
