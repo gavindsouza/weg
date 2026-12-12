@@ -35,15 +35,27 @@ const (
 	KindInstallApps Kind = "install-apps"
 )
 
+// The steps of a Frappe version change, in ADR 0014's order. It also runs
+// python-env, build and migrate, which keep their kinds above.
+const (
+	KindStopAppServices Kind = "stop-app-services"
+	KindBackup          Kind = "backup"
+	KindSwitch          Kind = "switch"
+	KindNode            Kind = "node"
+	KindCheckServices   Kind = "check-services"
+	KindStart           Kind = "start"
+)
+
 // needsDB reports whether a step of kind k talks to the database, so the
 // database must be running before it.
 func (k Kind) needsDB() bool {
 	switch k {
-	case KindNewSite, KindInstallApps, KindMigrate:
+	case KindNewSite, KindInstallApps, KindMigrate, KindBackup:
 		return true
 	case KindLayout, KindDevbox, KindServiceConfig, KindCompose, KindCommonConfig,
 		KindFetchApp, KindSwitchApp, KindUpdateApp, KindAppsTxt, KindPythonEnv, KindPythonInstall,
-		KindNodeInstall, KindBuild, KindStartDB, KindSiteConfig:
+		KindNodeInstall, KindBuild, KindStartDB, KindSiteConfig,
+		KindStopAppServices, KindSwitch, KindNode, KindCheckServices, KindStart:
 		return false
 	}
 	return false
@@ -87,6 +99,9 @@ type Kept struct {
 type VersionChange struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+	// Steps are the change's steps still to run, in order: those a
+	// previous run of the same change recorded as done are left out.
+	Steps []Step `json:"steps"`
 }
 
 // Plan is what sync would do to a bench.
@@ -118,6 +133,11 @@ func (p Plan) MarshalJSON() ([]byte, error) {
 	if q.Kept == nil {
 		q.Kept = []Kept{}
 	}
+	if vc := q.VersionChange; vc != nil && vc.Steps == nil {
+		withSteps := *vc
+		withSteps.Steps = []Step{}
+		q.VersionChange = &withSteps
+	}
 	data, err := json.Marshal(q)
 	if err != nil {
 		return nil, fmt.Errorf("encode the plan: %w", err)
@@ -131,7 +151,11 @@ func (p Plan) MarshalJSON() ([]byte, error) {
 func (p Plan) RenderText(w io.Writer, _ bool) error {
 	var sections []string
 	if vc := p.VersionChange; vc != nil {
-		sections = append(sections, fmt.Sprintf("Frappe version change: v%s to v%s\n", vc.From, vc.To))
+		var steps strings.Builder
+		for i, s := range vc.Steps {
+			fmt.Fprintf(&steps, "  %d. %s: %s\n", i+1, stepName(s), s.Reason)
+		}
+		sections = append(sections, fmt.Sprintf("Frappe version change %s -> %s:\n%s", vc.From, vc.To, steps.String()))
 	}
 	var apps, sites, steps strings.Builder
 	n := 0

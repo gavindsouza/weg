@@ -110,6 +110,10 @@ const (
 	// CodeExitStatus is a child process weg ran for the user, such as a
 	// bench command, that exited non-zero. The exit status is the child's.
 	CodeExitStatus = "exit_status"
+	// CodePreflightFailed is a refusal (exit 3): a check that runs before
+	// a Frappe version change found something that would stop it, and
+	// nothing was changed. The message lists every failed check.
+	CodePreflightFailed = "preflight_failed"
 )
 
 // Error is a failure with a stable code and an exit status.

@@ -418,6 +418,17 @@ func TestApplyRefusesAVersionChangePlan(t *testing.T) {
 	}
 }
 
+func TestApplyRunsNoVersionChangeStepInAnOrdinaryPlan(t *testing.T) {
+	b, _ := newBench(t, benchToml)
+	f := &run.Fake{}
+	plan := Plan{Steps: []Step{{ID: "stop-app-services", Kind: KindStopAppServices}}}
+	err := Apply(context.Background(), f, b, plan, applyOpts(t, &bytes.Buffer{}))
+	if err == nil || !strings.Contains(err.Error(), "runs only as part of a Frappe version change") {
+		t.Errorf("Apply = %v, want the step refused", err)
+	}
+	f.Verify(t)
+}
+
 func TestApplyRefusesDatabaseKeysBeforeRunning(t *testing.T) {
 	b, _ := newBench(t, strings.Replace(benchToml, "developer_mode = 1", "db_name = \"x\"", 1))
 	f := &run.Fake{}

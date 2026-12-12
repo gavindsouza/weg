@@ -19,12 +19,12 @@ func testFactory() *cmdutil.Factory {
 func TestSyncFlags(t *testing.T) {
 	var got *SyncOptions
 	cmd := NewCmdSync(testFactory(), func(o *SyncOptions) error { got = o; return nil })
-	cmd.SetArgs([]string{"--dry-run", "--update", "--json"})
+	cmd.SetArgs([]string{"--dry-run", "--update", "--json", "--allow-version-change"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if !got.DryRun || !got.Update || !got.Output.JSON {
-		t.Errorf("options %+v: want dry-run, update and json set", got)
+	if !got.DryRun || !got.Update || !got.Output.JSON || !got.AllowVersionChange {
+		t.Errorf("options %+v: want dry-run, update, json and allow-version-change set", got)
 	}
 }
 

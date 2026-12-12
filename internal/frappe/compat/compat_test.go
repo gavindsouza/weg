@@ -40,6 +40,15 @@ func TestLookupValues(t *testing.T) {
 	}
 }
 
+func TestMariaDBSupported(t *testing.T) {
+	if got := MariaDBSupported(16); got != ">=10.6,<11.9" {
+		t.Errorf("MariaDBSupported(16) = %q", got)
+	}
+	if got := MariaDBSupported(15); got != "" {
+		t.Errorf("MariaDBSupported(15) = %q, want none recorded", got)
+	}
+}
+
 func TestLookupUnsupported(t *testing.T) {
 	for _, major := range []int{14, 17, 0} {
 		_, err := Lookup(major)

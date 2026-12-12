@@ -57,7 +57,9 @@ Dropping is always an explicit command.
 
 ## Changing the Frappe version
 
-When `weg.toml` asks for another Frappe major than the bench was built for, `sync` prints the plan (headed by `Frappe version change: v15 to v16`), changes nothing and exits 3.
+When `weg.toml` asks for another Frappe major than the bench was built for, `sync` prints the version change plan (headed by `Frappe version change 15 -> 16:`, with its steps in order). Without `--allow-version-change` it changes nothing and exits 3 with `needs_confirmation`; `--dry-run` prints the plan and exits 0.
+
+With `--allow-version-change`, `sync` first runs a preflight and refuses with `preflight_failed`, exit 3, listing every check that failed, before anything moves: an app with uncommitted or untracked files, an app whose target branch (`version-16`, or the branch set in `weg.toml`) cannot be fetched, too little free disk for the backups, the new environment and the build, a target branch whose `requires-python` or `engines.node` does not admit the new Python or Node, an app whose `[tool.bench.frappe-dependencies]` does not hold at the target branches, or a site whose `bench_migrate` lock is held. A MariaDB outside the range the new Frappe supports, or a version that cannot be read, only warns. The preflight fetches each app's target branch shallow without switching to it; `--dry-run --allow-version-change` runs it and changes nothing else. This build stops after a passing preflight with `version_change_unavailable`, exit 1, and changes nothing.
 
 ## The .weg directory
 

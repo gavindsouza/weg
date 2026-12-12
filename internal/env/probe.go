@@ -70,7 +70,7 @@ func computePlan(ctx context.Context, r run.Runner, b Bench, st *state.State, up
 	p := &prober{ctx: ctx, r: r, b: b, st: st, commits: map[string]string{}, moved: map[string]bool{}, update: update}
 	p.plan = Plan{Bench: b.Dir, Frappe: strconv.Itoa(b.Profile.Major), Steps: []Step{}, Kept: kept(b, st)}
 	if st.Frappe != "" && st.Frappe != p.plan.Frappe {
-		p.plan.VersionChange = &VersionChange{From: st.Frappe, To: p.plan.Frappe}
+		p.plan.VersionChange = versionChange(b, st, p.plan.Frappe)
 		return p.plan, nil
 	}
 	probes := []func() error{

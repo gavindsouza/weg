@@ -14,23 +14,30 @@ app's branch and migrates the sites whose code moved; it replaces the old
 weg update. --json prints {"plan": ..., "applied": ...}; --jq filters it.
 
 When weg.toml asks for another Frappe major than the bench was built for,
-sync prints the plan, changes nothing and exits 3.
+sync prints the version change plan. Without --allow-version-change it
+changes nothing and exits 3. With it, sync first checks that the change
+can run (clean apps, the target branches, disk, toolchain, locks) and
+exits 3 listing what stops it. --dry-run --allow-version-change runs those
+checks, which fetch each app's target branch without switching to it, and
+changes nothing else. See docs/version-change.md.
 
 Examples:
   weg sync --dry-run
   weg sync
   weg sync --update
   weg sync --json --dry-run
+  weg sync --dry-run --allow-version-change
 
 Usage:
   weg sync [flags]
 
 Flags:
-      --dry-run     Print the plan and change nothing
-  -h, --help        help for sync
-      --jq string   Filter the JSON plan with a jq expression (implies --json)
-      --json        Print the plan as JSON
-      --update      Also pull the apps' branches and migrate the sites whose code moved
+      --allow-version-change   Change the bench's Frappe version when weg.toml asks for another one
+      --dry-run                Print the plan and change nothing
+  -h, --help                   help for sync
+      --jq string              Filter the JSON plan with a jq expression (implies --json)
+      --json                   Print the plan as JSON
+      --update                 Also pull the apps' branches and migrate the sites whose code moved
 
 Global Flags:
   -C, --chdir string              Run as if weg was started in <path>

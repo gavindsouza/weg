@@ -44,6 +44,8 @@ func TestOnlyDatabaseSiteStepsNeedTheDatabase(t *testing.T) {
 		KindCommonConfig: false, KindFetchApp: false, KindSwitchApp: false, KindUpdateApp: false, KindAppsTxt: false,
 		KindPythonEnv: false, KindPythonInstall: false, KindNodeInstall: false, KindBuild: false,
 		KindStartDB: false, KindMigrate: true, KindNewSite: true, KindSiteConfig: false, KindInstallApps: true,
+		KindStopAppServices: false, KindBackup: true, KindSwitch: false, KindNode: false,
+		KindCheckServices: false, KindStart: false,
 	} {
 		if k.needsDB() != want {
 			t.Errorf("%s.needsDB() = %v", k, !want)

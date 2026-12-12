@@ -200,13 +200,48 @@ func TestVersionMismatchIsFlagged(t *testing.T) {
 	st := satisfy(t, b, tmp)
 	st.Sites = append(st.Sites, "old.localhost")
 	plan := compute(t, b, st)
-	if plan.VersionChange == nil || *plan.VersionChange != (VersionChange{From: "15", To: "16"}) {
-		t.Fatalf("version change = %+v, want 15 to 16", plan.VersionChange)
+	vc := plan.VersionChange
+	if vc == nil || vc.From != "15" || vc.To != "16" {
+		t.Fatalf("version change = %+v, want 15 to 16", vc)
 	}
 	if len(plan.Steps) != 0 || plan.Empty() {
 		t.Errorf("a version change planned %q, empty %v", kinds(plan), plan.Empty())
 	}
+	want := []string{
+		"stop-app-services", "backup:one.localhost", "backup:two.localhost", "switch:frappe", "switch:erpnext",
+		"python-env", "node:frappe", "node:erpnext", "build", "check-services",
+		"migrate:one.localhost", "migrate:two.localhost", "start",
+	}
+	if got := stepIDs(vc.Steps); !slices.Equal(got, want) {
+		t.Errorf("version change steps = %q, want %q", got, want)
+	}
 	golden(t, "version-change", plan, tmp)
+}
+
+func TestVersionChangeLeavesOutTheStepsAlreadyDone(t *testing.T) {
+	b, tmp := newBench(t, strings.Replace(benchToml, `version = "15"`, `version = "16"`, 1))
+	st := satisfy(t, b, tmp)
+	st.VersionChange = &state.VersionChange{From: "15", To: "16", Done: []string{
+		"stop-app-services", "backup:one.localhost", "backup:two.localhost", "switch:frappe", "switch:erpnext",
+		"python-env", "node:frappe", "node:erpnext", "build", "check-services", "migrate:one.localhost",
+	}}
+	want := []string{"migrate:two.localhost", "start"}
+	if got := stepIDs(compute(t, b, st).VersionChange.Steps); !slices.Equal(got, want) {
+		t.Errorf("steps after a run killed in migrate = %q, want %q", got, want)
+	}
+	// A record of another change does not count.
+	st.VersionChange.To = "17"
+	if got := compute(t, b, st).VersionChange.Steps; len(got) != 13 {
+		t.Errorf("a record of another change left %d steps, want all 13", len(got))
+	}
+}
+
+func stepIDs(steps []Step) []string {
+	out := make([]string, len(steps))
+	for i, s := range steps {
+		out[i] = s.ID
+	}
+	return out
 }
 
 func TestDatabaseKeysInSiteConfigAreRefused(t *testing.T) {

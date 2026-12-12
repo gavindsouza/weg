@@ -1,4 +1,17 @@
-Frappe version change: v15 to v16
+Frappe version change 15 -> 16:
+  1. stop-app-services: web, workers, scheduler and socketio stop; MariaDB and Redis stay up
+  2. backup one.localhost: a backup with files into .weg/backups/one.localhost/ before anything changes
+  3. backup two.localhost: a backup with files into .weg/backups/two.localhost/ before anything changes
+  4. switch frappe: apps/frappe moves to version-16
+  5. switch erpnext: apps/erpnext moves to version-15
+  6. python-env: env/ is rebuilt for Python 3.14 and every app installed again
+  7. node frappe: Node packages installed again with Node 24
+  8. node erpnext: Node packages installed again with Node 24
+  9. build: assets built again for the new code
+  10. check-services: MariaDB and Redis must be up for migrate
+  11. migrate one.localhost: Frappe's migrate moves the site's data to v16
+  12. migrate two.localhost: Frappe's migrate moves the site's data to v16
+  13. start: app services start and every site must answer ping
 
 Kept (sync never drops these):
   ! old.localhost: weg site drop old.localhost

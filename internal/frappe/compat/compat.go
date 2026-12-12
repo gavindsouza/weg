@@ -51,6 +51,25 @@ func mustDecodeTools(data string) map[string]string {
 	return raw.Tools
 }
 
+var mariadbSupported = mustDecodeMariaDB(versionsData)
+
+func mustDecodeMariaDB(data string) map[string]string {
+	var raw struct {
+		MariaDB map[string]string `toml:"mariadb_supported"`
+	}
+	if _, err := toml.Decode(data, &raw); err != nil {
+		panic("compat: embedded versions.toml is invalid: " + err.Error())
+	}
+	return raw.MariaDB
+}
+
+// MariaDBSupported returns the range of MariaDB versions Frappe major
+// accepts without a warning, as a specifier such as ">=10.6,<11.9". Empty
+// means versions.toml records none for that major.
+func MariaDBSupported(major int) string {
+	return mariadbSupported[strconv.Itoa(major)]
+}
+
 // ProcessComposePin returns the process-compose version every bench pins.
 func ProcessComposePin() string {
 	return tools["process_compose"]
@@ -63,6 +82,7 @@ func decode(data string) (map[int]Profile, error) {
 		Devbox   map[string]string  `toml:"devbox"`
 		Features map[string]string  `toml:"features"`
 		Tools    map[string]string  `toml:"tools"`
+		MariaDB  map[string]string  `toml:"mariadb_supported"`
 	}
 	md, err := toml.Decode(data, &raw)
 	if err != nil {

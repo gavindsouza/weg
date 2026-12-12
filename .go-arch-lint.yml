@@ -119,6 +119,10 @@ components:
   siteconfig:
     in: internal/files/siteconfig
 
+  # pyproject.toml reader for the version change preflight.
+  pyproject:
+    in: internal/files/pyproject
+
   project:
     in: internal/project
 
@@ -272,6 +276,9 @@ deps:
     mayDependOn:
       - errs
       - fsutil
+  pyproject:
+    mayDependOn:
+      - errs
   project:
     mayDependOn:
       - errs
@@ -434,6 +441,7 @@ deps:
       - devbox
       - siteconfig
       - procs
+      - pyproject
       - frappe
       - services
       - site
