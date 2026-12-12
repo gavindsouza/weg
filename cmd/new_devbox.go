@@ -119,8 +119,8 @@ log_error = mysql.log
 		return fmt.Errorf("failed to write my.cnf: %w", err)
 	}
 	// mariadbd reads $MYSQL_HOME/my.cnf (.devbox/virtenv/mariadb/run). The
-	// plugin's init hook links it to the file above, but `devbox services
-	// start` can launch mariadbd before any hook has run, binding :3306.
+	// plugin's init hook links it to the file above, but devbox's service
+	// start can launch mariadbd before any hook has run, binding :3306.
 	mariadbRun := filepath.Join(wegPath, ".devbox", "virtenv", "mariadb", "run")
 	if err := os.MkdirAll(mariadbRun, 0755); err != nil {
 		return fmt.Errorf("failed to create mariadb run dir: %w", err)

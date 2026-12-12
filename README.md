@@ -108,7 +108,7 @@ weg logs web -f              # Follow web's log; weg logs prints every log
 weg site new mysite.localhost        # Create a site
 weg site use mysite.localhost        # Set the default site
 weg site backup --with-files         # Backup to .weg/backups/
-weg site hosts add                   # Add sites to /etc/hosts
+weg site install-app mysite.localhost erpnext   # Install an app on a site
 
 weg doc list User --filters '{"enabled":1}'   # Document access, no HTTP setup
 weg call frappe.ping                 # Call any whitelisted method
@@ -122,10 +122,9 @@ weg exec -- bench migrate            # Escape hatch: any command in the bench en
 ### Apps
 
 ```bash
-weg add frappe/erpnext version-15    # Declare an app in config...
-weg sync                             # ...and apply the config
-weg app get frappe/hrms              # Or clone + install immediately (with deps)
-weg app switch frappe version-15     # Switch an app's branch
+weg add frappe/hrms --branch version-15   # Add an app to weg.toml and sync it
+weg sync                             # Apply weg.toml: a changed branch is switched
+weg remove hrms                      # Uninstall, unlink and delete an app
 weg sync --update                    # Pull every app's branch and migrate the sites
 ```
 
@@ -212,13 +211,11 @@ Apps can also declare extra devbox packages and processes they need under `[tool
 | `weg site new` | `bench new-site` |
 | `weg site drop` | `bench drop-site` |
 | `weg site use` | `bench use` |
-| `weg site install` | `bench install-app` |
+| `weg site install-app` | `bench install-app` |
 | `weg site backup` / `weg site restore` | `bench backup` / `bench restore` |
-| `weg site password` | `bench set-admin-password` |
 | `weg site browse` | `bench browse` |
-| `weg site hosts add` | `bench add-to-hosts` |
-| `weg app get` | `bench get-app` |
-| `weg app remove` | `bench remove-app` |
+| `weg add` | `bench get-app` |
+| `weg remove` | `bench remove-app` |
 | `weg call` | `bench execute` |
 | `weg sync --update` | `bench update` |
 | `weg version` | `bench version` |

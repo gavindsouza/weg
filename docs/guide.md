@@ -161,8 +161,8 @@ processes:
 Weg's core loop: edit config, then apply it.
 
 ```bash
-weg add frappe/erpnext version-15   # Edit config only
-weg remove erpnext                  # Edit config only
+weg add frappe/erpnext --branch version-15   # Add to weg.toml, then sync
+weg remove erpnext                  # Uninstall, unlink and delete the app
 weg sync --dry-run                  # Preview what would change
 weg sync                            # Print the plan, then apply it
 weg status                          # Am I in sync?
@@ -170,15 +170,11 @@ weg status                          # Am I in sync?
 
 Sync installs new apps, switches changed branches and creates sites to match the configuration. It never drops a site or an app that the config no longer lists; it names the command that does. See [local.md](local.md).
 
-To act immediately instead of declaratively, use the `weg app` commands:
+The `weg app` group is gone. Change an app's branch, or set `excluded = true` to skip it, in its `[apps.<name>]` table in `weg.toml` and run `weg sync`. Put apps on a site with `weg site install-app`, and run anything else through Frappe's own CLI:
 
 ```bash
-weg app get frappe/hrms             # Clone + install now, with dependency resolution
-weg app get frappe/hrms --skip-deps
-weg app switch frappe version-15    # Change branch and reinstall deps
-weg app exclude erpnext             # Temporarily skip during sync
-weg app include erpnext
-weg app reinstall myapp
+weg site install-app site1.localhost hrms
+weg bench --site site1.localhost install-app hrms --force   # Reinstall
 ```
 
 ## Updating and upgrading
