@@ -291,8 +291,15 @@ func TestStartSurvivesItsTerminalClosing(t *testing.T) {
 	assertGroupsGone(t, groups)
 }
 
+// hangupWait bounds how long the copy on the pty waits for the hangup's
+// SIGHUP once a read has seen the terminal close.
+const hangupWait = time.Minute
+
 // terminalChild runs in the copy of the test binary on the pty: it starts
 // the bench, says so, and waits on the terminal until the hangup ends it.
+// Closing the master wakes a blocked read with EIO before the kernel sends
+// the session SIGHUP, so a read that fails that way waits for the signal
+// rather than ending the copy first.
 func terminalChild(t *testing.T) {
 	t.Helper()
 	out := os.NewFile(1, "tty-out")
@@ -307,7 +314,11 @@ func terminalChild(t *testing.T) {
 	tty := os.NewFile(0, "tty")
 	buf := make([]byte, 64)
 	for {
-		if _, err := tty.Read(buf); err != nil {
+		_, err := tty.Read(buf)
+		if errors.Is(err, syscall.EIO) {
+			time.Sleep(hangupWait)
+		}
+		if err != nil {
 			t.Fatalf("the terminal closed without a hangup: %v", err)
 		}
 	}
