@@ -49,8 +49,4 @@ It exits non-zero when a row fails. Outside a project, on a bare machine too, it
 
 ## Updating weg
 
-`weg self update` replaces a release build of weg with the latest release. `weg self update --check` only reports whether one exists.
-
-It contacts GitHub only, with no credentials, and sends no telemetry. The archive is always checked against the release's sha256 checksums file before anything is written; that proves an intact download, not its origin. When `gh` is installed, weg also checks the release's build provenance with `gh attestation verify`, bound to the release workflow at the exact tag; `--verify-attestation` makes that check required. The old binary is kept until the new one runs `weg version`, and is put back otherwise.
-
-weg refuses (exit 3) and names the right command when it was built from source (`go install github.com/gavindsouza/weg@latest`), installed by Nix or a package manager, or sits in a directory it cannot write.
+`weg self update` replaces a release build of weg with the latest release, after checking its checksum and, when `gh` is installed, its attestation. [Install and verify](install.md#update) has the flags, the JSON result and the cases where weg refuses.

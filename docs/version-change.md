@@ -69,7 +69,7 @@ Before that point, keep `weg.toml` on the new version. If you set it back before
 
 ## Going back
 
-Frappe does not migrate a database down. Going back therefore puts the old code back and restores the backups the change took. It works after a completed change, and after one that stopped part way once it had backed up every site. Run these commands in order:
+Frappe does not migrate a database down. Going back therefore puts the old code back and restores the backups the change took. Setting the old version and running `weg sync` without a restore is refused: with `weg.toml` on the old version, `weg sync --allow-version-change` puts the code back and stops, and every `weg sync` exits 3 with `awaiting_restore` until each site is restored. It works after a completed change, and after one that stopped part way once it had backed up every site. Run these commands in order:
 
 1. Set the version back in `weg.toml`:
 
