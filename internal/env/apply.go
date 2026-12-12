@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"time"
 
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/files/state"
@@ -24,6 +25,9 @@ type ApplyOptions struct {
 	// Getenv reads the variables the services' socket fallback uses; nil
 	// means os.Getenv.
 	Getenv func(string) string
+	// Now is the clock a backup's directory is named by; nil means
+	// time.Now.
+	Now func() time.Time
 }
 
 // stepFunc carries out one step. Each one is idempotent: run again after

@@ -37,3 +37,51 @@ func Build() []string {
 func Migrate(site string) []string {
 	return []string{"frappe", "--site", site, "migrate"}
 }
+
+// dbRootUser is the MariaDB account restore and drop-site log in as. It
+// is passed even though it is Frappe's default, because v16 asks for it on
+// a terminal when the flag is missing.
+const dbRootUser = "root"
+
+// Backup returns the arguments that back up site's database and its
+// public and private files into dir.
+func Backup(site, dir string) []string {
+	return []string{"frappe", "--site", site, "backup", "--with-files", "--backup-path=" + dir}
+}
+
+// Restore returns the arguments that restore site's database from the
+// gzipped SQL dump sqlGz, logging in to MariaDB as root with rootPass,
+// and extract the public and private files tars into it. An empty tar
+// path is left out.
+func Restore(site, sqlGz, publicTar, privateTar, rootPass string) []string {
+	args := []string{
+		"frappe", "--site", site, "restore", sqlGz,
+		"--db-root-username=" + dbRootUser, "--db-root-password=" + rootPass,
+	}
+	if publicTar != "" {
+		args = append(args, "--with-public-files="+publicTar)
+	}
+	if privateTar != "" {
+		args = append(args, "--with-private-files="+privateTar)
+	}
+	return args
+}
+
+// DropSite returns the arguments that drop site's database and user and
+// move its directory to the bench's archived/sites, logging in to MariaDB
+// as root with rootPass. Frappe takes no backup of its own, because weg
+// takes one first; --force acts only on that skipped backup.
+func DropSite(site, rootPass string) []string {
+	return []string{
+		"frappe", "drop-site", site,
+		"--db-root-username=" + dbRootUser, "--db-root-password=" + rootPass,
+		"--no-backup", "--force",
+	}
+}
+
+// UninstallApp returns the arguments that remove app and its modules from
+// site without asking and without Frappe's own backup, which weg takes
+// first.
+func UninstallApp(site, app string) []string {
+	return []string{"frappe", "--site", site, "uninstall-app", strings.ReplaceAll(app, "-", "_"), "--yes", "--no-backup"}
+}
