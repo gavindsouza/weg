@@ -5,11 +5,11 @@ Decisions are recorded as MADR 4.0.0 files in this directory. To add one, copy `
 | Record | Status |
 | --- | --- |
 | [Record decisions in MADR](0001-record-decisions-in-madr.md) | accepted |
-| [Rebuild in place behind a legacy list](0002-rebuild-in-place-behind-a-legacy-list.md) | accepted |
+| [Rebuild in place behind a legacy list](0002-rebuild-in-place-behind-a-legacy-list.md) | accepted; completed under 0028 |
 | [Seven layers and confinement gates](0003-seven-layers-and-confinement-gates.md) | superseded by 0019 |
 | [Compare gate files against the base branch](0004-gate-files-compared-against-the-base-branch.md) | accepted |
 | [One check command with Nix-provided tools](0005-one-check-command-with-nix-provided-tools.md) | accepted |
-| [Output and exit code contract](0006-output-and-exit-code-contract.md) | accepted |
+| [Output and exit code contract](0006-output-and-exit-code-contract.md) | accepted; amended by 0028 |
 | [Linux first, macOS second](0007-linux-first-macos-second.md) | accepted |
 | [Frappe v15 and v16 only](0008-frappe-v15-and-v16-only.md) | accepted |
 | [REST only for remote access](0009-rest-only-remote-access.md) | accepted |
@@ -28,6 +28,7 @@ Decisions are recorded as MADR 4.0.0 files in this directory. To add one, copy `
 | [Pull onto a per-site branch](0022-pull-onto-a-per-site-branch.md) | accepted; amends 0010, 0012 and 0013; amended by 0023 |
 | [Push from the site branch](0023-push-from-the-site-branch.md) | accepted; amends 0012, 0013 and 0022 |
 | [Shell access on the rebuilt tree](0024-shell-access-on-the-rebuilt-tree.md) | accepted |
-| [Local environment on the rebuilt tree](0025-local-environment-on-the-rebuilt-tree.md) | accepted; item 8 superseded by 0027 |
+| [Local environment on the rebuilt tree](0025-local-environment-on-the-rebuilt-tree.md) | accepted; item 8 superseded by 0027, item 5 by 0028 |
 | [Test against several Frappe versions in kept benches](0026-test-against-several-frappe-versions-in-kept-benches.md) | accepted |
 | [App layout and project creation](0027-app-layout-and-project-creation.md) | accepted; supersedes item 8 of 0025 |
+| [One root for the global contract](0028-one-root-for-the-global-contract.md) | accepted; supersedes item 5 of 0025, amends 0006 |

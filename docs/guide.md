@@ -1,6 +1,6 @@
 # weg Guide
 
-See [getting started](getting-started.md), [the toolchain](toolchain.md) and [testing](test.md) first. A practical tour of weg beyond the [README](../README.md) quickstart. Everything here works against the current release; each command also has detailed `--help` output with more examples.
+See [getting started](getting-started.md), [the toolchain](toolchain.md) and [testing](test.md) first; contributors will want the [architecture](architecture.md). A practical tour of weg beyond the [README](../README.md) quickstart. Everything here works against the current release; each command also has detailed `--help` output with more examples.
 
 ## Choosing a starting command
 
@@ -334,11 +334,11 @@ redis==4.5.5
 weg -C /path/to/project status
 ```
 
-**Debugging weg itself** — crank up verbosity:
+**Debugging weg itself** — `-v` turns on `--debug`, which adds Frappe tracebacks to errors:
 
 ```bash
-weg -vv sync                          # Debug level
-weg --log-level trace --debug-categories net,git remote pull
+weg -v doc get ToDo missing
+weg -q sync                           # progress and notes silenced
 ```
 
-See [CLI_CONVENTIONS.md](CLI_CONVENTIONS.md) for the full verbosity, output-format, and exit-code contract.
+See [CLI_CONVENTIONS.md](CLI_CONVENTIONS.md) for the global flags, output and exit-code contract.
