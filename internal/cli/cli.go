@@ -2,14 +2,19 @@ package cli
 
 import (
 	"errors"
+	"os"
 
 	legacyerrors "github.com/gavindsouza/weg/internal/errors"
 	"github.com/gavindsouza/weg/internal/errs"
+	"github.com/gavindsouza/weg/internal/toolchain"
 )
 
 // Main runs weg and returns the process exit code.
 func Main() int {
 	f := NewFactory()
+	// A failure only means weg's tool directory is not on PATH; the
+	// tools it finds elsewhere still work and doctor reports the rest.
+	_ = toolchain.PrependPath(os.Getenv, os.Setenv)
 	return exitCode(NewCmdRoot(f).Execute())
 }
 
