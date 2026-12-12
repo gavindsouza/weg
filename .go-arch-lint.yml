@@ -91,6 +91,10 @@ components:
   clisite:
     in: internal/cli/site
 
+  # The commands that create a project: new.
+  cliproject:
+    in: internal/cli/project
+
   sitetoml:
     in: internal/files/sitetoml
 
@@ -502,6 +506,24 @@ deps:
       - frappe
       - services
       - env
+  cliproject:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - compat
+      - fsutil
+      - project
+      - wegtoml
+      - state
+      - frappe
+      - services
+      - env
+      - clienv
+      - toolchain
+      - scaffold
   # The bridge: the one strict component that may reach legacy code. It
   # mounts the legacy command tree until phase 13 drains it.
   cli:

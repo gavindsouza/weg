@@ -137,6 +137,10 @@ const (
 	// CodeChecksumMismatch is a download whose sha256 is not the one weg
 	// pins for it (exit 1). Nothing from it was written.
 	CodeChecksumMismatch = "checksum_mismatch"
+	// CodeMissingTool is a refusal (exit 3): a tool the environment needs,
+	// Nix, devbox or uv, is not installed and weg was not allowed to, or
+	// cannot, install it. The message names the command that installs it.
+	CodeMissingTool = "missing_tool"
 )
 
 // Error is a failure with a stable code and an exit status.
