@@ -320,3 +320,52 @@ func TestStatusWithoutRecord(t *testing.T) {
 		t.Error("Refresh of a bench never started succeeded")
 	}
 }
+
+// With no daemon answering, StatusOf reports the daemon as not running and
+// a recorded child that still runs as Orphaned. The old code reported the
+// bench as running.
+func TestStatusOfOrphanedChild(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	child, err := run.Exec{}.Start(t.Context(), run.Cmd{Name: "sleep", Args: []string{"30"}, Session: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = child.Signal(unix.SIGKILL)
+		_ = child.Wait()
+	})
+	start, err := startTime(child.Pid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	boot, err := bootID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = procs.Update(dir, func(rec *procs.Record) error {
+		rec.Version = procs.Version
+		rec.Socket = filepath.Join(dir, "none.sock")
+		rec.BootID = boot
+		rec.Launcher = procs.Group{Pid: 1 << 30}
+		rec.Children = []procs.Child{
+			{Name: "web", Pid: child.Pid(), Start: start},
+			{Name: "gone", Pid: 1 << 30, Start: 1},
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := StatusOf(t.Context(), run.Exec{}, Bench{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Proc{
+		{Name: "web", Status: StateOrphaned, Pid: child.Pid()},
+		{Name: "gone", Status: StateStopped, Pid: 1 << 30},
+	}
+	if st.Running || !slices.Equal(st.Processes, want) {
+		t.Errorf("StatusOf = %+v; want not running with %+v", st, want)
+	}
+}

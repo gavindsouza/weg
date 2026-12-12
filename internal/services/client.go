@@ -24,6 +24,9 @@ const (
 	StateDisabled  = "Disabled"
 	// StateStopped is weg's own: a recorded process whose group is gone.
 	StateStopped = "Stopped"
+	// StateOrphaned is weg's own: a recorded process that still runs after
+	// its daemon is gone.
+	StateOrphaned = "Orphaned"
 )
 
 // dialTimeout bounds the socket probe.

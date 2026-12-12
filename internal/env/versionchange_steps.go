@@ -154,7 +154,8 @@ func (c *changer) stopAppServices() error {
 	if err != nil {
 		return err
 	}
-	if !up && status.Running {
+	orphaned := func(p services.Proc) bool { return p.Status == services.StateOrphaned }
+	if !up && slices.ContainsFunc(status.Processes, orphaned) {
 		return errs.Failure(errs.CodeFailure, "the bench's services run without the process-compose that started "+
 			"them; run weg stop, then weg sync --allow-version-change again", nil)
 	}

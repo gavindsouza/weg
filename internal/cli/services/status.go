@@ -204,6 +204,15 @@ func (s ServiceStatus) describe() string {
 	if s.Running {
 		return "running on " + s.Socket
 	}
+	n := 0
+	for _, p := range s.Processes {
+		if p.Status == svc.StateOrphaned {
+			n++
+		}
+	}
+	if n > 0 {
+		return fmt.Sprintf("not running; %d processes of a stopped daemon still run; weg stop ends them", n)
+	}
 	return "not running"
 }
 

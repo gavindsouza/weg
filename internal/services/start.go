@@ -443,7 +443,8 @@ func Refresh(ctx context.Context, r run.Runner, b Bench) error {
 
 // StatusOf reports the bench's services. When the daemon answers, the
 // processes come from it and the record is refreshed; otherwise they come
-// from the record, each Running while its group has members.
+// from the record: the daemon is not running, and each child whose group
+// the pid-reuse guard confirms is Orphaned.
 func StatusOf(ctx context.Context, r run.Runner, b Bench) (Status, error) {
 	root, dir, err := b.abs()
 	if err != nil {
@@ -464,11 +465,13 @@ func StatusOf(ctx context.Context, r run.Runner, b Bench) (Status, error) {
 		}
 		return Status{Running: true, Socket: rec.Socket, Processes: ps}, nil
 	}
-	st := Status{Socket: rec.Socket, Running: groupAlive(rec.Launcher.Pid)}
+	// The daemon is gone, so nothing is running; a child that still runs
+	// under the guard's verdict is orphaned.
+	st := Status{Socket: rec.Socket}
 	for _, ch := range rec.Children {
 		p := Proc{Name: ch.Name, Status: StateStopped, Pid: ch.Pid}
-		if groupAlive(ch.Pid) {
-			p.Status, st.Running = StateRunning, true
+		if ch.Pid > 0 && verify(procs.Group{Pid: ch.Pid, Start: ch.Start}, rec.BootID).kind == verdictOK {
+			p.Status = StateOrphaned
 		}
 		st.Processes = append(st.Processes, p)
 	}
