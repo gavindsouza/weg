@@ -26,13 +26,8 @@ const (
 	StateStopped = "Stopped"
 )
 
-const (
-	// downTimeout bounds process-compose down, which answers before the
-	// shutdown it starts has finished.
-	downTimeout = 10 * time.Second
-	// dialTimeout bounds the socket probe.
-	dialTimeout = time.Second
-)
+// dialTimeout bounds the socket probe.
+const dialTimeout = time.Second
 
 // Proc is one process as process-compose lists it.
 type Proc struct {
@@ -117,10 +112,11 @@ func (c *client) startProcs(ctx context.Context, names []string) error {
 	return nil
 }
 
-// down asks the daemon to stop every process and exit. It returns once the
-// request is accepted, before the processes have exited.
-func (c *client) down(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, downTimeout)
+// down asks the daemon to stop every process and exit, giving up after
+// timeout. It returns once the request is accepted, before the processes
+// have exited.
+func (c *client) down(ctx context.Context, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	_, err := c.output(ctx, "down")
 	return err
