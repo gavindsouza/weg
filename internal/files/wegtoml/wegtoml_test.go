@@ -91,12 +91,46 @@ func TestDecodePyprojectWithoutWeg(t *testing.T) {
 	}
 }
 
+// Carry-over from phase 9: weg init, weg convert and the new-app template
+// write a top-level [bench] table, and every reader accepts it through the
+// one rule in legacyKey.
+func TestLegacyBenchTableAccepted(t *testing.T) {
+	tests := []struct{ name, file, src string }{
+		{"weg.toml", "weg.toml", "[bench]\nname = \"x\"\n\n[bench.env]\nA = \"b\"\n\n[frappe]\nversion = \"15\"\n"},
+		{"pyproject", "pyproject.toml", "[tool.weg.bench]\nname = \"x\"\n\n[tool.weg.frappe]\nversion = \"15\"\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), tt.file)
+			if err := os.WriteFile(path, []byte(tt.src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.Frappe.Version != "15" {
+				t.Errorf("version = %q, want 15", cfg.Frappe.Version)
+			}
+			d, err := Open(path)
+			if err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			if _, err := d.Config(); err != nil {
+				t.Errorf("Config: %v", err)
+			}
+		})
+	}
+}
+
 func TestUnknownKeys(t *testing.T) {
 	tests := []struct {
 		name, file, src, want string
 	}{
 		{"bench top level", "weg.toml", "version = \"1\"\n", "weg.toml: unknown key version"},
-		{"bench table", "weg.toml", "[bench]\nname = \"x\"\n", "unknown key bench"},
+		{"benchx table", "weg.toml", "[benchx]\nname = \"x\"\n", "unknown key benchx"},
+		{"frappe benchx", "weg.toml", "[frappe]\nbenchx = \"x\"\n", "unknown key frappe.benchx"},
+		{"pyproject benchx", "pyproject.toml", "[tool.weg.benchx]\nname = \"x\"\n", "unknown key tool.weg.benchx"},
 		{"bench env", "weg.toml", "[env]\nA = \"b\"\n", "unknown key env"},
 		{"bench frappe", "weg.toml", "[frappe]\nvrsion = \"15\"\n", "unknown key frappe.vrsion"},
 		{"typo in apps", "weg.toml", "[apps.erpnext]\nurl = \"u\"\nbranc = \"b\"\n", "unknown key apps.erpnext.branc"},
@@ -109,7 +143,6 @@ func TestUnknownKeys(t *testing.T) {
 			"typo in app layout apps", "pyproject.toml", "[tool.weg.apps.mine]\npaht = \".\"\n",
 			"unknown key tool.weg.apps.mine.paht",
 		},
-		{"unknown table in app layout", "pyproject.toml", "[tool.weg.bench]\nname = \"x\"\n", "unknown key tool.weg.bench"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

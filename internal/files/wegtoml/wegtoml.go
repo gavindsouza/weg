@@ -119,9 +119,25 @@ func Decode(name string, src []byte) (Config, error) {
 		if prefix != "" && dotted != prefix && !strings.HasPrefix(dotted, prefix+".") {
 			continue
 		}
+		if legacyKey(dotted, prefix) {
+			continue
+		}
 		return Config{}, errs.Usage(errs.CodeConfig, fmt.Sprintf("%s: unknown key %s", file, dotted))
 	}
 	return cfg, nil
+}
+
+// legacyKey reports whether dotted, a key outside the schema, belongs to the
+// [bench] table that weg init, weg convert and the new-app template write.
+// It is the one rule for that table: every reader that decodes the whole
+// file skips these keys, in weg.toml at the top level and in a pyproject
+// under prefix. Keys such as benchx are not covered.
+func legacyKey(dotted, prefix string) bool {
+	table := "bench"
+	if prefix != "" {
+		table = prefix + "." + table
+	}
+	return dotted == table || strings.HasPrefix(dotted, table+".")
 }
 
 func parseError(file string, err error) error {
@@ -152,7 +168,8 @@ func Load(path string) (Config, error) {
 // LoadSites reads only the [[sites]] entries of the file at path. Unlike Load
 // it ignores every other table, so a weg.toml that still carries the legacy
 // [bench] table, which weg init and weg convert write, can still name its
-// sites. Unknown keys inside an entry are still errors.
+// sites. Unknown keys inside an entry are still errors. The [bench] rule
+// itself lives in legacyKey.
 func LoadSites(path string) ([]SiteConfig, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {

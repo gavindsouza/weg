@@ -1,0 +1,40 @@
+# pyproject.toml for the shop app.
+
+[project]
+name = "shop"
+version = "0.1.0" # the app's version, not Frappe's
+
+# weg reads only [tool.weg].
+
+[[tool.weg.sites]]
+name = "shop.localhost" # the dev site
+apps = ["shop"]
+default = true
+
+# Developer settings.
+[tool.weg.sites.config]
+developer_mode = 1
+
+[[tool.weg.sites]]
+name = "scratch.localhost"
+
+# Lint settings sit between weg's tables.
+[tool.ruff]
+line-length = 99 # matches black
+
+[tool.weg.frappe]
+version = "15" # bump with weg upgrade
+
+# Apps, local first.
+[tool.weg.apps.shop]
+path = "."
+
+# Payments gateway.
+[tool.weg.apps.payments]
+url = "https://github.com/frappe/payments"
+
+[tool.weg.apps.frappe]
+branch = "version-15" # follows frappe
+
+[build-system]
+requires = ["flit_core >=3.4,<4"]
