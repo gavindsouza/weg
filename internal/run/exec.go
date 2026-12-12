@@ -97,6 +97,14 @@ func run(ctx context.Context, c Cmd, stderr *bytes.Buffer) error {
 		return withRelease(fmt.Errorf("start %s: %w", c.Name, err), release)
 	}
 	err := cmd.Wait()
+	if ctx.Err() != nil {
+		// Wait returns once the leader exits; the rest of the group, such
+		// as the program a wrapper started, may still be shutting down
+		// and holding its locks.
+		if gerr := awaitGroupGone(cmd.Process.Pid); gerr != nil {
+			err = errors.Join(err, gerr)
+		}
+	}
 	var captured []byte
 	if stderr != nil {
 		captured = stderr.Bytes()

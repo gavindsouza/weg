@@ -249,6 +249,35 @@ func TestCancelDuringRun(t *testing.T) {
 	}
 }
 
+// A cancelled Run returns only once the whole group has exited, not just
+// its leader: here the leader dies at once on SIGTERM while a member it
+// started takes a moment to finish, as a program behind a wrapper does.
+func TestCancelWaitsForTheWholeGroup(t *testing.T) {
+	t.Parallel()
+	done := filepath.Join(t.TempDir(), "done")
+	ready := filepath.Join(t.TempDir(), "ready")
+	member := `trap 'sleep 0.5; touch "$1"; exit 0' TERM; touch "$2"; while :; do sleep 0.05; done`
+	c := sh(`sh -c '` + strings.ReplaceAll(member, `'`, `'\''`) + `' member "$0" "$1" & exec sleep 30`)
+	c.Args = append(c.Args, done, ready)
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		for {
+			if _, err := os.Stat(ready); err == nil {
+				cancel()
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	err := Exec{}.Run(ctx, c)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Run = %v, want context.Canceled", err)
+	}
+	if _, serr := os.Stat(done); serr != nil {
+		t.Errorf("Run returned before the group's other member finished: %v", serr)
+	}
+}
+
 func TestStreamEchoes(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder

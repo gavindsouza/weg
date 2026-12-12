@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -112,4 +113,41 @@ func groupError(pgid int, err error) error {
 		return fmt.Errorf("signal process group %d: %w", pgid, ErrGroupGone)
 	}
 	return fmt.Errorf("signal process group %d: %w", pgid, err)
+}
+
+const (
+	// groupGrace bounds each wait for the members of a cancelled group.
+	groupGrace = 5 * time.Second
+	// groupPoll spaces the probes of a group while waiting.
+	groupPoll = 20 * time.Millisecond
+)
+
+// awaitGroupGone waits until group pgid, whose leader a cancelled Run has
+// reaped, has no members left. Members still there after groupGrace get
+// SIGKILL. The group's number is free for reuse only once the group is
+// empty, and the kernel hands pids out in sequence, so the probes do not
+// reach another group within the seconds this waits.
+func awaitGroupGone(pgid int) error {
+	if waitGroupGone(pgid, groupGrace) {
+		return nil
+	}
+	if err := signalGroup(pgid, syscall.SIGKILL); err != nil && !errors.Is(err, ErrGroupGone) {
+		return err
+	}
+	if waitGroupGone(pgid, groupGrace) {
+		return nil
+	}
+	return fmt.Errorf("process group %d still has members after SIGKILL", pgid)
+}
+
+// waitGroupGone reports whether group pgid becomes empty within d.
+func waitGroupGone(pgid int, d time.Duration) bool {
+	for deadline := time.Now().Add(d); ; time.Sleep(groupPoll) {
+		if err := syscall.Kill(-pgid, 0); errors.Is(err, syscall.ESRCH) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+	}
 }
