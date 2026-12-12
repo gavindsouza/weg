@@ -441,6 +441,29 @@ func TestFailedUninstallLeavesConfigAndState(t *testing.T) {
 	}
 }
 
+func TestUninstallAppRemovesAnAppSyncKeptOutsideApps(t *testing.T) {
+	b, r := siteBench(t)
+	// hrms is excluded; insights is no longer listed in [apps] at all.
+	writeFile(t, b.Project.Config, sitesToml+"\n[apps.hrms]\nurl = \"https://github.com/frappe/hrms\"\nexcluded = true\n")
+	if err := state.Update(b.Dir, func(st *state.State) error {
+		st.SiteApps["one.localhost"] = append(st.SiteApps["one.localhost"], "insights", "hrms")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, app := range []string{"insights", "hrms"} {
+		if _, err := UninstallApp(context.Background(), r, b, "one.localhost", app, true, siteOpts(t)); err != nil {
+			t.Fatalf("uninstall %s: %v", app, err)
+		}
+	}
+	if st := loadState(t, b.Dir); !slices.Equal(st.SiteApps["one.localhost"], []string{"erpnext"}) {
+		t.Errorf("state site apps = %v, want only erpnext", st.SiteApps["one.localhost"])
+	}
+	if _, err := UninstallApp(context.Background(), r, b, "two.localhost", "insights", true, siteOpts(t)); err == nil {
+		t.Error("UninstallApp of an app neither weg.toml nor the state knows on the site succeeded")
+	}
+}
+
 func TestInstallAppListsTheAppForTheSite(t *testing.T) {
 	b, r := siteBench(t)
 	if _, err := UninstallApp(context.Background(), r, b, "two.localhost", "erpnext", true, siteOpts(t)); err != nil {

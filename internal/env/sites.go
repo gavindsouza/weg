@@ -272,6 +272,24 @@ func siteApp(b Bench, app string) error {
 	return nil
 }
 
+// removableApp refuses an app that cannot be removed from site by name.
+// An app the state records on the site is removable whatever weg.toml
+// says of it, since sync names that removal for an app taken out of
+// [apps] or marked excluded.
+func removableApp(b Bench, site, app string) error {
+	if app == frappeApp {
+		return siteApp(b, app)
+	}
+	st, err := state.Load(b.Dir)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(st.SiteApps[site], app) {
+		return nil
+	}
+	return siteApp(b, app)
+}
+
 // InstallApp installs app on site. Once Frappe has installed it, weg.toml
 // lists the app for the site, when it lists the site, and the state
 // records that weg installed it.
@@ -314,7 +332,7 @@ func UninstallApp(ctx context.Context, r run.Runner, b Bench, site, app string, 
 	if err := existingSite(b, site); err != nil {
 		return state.Backup{}, err
 	}
-	if err := siteApp(b, app); err != nil {
+	if err := removableApp(b, site, app); err != nil {
 		return state.Backup{}, err
 	}
 	a := &applier{ctx: ctx, r: r, b: b, opts: opts}
