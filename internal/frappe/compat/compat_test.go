@@ -206,3 +206,21 @@ func TestProcessComposePin(t *testing.T) {
 		t.Errorf("ProcessComposePin() = %q, want 1.124.0", got)
 	}
 }
+
+// Node 20 builds after 20.20.1 are marked end of life in nixpkgs and are not
+// in the binary cache, so nodejs@20 compiles Node from source. The v15
+// bench pins the last cached release while the profile still says Node 20.
+func TestDevboxNodeSpec(t *testing.T) {
+	for major, want := range map[int]string{15: "nodejs@20.20.1", 16: "nodejs@24"} {
+		p, err := Lookup(major)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := DevboxPackages(p)[1]; got != want {
+			t.Errorf("DevboxPackages(v%d) node = %q, want %q", major, got, want)
+		}
+	}
+	if p, _ := Lookup(15); p.Node != "20" {
+		t.Errorf("v15 Node = %q, want the major 20", p.Node)
+	}
+}

@@ -10,6 +10,11 @@
 branch = "version-15"
 python = "3.11"
 node = "20"            # engines allow 18+, v15 defaults to 20
+# The devbox spec for Node. nixpkgs marked Node 20 end of life after
+# 20.20.1, and builds of a package marked insecure are not in the binary
+# cache: nodejs@20 resolves to 20.20.2 and compiles Node from source. 20.20.1
+# is the last one the cache holds.
+node_devbox = "20.20.1"
 package_manager = "yarn"
 package_manager_version = "1"
 mariadb = "10.6"
@@ -20,6 +25,7 @@ wkhtmltopdf = "0.12.6"
 branch = "version-16"
 python = "3.14"
 node = "24"
+node_devbox = "24"
 package_manager = "yarn"
 package_manager_version = "1"
 mariadb = "10.11"

@@ -6,7 +6,7 @@ package compat
 func DevboxPackages(p Profile) []string {
 	return []string{
 		devboxNames["python"] + "@" + p.Python,
-		devboxNames["node"] + "@" + p.Node,
+		devboxNames["node"] + "@" + p.NodeDevbox,
 		devboxNames["yarn"] + "@" + p.PackageManagerVersion,
 		devboxNames["mariadb"] + "@" + p.MariaDB,
 		devboxNames["redis"] + "@" + p.Redis,

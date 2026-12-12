@@ -20,10 +20,14 @@ var versionsData string
 
 // Profile is the toolchain for one Frappe major.
 type Profile struct {
-	Major          int    `toml:"-"`
-	Branch         string `toml:"branch"`
-	Python         string `toml:"python"`
-	Node           string `toml:"node"`
+	Major  int    `toml:"-"`
+	Branch string `toml:"branch"`
+	Python string `toml:"python"`
+	Node   string `toml:"node"`
+	// NodeDevbox is the devbox version spec for Node: the major, or a
+	// release pinned where the newest of that major is not in the binary
+	// cache.
+	NodeDevbox     string `toml:"node_devbox"`
 	PackageManager string `toml:"package_manager"`
 	// PackageManagerVersion is the major of the package manager.
 	PackageManagerVersion string `toml:"package_manager_version"`

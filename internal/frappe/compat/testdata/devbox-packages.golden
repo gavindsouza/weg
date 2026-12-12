@@ -1,6 +1,6 @@
 [version-15]
 python@3.11
-nodejs@20
+nodejs@20.20.1
 yarn@1
 mariadb@10.6
 redis@6.2
