@@ -2,6 +2,7 @@ package env
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -57,13 +58,17 @@ func (r DoctorResult) RenderText(w io.Writer, _ bool) error {
 // toolchain checks read from the machine; nil means toolchain.DefaultEnv.
 // Only a start that is no bench layout project is an error.
 func Doctor(ctx context.Context, r run.Runner, start string, tools *toolchain.Env) (DoctorResult, error) {
-	p, err := Find(start)
-	if err != nil {
-		return DoctorResult{}, err
-	}
 	te := toolchain.DefaultEnv()
 	if tools != nil {
 		te = *tools
+	}
+	p, err := Find(start)
+	var ee *errs.Error
+	if errors.As(err, &ee) && ee.Code == errs.CodeNoProject {
+		return doctorToolchain(ctx, r, start, te), nil
+	}
+	if err != nil {
+		return DoctorResult{}, err
 	}
 	lookPath := lookFunc(te.LookPath)
 	var res DoctorResult
@@ -77,13 +82,7 @@ func Doctor(ctx context.Context, r run.Runner, start string, tools *toolchain.En
 	b, cerr := Open(start)
 	add("Config", cerr, "weg.toml is valid")
 	add("Devbox", checkDevbox(p.BenchDir, lookPath), "devbox.json is present and devbox is installed")
-	statuses, terr := toolchain.Check(ctx, r, te)
-	if terr != nil {
-		add("Toolchain", terr, "")
-	}
-	for _, st := range statuses {
-		res.Checks = append(res.Checks, toolCheck(st))
-	}
+	res.Checks = append(res.Checks, toolchainChecks(ctx, r, te)...)
 	if cerr == nil {
 		for _, c := range []struct {
 			name  string
@@ -107,6 +106,37 @@ func Doctor(ctx context.Context, r run.Runner, start string, tools *toolchain.En
 		}
 	}
 	return res, nil
+}
+
+// doctorToolchain is the report outside a project: a Project row that
+// passes and the toolchain rows. It fails only when a tool is missing.
+func doctorToolchain(ctx context.Context, r run.Runner, start string, te toolchain.Env) DoctorResult {
+	res := DoctorResult{Checks: []Check{{
+		Name:    "Project",
+		OK:      true,
+		Message: "no weg project at or above " + start + "; only the toolchain was checked",
+	}}}
+	res.Checks = append(res.Checks, toolchainChecks(ctx, r, te)...)
+	for _, c := range res.Checks {
+		if !c.OK {
+			res.Issues++
+		}
+	}
+	return res
+}
+
+// toolchainChecks is the toolchain's rows, with a Toolchain row when the
+// check itself fails.
+func toolchainChecks(ctx context.Context, r run.Runner, te toolchain.Env) []Check {
+	statuses, err := toolchain.Check(ctx, r, te)
+	var rows []Check
+	if err != nil {
+		rows = append(rows, Check{Name: "Toolchain", Message: err.Error()})
+	}
+	for _, st := range statuses {
+		rows = append(rows, toolCheck(st))
+	}
+	return rows
 }
 
 // toolCheck turns what toolchain found into a doctor row. A missing tool

@@ -45,4 +45,4 @@ The installer may ask for root to create `/nix`, and it edits your shell profile
 | State | `.weg/state.json` is readable |
 | Backups | always; the message is their size |
 
-It exits non-zero when a row fails.
+It exits non-zero when a row fails. Outside a project, on a bare machine too, it checks only the toolchain, so it can say what is missing before `weg new`.

@@ -28,7 +28,8 @@ doctor checks, without changing anything: weg.toml, devbox, the Python
 environment against the one Frappe's version needs, that each app is
 checked out on its branch, that each site exists, the services and their
 recorded process groups, process-compose's version, .weg/state.json and
-the size of the backups.
+the size of the backups. Outside a project doctor checks only the
+toolchain: nix, devbox and uv.
 
 Text prints one line per check, "✓ Name: message" or "✗ Name: message".
 --json prints {"checks": [{"name", "ok", "message"}], "issues": n}; --jq
