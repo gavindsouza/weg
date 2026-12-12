@@ -191,8 +191,6 @@ components:
       - cmd/app/**
       - cmd/log
       - cmd/log/**
-      - cmd/site
-      - cmd/site/**
       - internal/apps
       - internal/apps/**
       - internal/runtime

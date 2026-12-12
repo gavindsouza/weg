@@ -19,7 +19,6 @@ internal/config/        6  legacy config loader, replaced by the typed config pa
 # Phase 10: lifecycle, apps, sites and services move onto the new tree.
 cmd/app/                    10  app commands, rewritten on the new cli root
 cmd/log/                    10  log commands, rewritten on the new cli root
-cmd/site/                   10  site commands, rewritten on the new cli root
 internal/apps/              10  app management, replaced by the new apps package
 internal/runtime/           10  runtime detection, replaced by the run and compat layers
 internal/state/             10  state file handling, replaced by the new state package

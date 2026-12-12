@@ -226,7 +226,6 @@ linters:
       - ^internal/config/
       - ^cmd/app/
       - ^cmd/log/
-      - ^cmd/site/
       - ^internal/apps/
       - ^internal/runtime/
       - ^internal/state/
@@ -293,7 +292,6 @@ formatters:
       - ^internal/config/
       - ^cmd/app/
       - ^cmd/log/
-      - ^cmd/site/
       - ^internal/apps/
       - ^internal/runtime/
       - ^internal/state/
