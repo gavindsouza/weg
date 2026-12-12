@@ -20,7 +20,6 @@ import (
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/prompt"
 
-	"github.com/gavindsouza/weg/cmd/app"
 	"github.com/spf13/cobra"
 )
 
@@ -149,6 +148,7 @@ func Root(f *cmdutil.Factory) *cobra.Command {
 
 		for _, c := range []*cobra.Command{
 			clienv.NewCmdSync(f, nil),
+			clienv.NewCmdDoctor(f, nil),
 			cliservices.NewCmdStart(f, nil),
 			cliservices.NewCmdStop(f, nil),
 			cliservices.NewCmdRestart(f, nil),
@@ -156,6 +156,13 @@ func Root(f *cmdutil.Factory) *cobra.Command {
 			cliservices.NewCmdLogs(f, nil),
 		} {
 			c.GroupID = groupDailyDev
+			rootCmd.AddCommand(c)
+		}
+		for _, c := range []*cobra.Command{
+			clienv.NewCmdAdd(f, nil),
+			clienv.NewCmdRemove(f, nil),
+		} {
+			c.GroupID = groupApps
 			rootCmd.AddCommand(c)
 		}
 	})
@@ -176,9 +183,6 @@ func init() {
 	// Mark quiet and log-level as mutually exclusive with each other
 	// (verbose count is handled differently)
 
-	// Add subcommand groups
-	rootCmd.AddCommand(app.AppCmd)
-
 	// Group commands in the root help output
 	rootCmd.AddGroup(
 		&cobra.Group{ID: groupGettingStarted, Title: "Getting Started:"},
@@ -194,8 +198,7 @@ func init() {
 		cmds []*cobra.Command
 	}{
 		{groupGettingStarted, []*cobra.Command{newCmd, initCmd, bootstrapCmd}},
-		{groupDailyDev, []*cobra.Command{testCmd, doctorCmd}},
-		{groupApps, []*cobra.Command{addCmd, removeCmd, app.AppCmd}},
+		{groupDailyDev, []*cobra.Command{testCmd}},
 		{groupWegItself, []*cobra.Command{selfCmd, versionCmd, convertCmd}},
 	} {
 		for _, c := range gc.cmds {

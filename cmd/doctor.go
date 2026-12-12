@@ -37,10 +37,6 @@ Exits non-zero if any check fails, so it can gate scripts and CI.`,
 	SilenceUsage:  true,
 }
 
-func init() {
-	rootCmd.AddCommand(doctorCmd)
-}
-
 type checkResult struct {
 	name    string
 	ok      bool

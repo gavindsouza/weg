@@ -81,7 +81,6 @@ func TestGolden_Help(t *testing.T) {
 		// Root
 		{"root-help", nil},
 		// Command trees
-		{"app-help", []string{"app"}},
 		{"bench-help", []string{"bench"}},
 		{"db-help", []string{"db"}},
 		{"doc-help", []string{"doc"}},

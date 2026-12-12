@@ -28,10 +28,6 @@ Examples:
 	RunE: runRemove,
 }
 
-func init() {
-	rootCmd.AddCommand(removeCmd)
-}
-
 func runRemove(cmd *cobra.Command, args []string) error {
 	path := "."
 	absPath, err := filepath.Abs(path)

@@ -1,0 +1,94 @@
+# remove refuses an app a site still has, naming the command that removes it
+# from each site, and a checkout with uncommitted changes, both with exit 3
+# and nothing changed. Off a terminal it needs --yes. Once no site has the
+# app it deletes the checkout and the table, and weg forgets the app.
+chmod 755 bench/env/bin/python
+chmod 755 bench/.devbox/nix/profile/default/bin/mariadb-admin
+exec git init -q -b version-15 upstream
+exec git -C upstream add .
+exec git -C upstream commit -q -m upstream
+exec git init -q -b main shop
+exec git -C shop add .
+exec git -C shop commit -q -m shop
+cd bench
+exits 0 weg sync
+exits 0 weg stop
+cp weg.toml weg.toml.before
+
+exits 3 weg remove shop --yes
+! stdout .
+stderr 'weg site uninstall-app site1\.localhost shop'
+cmp weg.toml weg.toml.before
+exists apps/shop/hooks.py
+
+exits 0 weg site uninstall-app site1.localhost shop --no-backup --destroy
+exits 3 weg remove shop
+! stdout .
+stderr '\-\-yes'
+exists apps/shop/hooks.py
+
+exec sh -c 'echo scratch > apps/shop/untracked.txt'
+exits 3 weg remove shop --yes
+stderr 'uncommitted'
+exists apps/shop/hooks.py
+rm apps/shop/untracked.txt
+
+exits 2 weg remove frappe --yes
+exits 0 weg remove shop --yes
+! stdout .
+stderr 'Removed shop'
+! exists apps/shop
+! grep 'shop' weg.toml
+! grep 'shop' sites/apps.txt
+! grep 'shop' .weg/state.json
+grep '^\[bench\]' weg.toml
+
+exits 0 weg sync
+! stdout .
+exits 0 weg stop
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+# Frappe itself.
+[apps.frappe]
+url = "../upstream"
+branch = "version-15"
+
+[apps.shop]
+url = "../shop"
+branch = "main"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe", "shop"]
+-- upstream/frappe/__init__.py --
+__version__ = "15.0.0"
+-- upstream/package.json --
+{"name": "frappe"}
+-- bench/env/pyvenv.cfg --
+home = /usr/bin
+version = 3.11.0
+-- bench/env/bin/python --
+#!/bin/sh
+case "$WEG_FRAPPE_ARGV" in
+*'"new-site"'*)
+  rest=${WEG_FRAPPE_ARGV#*'"new-site","'}
+  site=${rest%%'"'*}
+  mkdir -p "sites/$site"
+  printf '{"db_name": "_fake"}\n' >"sites/$site/site_config.json"
+  ;;
+esac
+exit 0
+-- bench/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0
+-- bench/sites/assets/.keep --
+-- shop/hooks.py --
+app_name = "shop"

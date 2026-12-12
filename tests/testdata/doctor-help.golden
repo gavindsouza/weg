@@ -1,23 +1,27 @@
-Diagnose common issues with your weg environment.
+Check the bench and say what is wrong.
 
-Checks:
-  - devbox installation and configuration
-  - Required services (mariadb, redis)
-  - Site configuration
-  - Asset symlinks
-  - Python environment
+doctor checks, without changing anything: weg.toml, devbox, the Python
+environment against the one Frappe's version needs, that each app is
+checked out on its branch, that each site exists, the services and their
+recorded process groups, process-compose's version, .weg/state.json and
+the size of the backups.
+
+Text prints one line per check, "✓ Name: message" or "✗ Name: message".
+--json prints {"checks": [{"name", "ok", "message"}], "issues": n}; --jq
+filters it. The report goes to stdout. With any failed check doctor exits 1.
 
 Examples:
-  weg doctor       # Run all checks in current project
-  weg doctor -v    # Run with verbose output
-
-Exits non-zero if any check fails, so it can gate scripts and CI.
+  weg doctor
+  weg doctor --json
+  weg doctor --jq '.checks[] | select(.ok | not) | .name'
 
 Usage:
   weg doctor [flags]
 
 Flags:
-  -h, --help   help for doctor
+  -h, --help        help for doctor
+      --jq string   Filter the JSON report with a jq expression (implies --json)
+      --json        Print the checks as JSON
 
 Global Flags:
   -C, --chdir string              Run as if weg was started in <path>

@@ -1,0 +1,112 @@
+package env
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gavindsouza/weg/internal/files/state"
+	"github.com/gavindsouza/weg/internal/run"
+)
+
+func found(string) (string, error)    { return "/bin/devbox", nil }
+func notFound(string) (string, error) { return "", errors.New("not found") }
+
+func checkOf(t *testing.T, r DoctorResult, name string) Check {
+	t.Helper()
+	for _, c := range r.Checks {
+		if c.Name == name {
+			return c
+		}
+	}
+	t.Fatalf("no check %s in %+v", name, r.Checks)
+	return Check{}
+}
+
+func TestDoctorPassesOnAHealthyBench(t *testing.T) {
+	b, _ := newBench(t, appsToml)
+	gitApp(t, b.appDir("frappe"), "version-15")
+	gitApp(t, b.appDir("shop"), "main")
+	writeFile(t, filepath.Join(b.Dir, "devbox.json"), "{}")
+	writeFile(t, filepath.Join(b.Dir, "env", "bin", "python"), "")
+	writeFile(t, filepath.Join(b.Dir, "env", "pyvenv.cfg"), "version = 3.11.9\n")
+	writeJSON(t, b.siteConfigPath("one.localhost"), map[string]any{})
+	writeFile(t, filepath.Join(b.Dir, ".weg", "backups", "one.localhost", "x", "db.sql.gz"), strings.Repeat("x", 2048))
+	res, err := Doctor(context.Background(), &run.Fake{}, b.Dir, found)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Issues != 0 {
+		t.Fatalf("issues = %d: %+v", res.Issues, res.Checks)
+	}
+	want := []string{"Config", "Devbox", "Environment", "Apps", "Sites", "Services", "process-compose", "State", "Backups"}
+	for i, c := range res.Checks {
+		if c.Name != want[i] {
+			t.Errorf("check %d = %s, want %s", i, c.Name, want[i])
+		}
+	}
+	if c := checkOf(t, res, "Services"); c.Message != "not running" {
+		t.Errorf("Services = %+v", c)
+	}
+}
+
+func TestDoctorReportsEachFailure(t *testing.T) {
+	b, _ := newBench(t, appsToml)
+	gitApp(t, b.appDir("frappe"), "version-15")
+	gitApp(t, b.appDir("shop"), "develop")
+	writeFile(t, filepath.Join(b.Dir, "env", "bin", "python"), "")
+	writeFile(t, filepath.Join(b.Dir, "env", "pyvenv.cfg"), "version = 3.10.1\n")
+	err := state.Update(b.Dir, func(st *state.State) error {
+		st.VersionChange = &state.VersionChange{From: "15", To: "16", Done: []string{"backup"}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Doctor(context.Background(), &run.Fake{}, b.Dir, notFound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"Devbox":      "devbox.json is missing",
+		"Environment": "Python 3.10",
+		"Apps":        "apps/shop is on develop, not main",
+		"Sites":       "one.localhost",
+		"State":       "from v15 to v16",
+	} {
+		c := checkOf(t, res, name)
+		if c.OK || !strings.Contains(c.Message, want) {
+			t.Errorf("%s = %+v, want a failure holding %q", name, c, want)
+		}
+	}
+	if res.Issues != 5 {
+		t.Errorf("issues = %d, want 5", res.Issues)
+	}
+	var sb strings.Builder
+	if err := res.RenderText(&sb, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sb.String(), "✗ Devbox: devbox.json is missing") || !strings.Contains(sb.String(), "✓ Config: ") {
+		t.Errorf("text:\n%s", sb.String())
+	}
+}
+
+func TestDoctorWithABrokenConfigStillChecksTheRest(t *testing.T) {
+	b, _ := newBench(t, appsToml)
+	writeFile(t, b.Project.Config, "[frappe\n")
+	res, err := Doctor(context.Background(), &run.Fake{}, b.Dir, found)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := checkOf(t, res, "Config"); c.OK {
+		t.Errorf("Config = %+v", c)
+	}
+	for _, c := range res.Checks {
+		if c.Name == "Apps" || c.Name == "Sites" || c.Name == "Environment" {
+			t.Errorf("%s ran without a config", c.Name)
+		}
+	}
+	checkOf(t, res, "Services")
+}

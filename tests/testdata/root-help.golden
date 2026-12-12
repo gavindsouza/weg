@@ -20,7 +20,7 @@ Getting Started:
   new         Create a new Frappe app
 
 Daily Development:
-  doctor      Check environment health
+  doctor      Check the bench and report what is wrong
   logs        Show the logs of development services
   restart     Restart development services
   start       Start development services
@@ -38,9 +38,8 @@ Site & Data:
   site        Manage the sites of the bench
 
 Apps:
-  add         Add an app to the project
-  app         Manage Frappe apps
-  remove      Remove an app from the project
+  add         Add an app to weg.toml and sync it
+  remove      Remove an app from the bench
 
 Deployment:
   bench       Run Frappe's bench commands

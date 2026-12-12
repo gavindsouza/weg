@@ -1,5 +1,5 @@
 // Package env holds the commands that reconcile a bench with its
-// weg.toml: sync.
+// weg.toml: sync, add, remove and doctor.
 package env
 
 import (
