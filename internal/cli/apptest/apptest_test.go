@@ -189,6 +189,30 @@ func TestExitStatusPassesThroughAndServicesStop(t *testing.T) {
 	}
 }
 
+// Frappe 15's run-tests exits 0 after a failed test unless CI is set, so
+// the launch sets it last, over whatever the caller exported.
+func TestRunTestsGetsCISoFrappe15ExitsWithTheResult(t *testing.T) {
+	t.Setenv("CI", "")
+	t.Chdir(newBenchLayout(t, `{"allow_tests": 1}`))
+	h := &harness{}
+	if err := h.run(t, 0, "--app", "my_app"); err != nil {
+		t.Fatal(err)
+	}
+	calls := h.fake.Calls()
+	if len(calls) != 1 {
+		t.Fatalf("calls: %d", len(calls))
+	}
+	ci := "unset"
+	for _, kv := range calls[0].Env {
+		if v, ok := strings.CutPrefix(kv, "CI="); ok {
+			ci = v
+		}
+	}
+	if ci != "1" {
+		t.Errorf("CI in the run-tests launch = %q, want 1", ci)
+	}
+}
+
 func TestBenchLayoutPicksTheAppHoldingTheCwd(t *testing.T) {
 	root := newBenchLayout(t, `{"db_name": "x"}`)
 	t.Chdir(filepath.Join(root, "apps", "my-app", "my_app"))

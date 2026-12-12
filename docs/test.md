@@ -27,7 +27,7 @@ Arguments after `--` go to `run-tests` unchanged.
 
 ## Output and exit code
 
-The test output goes to stderr. weg exits with the test run's own status, so a failing test fails weg; Ctrl-C exits 130. Stdout stays empty unless `--json` asks for `{"app", "site", "frappe", "exit_code", "passed"}`.
+The test output goes to stderr. weg exits with the test run's own status, so a failing test fails weg; Ctrl-C exits 130. weg sets `CI=1` for the run, because Frappe 15's `run-tests` exits 0 after failed tests without it. Stdout stays empty unless `--json` asks for `{"app", "site", "frappe", "exit_code", "passed"}`.
 
 ## Site and services
 

@@ -213,6 +213,11 @@ func (o *TestOptions) runSuite(ctx context.Context, b env.Bench, app, site strin
 	if err != nil {
 		return err
 	}
+	// Frappe 15's run-tests exits 0 after failed tests unless CI is set
+	// (frappe/commands/utils.py on version-15); 16 exits 1 either way. In
+	// both, run-tests reads CI otherwise only to skip the allow_tests check
+	// that allowTests has already passed. The last CI in Env wins.
+	cmd.Env = append(cmd.Env, "CI=1")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = o.IO.In, o.IO.ErrOut, o.IO.ErrOut
 	cmd.Foreground = true
 	return frappe.ExitStatus(o.Runner.Run(ctx, cmd))
