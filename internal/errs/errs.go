@@ -134,6 +134,9 @@ const (
 	// CodeLegacyState is a .weg/state.json the legacy engine wrote, which
 	// this weg cannot read (exit 1). weg init records the bench again.
 	CodeLegacyState = "legacy_state"
+	// CodeChecksumMismatch is a download whose sha256 is not the one weg
+	// pins for it (exit 1). Nothing from it was written.
+	CodeChecksumMismatch = "checksum_mismatch"
 )
 
 // Error is a failure with a stable code and an exit status.
