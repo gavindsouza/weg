@@ -2,6 +2,13 @@
 # file (one SLSA build provenance attestation naming every archive), checks
 # the archives against both, and only then publishes the draft. Any failure
 # leaves the release a draft. See docs/adr/0018-attest-release-checksums.md.
+#
+# Two jobs, so the full check (tests, linters, vulnerability scan, docs
+# build: a lot of third-party code) never runs while the write and signing
+# permissions are held. The release job checks out the same tagged commit
+# again, refuses to go on if it differs from the commit the check job
+# tested, and builds from source: nothing passes between the jobs but that
+# commit id.
 name: Release
 
 on:
@@ -16,10 +23,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: release
+  check:
+    name: check
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Commit
+        id: commit
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          github_access_token: ${{ github.token }}
+
+      - name: Check
+        run: nix develop -c make check
+
+  release:
+    name: release
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: write # create the draft release and upload its assets
       id-token: write # the OIDC token that signs the attestation
@@ -30,12 +63,24 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Same commit as the check
+        env:
+          CHECKED: ${{ needs.check.outputs.commit }}
+        run: |
+          head=$(git rev-parse HEAD)
+          if [ -z "$CHECKED" ] || [ "$head" != "$CHECKED" ]; then
+            echo "::error::checked out $head, but the check job tested '$CHECKED'"
+            exit 1
+          fi
+
+      # install-nix-action writes the job's token into /etc/nix/nix.conf
+      # whether or not github_access_token is set, so it cannot be limited
+      # to one step. Every later step is either a line of shell written
+      # here or a publish step that is handed the same token anyway; no
+      # step in this job runs the check.
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
         with:
           github_access_token: ${{ github.token }}
-
-      - name: Check
-        run: nix develop -c make check
 
       - name: Version
         id: version
