@@ -52,7 +52,7 @@ jobs:
     name: release
     needs: check
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: write # create the draft release and upload its assets
       id-token: write # the OIDC token that signs the attestation
