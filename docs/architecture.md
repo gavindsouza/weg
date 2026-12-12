@@ -1,6 +1,6 @@
 # Architecture
 
-For contributors. [AGENTS.md](../AGENTS.md) holds the rules every change must keep, and [the decision records](adr/README.md) say why. This page says how the pieces fit.
+For contributors. [AGENTS.md](https://github.com/gavindsouza/weg/blob/main/AGENTS.md) holds the rules every change must keep, and [the decision records](adr/README.md) say why. This page says how the pieces fit.
 
 ## Layers
 

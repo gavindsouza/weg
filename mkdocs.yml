@@ -1,0 +1,81 @@
+# The documentation site, built from docs/ by `make docs-site`.
+# Strict: a broken internal link or anchor fails the build.
+# See docs/adr/0029-build-the-docs-site-with-material-for-mkdocs.md.
+site_name: weg
+site_description: Git history for a Frappe site's customisations, and reproducible v15 and v16 environments.
+site_url: https://gavindsouza.github.io/weg/
+repo_url: https://github.com/gavindsouza/weg
+repo_name: gavindsouza/weg
+edit_uri: blob/main/docs/
+docs_dir: docs
+
+strict: true
+validation:
+  omitted_files: warn
+  absolute_links: info
+  unrecognized_links: warn
+  anchors: warn
+
+exclude_docs: |
+  adr/adr-template.md
+
+# Each record is reached from the index in adr/README.md, not the nav.
+not_in_nav: |
+  /adr/[0-9][0-9][0-9][0-9]-*.md
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - content.code.copy
+    - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  # GitHub-style anchors, so a heading link works on GitHub and on the site.
+  - toc:
+      permalink: true
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.details
+
+nav:
+  - Home: index.md
+  - getting-started.md
+  - concepts.md
+  - Remote sites:
+      - remote.md
+      - push.md
+      - credentials.md
+  - Local environment:
+      - local.md
+      - services.md
+      - sites.md
+      - version-change.md
+      - test.md
+      - toolchain.md
+  - shell.md
+  - Reference:
+      - reference/commands.md
+      - CLI_CONVENTIONS.md
+  - Contributing:
+      - architecture.md
+      - maintainers/github-settings.md
+      - Contributing guide: https://github.com/gavindsouza/weg/blob/main/CONTRIBUTING.md
+  - Decisions: adr/README.md

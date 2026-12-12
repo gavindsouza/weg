@@ -32,4 +32,5 @@ Decisions are recorded as MADR 4.0.0 files in this directory. To add one, copy `
 | [Test against several Frappe versions in kept benches](0026-test-against-several-frappe-versions-in-kept-benches.md) | accepted |
 | [App layout and project creation](0027-app-layout-and-project-creation.md) | accepted; supersedes item 8 of 0025 |
 | [One root for the global contract](0028-one-root-for-the-global-contract.md) | accepted; supersedes item 5 of 0025, amends 0006 |
+| [Build the docs site with Material for MkDocs](0029-build-the-docs-site-with-material-for-mkdocs.md) | accepted |
 | [Check update provenance with gh](0030-check-update-provenance-with-gh.md) | accepted; amends items 3 and 5 of 0018 |

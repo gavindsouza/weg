@@ -44,7 +44,7 @@
             process-compose
             jq
             ruff
-            (python3.withPackages (ps: [ ps.pytest ]))
+            (python3.withPackages (ps: [ ps.pytest ps.mkdocs-material ]))
             gnumake
             git
             goreleaser

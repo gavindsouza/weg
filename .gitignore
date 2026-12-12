@@ -48,3 +48,7 @@ Thumbs.db
 
 # Release snapshots
 /dist/
+
+# Documentation site builds
+/site/
+/_site/

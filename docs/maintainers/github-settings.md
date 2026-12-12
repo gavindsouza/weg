@@ -16,6 +16,7 @@ hand, from the web UI or with the `gh api` calls at the end of this page.
 | Workflow token | Read-only by default; Actions may not create or approve pull requests |
 | Dependency updates | Renovate app on this repository only; Dependabot version updates off, Dependabot alerts on |
 | macOS job | Not a required check |
+| Pages | Source GitHub Actions; `github-pages` environment deploys from `v*` tags |
 
 ## Why two rulesets
 
@@ -109,6 +110,18 @@ Settings, Actions, General:
 - Dependabot version updates are off: `.github/dependabot.yml` was removed
   when Renovate took over. Settings, Code security: keep **Dependabot
   alerts** on.
+
+## Documentation site
+
+`.github/workflows/pages.yml` builds the site on pull requests and deploys
+it on a manual run or a `v*` tag, but only once Pages is enabled:
+
+- Settings, Pages: set **Source** to **GitHub Actions**.
+- Settings, Environments, `github-pages`: under **Deployment branches and
+  tags**, add a tag rule for `v*` so a tag's run can deploy. A manual run
+  from the default branch is allowed by default.
+
+The site then lives at <https://gavindsouza.github.io/weg/>.
 
 ## Loosening a gate on purpose
 

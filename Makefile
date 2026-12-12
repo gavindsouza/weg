@@ -7,11 +7,11 @@ SHELL := bash
 .SHELLFLAGS := -euo pipefail -c
 
 BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)
-TOOLS := go gofmt golangci-lint go-arch-lint deadcode govulncheck shellcheck actionlint zizmor yq jq python3 ruff goreleaser
+TOOLS := go gofmt golangci-lint go-arch-lint deadcode govulncheck shellcheck actionlint zizmor yq jq python3 ruff goreleaser mkdocs
 
-.PHONY: check check-fast tools fmt fmt-check vet lint workflows release-config lint-changed arch legacy deadcode confinement gates test test-short build vuln helper snapshot docs
+.PHONY: check check-fast tools fmt fmt-check vet lint workflows release-config lint-changed arch legacy deadcode confinement gates test test-short build vuln helper snapshot docs docs-site
 
-check: tools fmt-check vet lint workflows release-config arch legacy deadcode confinement gates helper test build vuln
+check: tools fmt-check vet lint workflows release-config arch legacy deadcode confinement gates helper docs-site test build vuln
 
 check-fast: tools fmt-check lint-changed arch helper test-short
 
@@ -83,6 +83,17 @@ test:
 # while the committed reference is stale.
 docs:
 	go test ./internal/cli/root -run '^TestCommandReference$$' -count=1 -args -update-reference
+
+# Builds the documentation site from docs/ with mkdocs.yml. Strict mode
+# fails on a broken internal link or anchor. SITE_DIR keeps the output;
+# without it the site goes to a temporary directory that is removed.
+# No --quiet: in mkdocs 1.6 it also hides the warnings strict mode counts,
+# so a broken link would pass.
+SITE_DIR ?=
+docs-site:
+	@out="$(SITE_DIR)"; \
+	if [ -z "$$out" ]; then out="$$(mktemp -d)"; trap 'rm -rf -- "$$out"' EXIT; fi; \
+	NO_MKDOCS_2_WARNING=1 PYTHONDONTWRITEBYTECODE=1 mkdocs build --strict --site-dir "$$out"
 
 test-short:
 	go test -short -count=1 ./...
