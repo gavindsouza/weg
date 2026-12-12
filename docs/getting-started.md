@@ -6,7 +6,7 @@ This page takes you from nothing to a running Frappe project: what to install, h
 
 You install `git`, `curl` and Nix. weg does the rest.
 
-* `git` and `curl` come from your system's package manager.
+* `git` and `curl` come from your system's package manager, with the CA certificates curl needs. The Nix installer also needs `xz` to unpack its archive (`xz-utils` on Debian).
 * Nix is the one tool weg never installs: its installer may ask for root and edits your shell profiles itself. When Nix is missing, weg refuses before it writes anything and prints the command ([the toolchain page](toolchain.md) quotes it).
 * devbox and uv weg installs itself, pinned and checksum-verified, into its own directory under your home, after asking on a terminal or under `--yes`.
 
