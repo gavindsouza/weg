@@ -18,13 +18,14 @@ import (
 // process environment and clock. Chatter allows everything until the root
 // command replaces it with one that reads its own flags.
 func NewFactory() *cmdutil.Factory {
+	info := build.Current()
 	return &cmdutil.Factory{
 		IOStreams: iostreams.System(),
 		Runner:    run.Exec{},
 		Profile:   compat.Lookup,
-		Version:   build.Version,
-		Commit:    build.Commit,
-		BuildDate: build.Date,
+		Version:   info.Version,
+		Commit:    info.Commit,
+		BuildDate: info.Date,
 		Getenv:    os.Getenv,
 		Now:       time.Now,
 		Chatter:   func() cmdutil.Chatter { return cmdutil.Chatter{} },

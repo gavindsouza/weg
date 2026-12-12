@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
+	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/iostreams"
 	"github.com/gavindsouza/weg/internal/result"
 )
@@ -46,8 +47,10 @@ func (v VersionInfo) RenderText(w io.Writer, _ bool) error {
 		b.WriteString("built: " + v.BuildDate + "\n")
 	}
 	b.WriteString("go: " + v.GoVersion + "\nplatform: " + v.Platform + "\n")
-	_, err := io.WriteString(w, b.String())
-	return err //nolint:wrapcheck // reason: result.Write wraps it as write_output
+	if _, err := io.WriteString(w, b.String()); err != nil {
+		return errs.Failure(errs.CodeFailure, "write the version", err)
+	}
+	return nil
 }
 
 const versionLong = `Show the version of weg.

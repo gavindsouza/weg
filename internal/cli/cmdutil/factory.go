@@ -18,8 +18,8 @@ type Factory struct {
 	Runner    run.Runner
 	Profile   func(major int) (compat.Profile, error)
 	Version   string
-	// Commit and BuildDate are what the release build stamped; empty when
-	// it stamped nothing.
+	// Commit and BuildDate are stamped by the release build or read from
+	// Go's build info; empty when unknown.
 	Commit    string
 	BuildDate string
 	// Getenv reads the environment, so a test can hand a command its own.
