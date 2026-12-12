@@ -141,6 +141,21 @@ const (
 	// Nix, devbox or uv, is not installed and weg was not allowed to, or
 	// cannot, install it. The message names the command that installs it.
 	CodeMissingTool = "missing_tool"
+	// CodeNotReleaseBuild is a refusal (exit 3): weg self update replaces
+	// only a release build, and this weg was built from source. The hint
+	// names go install.
+	CodeNotReleaseBuild = "not_release_build"
+	// CodeManagedInstall is a refusal (exit 3): Nix or a package manager
+	// installed this weg, so weg self update leaves it to that tool. The
+	// hint names the command that updates it.
+	CodeManagedInstall = "managed_install"
+	// CodeNotWritable is a refusal (exit 3): the directory that holds weg
+	// cannot be written, so weg self update cannot replace it.
+	CodeNotWritable = "not_writable"
+	// CodeAttestationFailed is a release whose build provenance attestation
+	// gh rejected, or could not check when it was required (exit 1).
+	// Nothing was replaced.
+	CodeAttestationFailed = "attestation_failed"
 )
 
 // Error is a failure with a stable code and an exit status.

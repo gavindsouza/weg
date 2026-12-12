@@ -4,7 +4,7 @@
 #   1  run, result, remote/progress
 #   2  project, creds, files/*
 #   3  frappe, remote/site, remote/gitx
-#   4  remote/export, frappe/target, services, toolchain, scaffold
+#   4  remote/export, frappe/target, services, toolchain, selfupdate, scaffold
 #   5  remote/history, remote/sitebranch
 #   6  remote/pull, remote/push, env
 #   7  cli/cmdutil, cli/root, cli/version, cli/self, cli/*
@@ -171,10 +171,10 @@ components:
   services:
     in: internal/services
 
-  # Finds devbox, uv and Nix, and installs pinned devbox and uv into weg's
-  # own prefix. One of the packages allowed net/http.
+  # Installs pinned devbox and uv, and replaces weg itself with a verified
+  # release. One of the packages allowed net/http.
   toolchain:
-    in: internal/toolchain
+    in: [internal/toolchain, internal/selfupdate]
 
   # Renders new projects and the [tool.weg] block from embedded templates.
   scaffold:
