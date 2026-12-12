@@ -39,12 +39,30 @@ var devboxNames = mustDecodeDevbox(versionsData)
 
 var profiles = mustDecode(versionsData)
 
+var tools = mustDecodeTools(versionsData)
+
+func mustDecodeTools(data string) map[string]string {
+	var raw struct {
+		Tools map[string]string `toml:"tools"`
+	}
+	if _, err := toml.Decode(data, &raw); err != nil {
+		panic("compat: embedded versions.toml is invalid: " + err.Error())
+	}
+	return raw.Tools
+}
+
+// ProcessComposePin returns the process-compose version every bench pins.
+func ProcessComposePin() string {
+	return tools["process_compose"]
+}
+
 // decode parses the versions table into profiles keyed by major.
 func decode(data string) (map[int]Profile, error) {
 	var raw struct {
 		Frappe   map[string]Profile `toml:"frappe"`
 		Devbox   map[string]string  `toml:"devbox"`
 		Features map[string]string  `toml:"features"`
+		Tools    map[string]string  `toml:"tools"`
 	}
 	md, err := toml.Decode(data, &raw)
 	if err != nil {

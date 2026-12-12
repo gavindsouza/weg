@@ -44,7 +44,7 @@ func TestLoadRejectsUnknownKeys(t *testing.T) {
 		content string
 		want    string
 	}{
-		{"top level", `{"version": 1, "apps": {}}`, `unknown field "apps"`},
+		{"top level", `{"version": 1, "config_hash": {}}`, `unknown field "config_hash"`},
 		{
 			"nested", `{"version": 1, "version_change": {"from": "15", "to": "16", "steps": []}}`,
 			`unknown field "steps"`,
@@ -77,14 +77,29 @@ func TestLoadRejectsUnknownKeys(t *testing.T) {
 func TestUpdateRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	want := &State{
-		Version: 1,
-		Sites:   []string{"a.localhost"},
+		Version:  1,
+		Frappe:   "15",
+		Sites:    []string{"a.localhost"},
+		Apps:     []string{"erpnext"},
+		SiteApps: map[string][]string{"a.localhost": {"erpnext"}},
+		Env: &Env{
+			Python:        "3.11",
+			Installed:     map[string]string{"frappe": "abc"},
+			NodeInstalled: map[string]string{"frappe": "abc"},
+			Built:         map[string]string{"frappe": "abc"},
+		},
 		VersionChange: &VersionChange{
-			From:    "15",
-			To:      "16",
-			Done:    []string{"backup"},
-			Backups: map[string]string{"a.localhost": "/backups/a.sql.gz"},
-			Apps:    map[string]AppRef{"erpnext": {Branch: "version-15", Commit: "abc123"}},
+			From: "15",
+			To:   "16",
+			Done: []string{"backup"},
+			Backups: map[string]Backup{"a.localhost": {
+				Dir: "/backups/a.localhost", Database: "db.sql.gz", PublicFiles: "public.tar",
+				PrivateFiles: "private.tar", SiteConfig: "site_config.json",
+			}},
+			Apps:              map[string]AppRef{"erpnext": {Branch: "version-15", Commit: "abc123"}},
+			FlowServerExisted: true,
+			AwaitingRestore:   []string{"a.localhost"},
+			Completed:         true,
 		},
 	}
 	if err := Update(dir, func(s *State) error { *s = *want; return nil }); err != nil {
@@ -143,4 +158,41 @@ func TestUpdateHoldsTheLock(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The lock lives under .weg/run, outside the tracked paths.
+func TestUpdateLockOutsideTrackedPaths(t *testing.T) {
+	dir := t.TempDir()
+	if err := Update(dir, func(s *State) error { s.Frappe = "15"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".weg", "state.lock")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf(".weg/state.lock exists after Update (err = %v)", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".weg", "run", "state.lock")); err != nil {
+		t.Errorf(".weg/run/state.lock: %v", err)
+	}
+}
+
+func TestForget(t *testing.T) {
+	s := &State{
+		Sites:    []string{"a", "b"},
+		Apps:     []string{"erpnext", "hrms"},
+		SiteApps: map[string][]string{"a": {"erpnext", "hrms"}, "b": {"hrms"}},
+		Env: &Env{
+			Installed: map[string]string{"erpnext": "1", "hrms": "2"},
+			Built:     map[string]string{"hrms": "2"},
+		},
+	}
+	s.ForgetSite("a")
+	if !reflect.DeepEqual(s.Sites, []string{"b"}) || !reflect.DeepEqual(s.SiteApps, map[string][]string{"b": {"hrms"}}) {
+		t.Errorf("after ForgetSite: %+v", s)
+	}
+	s.ForgetApp("hrms")
+	if !reflect.DeepEqual(s.Apps, []string{"erpnext"}) || s.SiteApps != nil ||
+		!reflect.DeepEqual(s.Env.Installed, map[string]string{"erpnext": "1"}) || len(s.Env.Built) != 0 {
+		t.Errorf("after ForgetApp: %+v env %+v", s, s.Env)
+	}
+	s.ForgetSite("missing")
+	s.ForgetApp("missing")
 }

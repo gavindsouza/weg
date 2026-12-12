@@ -5,6 +5,8 @@ yarn@1
 mariadb@10.6
 redis@6.2
 wkhtmltopdf-bin@0.12.6
+process-compose@1.124.0
+uv@latest
 [version-16]
 python@3.14
 nodejs@24
@@ -12,3 +14,5 @@ yarn@1
 mariadb@10.11
 redis@7
 wkhtmltopdf-bin@0.12.6
+process-compose@1.124.0
+uv@latest

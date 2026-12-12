@@ -42,3 +42,11 @@ yarn = "yarn"
 mariadb = "mariadb"
 redis = "redis"
 wkhtmltopdf = "wkhtmltopdf-bin"
+process-compose = "process-compose"
+uv = "uv"
+
+# Versions of the tools every bench gets whatever its Frappe major. The
+# process-compose pin is the one ADR 0016 tested; uv has always been unpinned.
+[tools]
+process_compose = "1.124.0"
+uv = "latest"
