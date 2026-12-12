@@ -22,6 +22,10 @@ func TestSemverCompare(t *testing.T) {
 		{"2.0.0-beta.2", "2.0.0-beta.11", -1},
 		{"2.0.0-beta.11", "2.0.0-rc.1", -1},
 		{"0.0.1-alpha.9", "0.0.1-alpha.10", -1},
+		{"0.1.0", "0.0.1-alpha.10", 1},
+		{"0.0.1-alpha.10", "0.1.0", -1},
+		{"0.1.0-rc.1", "0.1.0", -1},
+		{"0.1.0", "0.1.0-rc.1", 1},
 		{"2.0.0+build.1", "2.0.0+build.2", 0},
 		{"2.0.1-snapshot+abc1234", "2.0.0", 1},
 		{"2.0.1-snapshot+abc1234", "2.0.1", -1},
@@ -59,6 +63,12 @@ func TestIsNewer(t *testing.T) {
 	}
 	if newer, err := isNewer("v1.0.0", "2.0.0"); err != nil || newer {
 		t.Errorf("isNewer(v1.0.0, 2.0.0) = %v, %v", newer, err)
+	}
+	if newer, err := isNewer("v0.1.0", "0.0.1-alpha.10"); err != nil || !newer {
+		t.Errorf("isNewer(v0.1.0, 0.0.1-alpha.10) = %v, %v", newer, err)
+	}
+	if newer, err := isNewer("v0.1.0-rc.1", "0.1.0"); err != nil || newer {
+		t.Errorf("isNewer(v0.1.0-rc.1, 0.1.0) = %v, %v", newer, err)
 	}
 	if _, err := isNewer("v2.0.0", "dev"); err == nil {
 		t.Error("isNewer with current dev succeeded")

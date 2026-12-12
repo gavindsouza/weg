@@ -14,7 +14,7 @@ Supporting older Frappe versions multiplies the compatibility code and the real-
 
 ## Decision Outcome
 
-Chosen option: weg v2 supports Frappe v15 and v16 only. `frappe/compat` holds one embedded versions table that resolves to a Profile, and version literals may not appear outside it; an AST test enforces that. v13 and v14 support was deleted in phase 1.
+Chosen option: weg supports Frappe v15 and v16 only. `frappe/compat` holds one embedded versions table that resolves to a Profile, and version literals may not appear outside it; an AST test enforces that. v13 and v14 support was deleted in phase 1.
 
 ### Consequences
 

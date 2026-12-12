@@ -1,8 +1,8 @@
 # Changelog
 
-## v2.0.0 (unreleased)
+## v0.1.0 (2026-12-12)
 
-weg is rebuilt around two ideas: git history for a remote Frappe site, and a local environment built from a few lines of config. The rebuild changes the command surface, the config files, the stored state and the exit codes. Nothing from v0 is kept as an alias.
+weg is rebuilt around two ideas: git history for a remote Frappe site, and a local environment built from a few lines of config. The rebuild changes the command surface, the config files, the stored state and the exit codes. Nothing from the 0.0.1 alphas is kept as an alias.
 
 ### Breaking changes
 

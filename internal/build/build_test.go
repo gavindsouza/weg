@@ -27,15 +27,15 @@ func TestCurrent(t *testing.T) {
 		read    func() (*debug.BuildInfo, bool)
 		want    Info
 	}{
-		{"stamped", "v2.0.0", bi("v9"), Info{"v2.0.0", "", "", true}},
-		{"go install", "dev", bi("v2.0.0"), Info{Version: "v2.0.0"}},
+		{"stamped", "v0.1.0", bi("v9"), Info{"v0.1.0", "", "", true}},
+		{"go install", "dev", bi("v0.1.0"), Info{Version: "v0.1.0"}},
 		{
 			"devel with vcs", "dev", bi("(devel)", "vcs.revision", "abc", "vcs.time", "2026-01-02T03:04:05Z"),
 			Info{"dev", "abc", "2026-01-02T03:04:05Z", false},
 		},
 		{
-			"pseudo-version", "dev", bi("v2.0.1-0.20260102030405-abc123", "vcs.revision", "abc123"),
-			Info{Version: "v2.0.1-0.20260102030405-abc123", Commit: "abc123"},
+			"pseudo-version", "dev", bi("v0.1.1-0.20260102030405-abc123", "vcs.revision", "abc123"),
+			Info{Version: "v0.1.1-0.20260102030405-abc123", Commit: "abc123"},
 		},
 		{"no build info", "dev", func() (*debug.BuildInfo, bool) { return nil, false }, Info{Version: "dev"}},
 	}

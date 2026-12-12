@@ -24,7 +24,7 @@ var (
 
 // release is the latest release as the GitHub API describes it.
 type release struct {
-	// Tag is the git tag, such as v2.0.0; Version is it without the v.
+	// Tag is the git tag, such as v0.1.0; Version is it without the v.
 	Tag     string
 	Version string
 	// Assets maps each asset's file name to its https download URL.

@@ -2,9 +2,6 @@
 
 This page covers weg itself: how to install it, how to check what you installed, how to update it, and how to get shell completion.
 
-!!! note "No v2 release is tagged yet"
-    weg v2.0 is a pre-release. Until the first v2 release is published on GitHub, the install script and `weg self update` have nothing to download. Build from a checkout (see [Getting started](getting-started.md)), or use `go install` or the Nix flake below, which build from source.
-
 ## Install
 
 ### The install script
@@ -17,7 +14,7 @@ The script finds your OS and architecture, downloads the release archive and its
 
 | Variable | Meaning |
 |---|---|
-| `WEG_VERSION` | the release to install, such as `v2.0.0`; default the latest |
+| `WEG_VERSION` | the release to install, such as `v0.1.0`; default the latest |
 | `WEG_INSTALL_DIR` | where `weg` goes; default `~/.local/bin` |
 | `WEG_NO_ATTESTATION` | set to skip the attestation check even when `gh` is installed |
 
@@ -49,7 +46,7 @@ sha256sum -c --ignore-missing weg_<v>_checksums.txt
 gh attestation verify weg_<v>_linux_amd64.tar.gz --repo gavindsouza/weg --signer-workflow gavindsouza/weg/.github/workflows/release.yml
 ```
 
-Replace `<v>` with the version, for example `2.0.0`. The checksum proves the download is intact. The attestation proves it was built by the release workflow of this repository.
+Replace `<v>` with the version, for example `0.1.0`. The checksum proves the download is intact. The attestation proves it was built by the release workflow of this repository.
 
 ## Update
 

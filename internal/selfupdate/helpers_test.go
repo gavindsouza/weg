@@ -25,10 +25,10 @@ import (
 
 const (
 	testRepo    = "gavindsouza/weg"
-	oldBytes    = "old weg 2.0.0"
-	newBytes    = "new weg 2.1.0"
-	testCurrent = "2.0.0"
-	testLatest  = "2.1.0"
+	oldBytes    = "old weg 0.1.0"
+	newBytes    = "new weg 0.2.0"
+	testCurrent = "0.1.0"
+	testLatest  = "0.2.0"
 )
 
 // entry is one member of a test archive.
@@ -103,7 +103,7 @@ type fixture struct {
 	reqs []seen
 }
 
-// newFixture serves release v2.1.0 for linux/amd64 with a good archive and
+// newFixture serves release v0.2.0 for linux/amd64 with a good archive and
 // checksums file, and no attestation bundle. gh is not installed.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
@@ -117,7 +117,7 @@ func newFixture(t *testing.T) *fixture {
 	name := archiveName(testLatest, "linux", "amd64")
 	f.files = map[string][]byte{
 		name: archive,
-		checksumsName(testLatest): []byte(sha([]byte("other")) + "  weg_2.1.0_darwin_arm64.tar.gz\n" +
+		checksumsName(testLatest): []byte(sha([]byte("other")) + "  weg_0.2.0_darwin_arm64.tar.gz\n" +
 			sha(archive) + "  " + name + "\n"),
 	}
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(f.serve))

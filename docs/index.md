@@ -2,7 +2,7 @@
 
 weg is git for your Frappe site: it keeps a remote site's customisations in git history, pulled and sent back over REST with an API key and no helper app on the site. It also builds Frappe v15 and v16 environments that you can reproduce through Nix and devbox.
 
-weg v2.0 is a pre-release until it is tagged. [Install and verify](install.md) says what that means for the install script.
+weg is at v0.1.0, the first release after the 0.0.1 alphas. Interfaces may still change before 1.0. [Install and verify](install.md) covers the install script, `go install` and Nix.
 
 ## A remote site, in git
 

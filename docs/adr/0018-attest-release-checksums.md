@@ -10,7 +10,7 @@ Source: rebuild proposal, phase 0, where it was record 0008.
 
 ## Context and Problem Statement
 
-The design said the v2.0 release uses GoReleaser (checksums, SBOM), `actions/attest` and cosign, and that `self update` verifies SHA-256. It did not say what the attestation proves, which SLSA level the README may claim, how a user or `self update` checks it without `gh`, whether cosign adds anything, or what an SBOM costs. Today's `release.yml` builds four binaries in a matrix, runs `sha256sum weg-*` and uploads them, with no attestation or SBOM.
+The design said the first release uses GoReleaser (checksums, SBOM), `actions/attest` and cosign, and that `self update` verifies SHA-256. It did not say what the attestation proves, which SLSA level the README may claim, how a user or `self update` checks it without `gh`, whether cosign adds anything, or what an SBOM costs. Today's `release.yml` builds four binaries in a matrix, runs `sha256sum weg-*` and uploads them, with no attestation or SBOM.
 
 Tested on 2026-12-03 on Linux against the GitHub CLI's attested v2.106.0 release, with `gh`, cosign v3.1.6, syft 1.57.2 and a small Go verifier built on sigstore-go v1.4.1. Sources read: the `actions/attest` README (v4.2.2), GitHub's artifact-attestation docs, and the release workflows of the GitHub CLI, uv, GoReleaser and NVIDIA aicr. The attest action was not run: that needs a GitHub repository and a workflow run.
 

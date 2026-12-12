@@ -10,7 +10,7 @@ Source: rebuild proposal, phase 0, where it was record 0003.
 
 ## Context and Problem Statement
 
-The design exports Flow doctypes in v2.0 (decision 11). It left four questions open:
+The design exports Flow doctypes in the first release (decision 11). It left four questions open:
 
 - What the Flow doctypes are called and how they are configured.
 - Whether Frappe writes Versions for them, which decides between replayed history and snapshots.

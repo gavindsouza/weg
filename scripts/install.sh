@@ -10,7 +10,7 @@
 # root and never edits a shell startup file.
 #
 # Variables:
-#   WEG_VERSION         release to install, v2.0.0 or 2.0.0 (default: latest)
+#   WEG_VERSION         release to install, v0.1.0 or 0.1.0 (default: latest)
 #   WEG_INSTALL_DIR     where weg goes (default: $HOME/.local/bin)
 #   WEG_NO_ATTESTATION  set to skip the attestation check even when gh exists
 #   WEG_RELEASES_URL    releases base URL, for testing; must be https://

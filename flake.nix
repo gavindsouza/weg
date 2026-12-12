@@ -24,7 +24,7 @@
       packages = forAllSystems (pkgs: {
         default = (pkgs.buildGoModule.override { go = goFor pkgs; }) {
           pname = "weg";
-          version = "2.0.0-dev";
+          version = "0.1.0-dev";
           src = ./.;
           vendorHash = "sha256-TGK/FfLjY3kLZEoqokELUplKqUoaiGYFNxGkpeL3CQY=";
           subPackages = [ "." ];

@@ -8,7 +8,7 @@ Include the weg version (`weg version --json`), what you did, what you expected 
 
 ## Supported versions
 
-Only the latest v2 release gets security fixes. Older releases and the v0 alphas do not.
+Only the latest 0.1.x release gets security fixes. The 0.0.1 alphas do not.
 
 ## What weg verifies
 

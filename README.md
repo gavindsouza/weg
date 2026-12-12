@@ -21,7 +21,7 @@ go install github.com/gavindsouza/weg@latest
 nix profile install github:gavindsouza/weg
 ```
 
-The script verifies the release checksum, and the build attestation when `gh` is installed. [Install and verify](docs/install.md) covers what is checked, the SLSA Build Level 2 claim and `weg self update`. No v2 release is tagged yet, so until then use `go install` or the flake.
+The script verifies the release checksum, and the build attestation when `gh` is installed. [Install and verify](docs/install.md) covers what is checked, the SLSA Build Level 2 claim and `weg self update`.
 
 ## Quick start
 
@@ -76,7 +76,7 @@ weg has no MCP server, no cloud commands and no docker image builds. [How weg co
 
 ## Status
 
-weg v2.0 is a pre-release until it is tagged. Interfaces may still change. [Known limitations](docs/known-limitations.md) lists what is untested or missing.
+weg is at v0.1.0, the first release after the 0.0.1 alphas. Interfaces may still change before 1.0. [Known limitations](docs/known-limitations.md) lists what is untested or missing.
 
 ## Documentation
 
