@@ -31,7 +31,7 @@ weg bench migrate                                       # any of Frappe's own co
 - **`doc list`** prints one name per line, or a header and tab-separated rows when `--fields` names more than `name`. `--limit 0` returns every match.
 - **`call`** takes `key=value` arguments or `--args` the same way. A string result prints as itself, null prints nothing, anything else prints as indented JSON.
 - **`py`** reads `-c CODE`, a file, or standard input. Positional inline code is not accepted. Changes commit when the code finishes and roll back when it raises.
-- **`exec`** runs the program from the current directory with `FRAPPE_BENCH_ROOT` set, and `FRAPPE_SITE` when a site is chosen. Arguments reach it byte for byte.
+- **`exec`** runs the program from the current directory with `FRAPPE_BENCH_ROOT` set, and `FRAPPE_SITE` when a site is chosen. Arguments reach it byte for byte. `doc`, `call` and `py` set `FRAPPE_BENCH_ROOT` to the bench too, because Frappe's `get_bench_path` reads it before falling back to the location of its own package, which names another bench when `frappe` is linked by path.
 - **`bench`** passes everything after `bench` to Frappe unchanged, flags included. A command that acts on one site gets the site from `WEG_SITE` or the project's default unless you pass `--site` yourself.
 - **`doc rename` and `doc schema`** do not exist. Use `weg call frappe.client.rename_doc ...` and `weg doc get DocType <name>`.
 

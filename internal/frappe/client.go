@@ -199,7 +199,9 @@ func (c *Client) launch(ctx context.Context, cmd run.Cmd, replyFile string) (fin
 		_ = w.Close()
 		return finished{}, err
 	}
-	cmd.Env = helperEnv(replyFDInoEnv+"="+ino, replyFileEnv+"="+replyFile)
+	// Frappe derives the bench from where its package sits unless told: a
+	// frappe linked by path would name another bench.
+	cmd.Env = helperEnv(replyFDInoEnv+"="+ino, replyFileEnv+"="+replyFile, "FRAPPE_BENCH_ROOT="+c.Bench.Dir)
 	cmd.ExtraFiles = []*os.File{w}
 	proc, err := c.Runner.Start(ctx, cmd)
 	// The child holds its own copy; weg's must go so the pipe can reach
