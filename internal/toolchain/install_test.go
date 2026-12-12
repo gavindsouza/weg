@@ -96,6 +96,7 @@ func TestInstallRefusesTamperedArchiveWithChecksumMismatch(t *testing.T) {
 	if !errors.As(err, &e) || e.Code != errs.CodeChecksumMismatch {
 		t.Fatalf("Install error = %v, want code %s", err, errs.CodeChecksumMismatch)
 	}
+	t.Logf("refused with %s: %s", e.Code, e.Message)
 	if e.Exit != errs.ExitFailure {
 		t.Errorf("exit = %d, want %d", e.Exit, errs.ExitFailure)
 	}
