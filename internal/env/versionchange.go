@@ -73,6 +73,8 @@ func backChange(b Bench, st *state.State, to string) *VersionChange {
 		add(KindStart, "", "app services start, every site must answer ping, and the change's record is cleared")
 		return vc
 	}
+	add(KindStopAppServices, "", "web, workers, scheduler, socketio and the asset watcher stop before the code "+
+		"moves back; MariaDB and Redis stay up")
 	for _, app := range b.included() {
 		if ref, ok := rec.Apps[app]; ok && b.linkTarget(app) == "" {
 			add(KindSwitchBack, app, fmt.Sprintf("apps/%s returns to %s at %s; untracked files the change left are cleaned",

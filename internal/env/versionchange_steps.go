@@ -140,9 +140,10 @@ func (c *changer) sub(fn stepFunc, s Step) error {
 }
 
 // stopAppServices stops the app services over the socket and makes sure
-// MariaDB and Redis run: a bench that is not running gets only those. It
-// records each cloned app's branch and commit and whether
-// sites/flow-server exists, once, before anything moves.
+// MariaDB and Redis run: a bench that is not running gets only those. A
+// change forward records each cloned app's branch and commit and whether
+// sites/flow-server exists, once, before anything moves; going back keeps
+// what the change recorded.
 func (c *changer) stopAppServices() error {
 	sb := services.Bench{Dir: c.b.Dir}
 	up, err := services.Answers(c.ctx, sb)
@@ -167,6 +168,9 @@ func (c *changer) stopAppServices() error {
 		return err
 	}
 	c.dbUp = true
+	if c.back {
+		return nil
+	}
 	apps, err := c.appRefs()
 	if err != nil {
 		return err

@@ -540,6 +540,43 @@ func TestVersionChangeStopsOnlyTheAppServices(t *testing.T) {
 	}
 }
 
+// The new version's processes, the asset watcher among them, write into
+// the code going back moves, so going back stops them first and starts
+// none; MariaDB and Redis stay up.
+func TestGoingBackStopsTheAppServices(t *testing.T) {
+	b, st, _ := completedChange(t)
+	sock := filepath.Join(shortTmp(t), "pc.sock")
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	if err = procs.Update(b.Dir, func(rec *procs.Record) error { rec.Socket = sock; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	v := newVCRunner(b)
+	var progress bytes.Buffer
+	if err = ApplyVersionChange(context.Background(), v, b, st, vcOpts(t, &progress)); err != nil {
+		t.Fatalf("going back: %v\n%s", err, progress.String())
+	}
+	var stops []string
+	for _, l := range v.lines() {
+		if strings.Contains(l, "process-compose down") || strings.Contains(l, "process-compose up") ||
+			strings.Contains(l, "process-compose process start ") {
+			t.Errorf("going back ran %q", l)
+		}
+		if _, rest, ok := strings.Cut(l, "process-compose process stop "); ok {
+			stops = append(stops, rest)
+		}
+	}
+	if want := []string{"web socketio worker scheduler watch -U -u " + sock}; !slices.Equal(stops, want) {
+		t.Errorf("stops = %q, want %q", stops, want)
+	}
+	if got := loadState(t, b.Dir).VersionChange.Apps; mustJSON(t, got) != mustJSON(t, st.VersionChange.Apps) {
+		t.Errorf("going back replaced the recorded apps: %s", mustJSON(t, got))
+	}
+}
+
 // shortTmp returns a directory short enough to hold a socket.
 func shortTmp(t *testing.T) string {
 	t.Helper()
@@ -800,17 +837,18 @@ func goBack(t *testing.T, b Bench, st *state.State) {
 		t.Fatalf("going back: %v\n%s", err, progress.String())
 	}
 	want := []string{
-		"switch-back frappe", "switch-back erpnext", "python-env", "node frappe", "node erpnext",
-		"remove-flow-server", "await-restore",
+		"stop-app-services", "switch-back frappe", "switch-back erpnext", "python-env", "node frappe",
+		"node erpnext", "remove-flow-server", "await-restore",
 	}
 	if got := headings(progress.String()); !slices.Equal(got, want) {
 		t.Errorf("steps = %q, want %q", got, want)
 	}
 	for _, l := range v.lines() {
-		if strings.Contains(l, " migrate") || strings.Contains(l, "process-compose") || strings.Contains(l, " uv venv ") {
+		if strings.Contains(l, " migrate") || strings.Contains(l, " uv venv ") {
 			t.Errorf("going back ran %q", l)
 		}
 	}
+
 	for app, ref := range st.VersionChange.Apps {
 		checkApp(t, b, app, ref)
 	}
@@ -977,8 +1015,8 @@ func TestGoingBackFromAStoppedChange(t *testing.T) {
 	back := reopen(t, b, "15")
 	vc := compute(t, back, mid).VersionChange
 	want := []string{
-		"switch-back:frappe", "switch-back:erpnext", "python-env", "node:frappe", "node:erpnext",
-		"remove-flow-server", "await-restore",
+		"stop-app-services", "switch-back:frappe", "switch-back:erpnext", "python-env", "node:frappe",
+		"node:erpnext", "remove-flow-server", "await-restore",
 	}
 	if vc == nil || !vc.Back || vc.From != "16" || vc.To != "15" || !slices.Equal(stepIDs(vc.Steps), want) {
 		t.Fatalf("weg.toml back on 15 plans %+v, want going back %q", vc, want)
