@@ -62,7 +62,7 @@ On a local bench the site is, in order:
 3. the site marked `default = true` in the project's configuration
 4. the only site, when the configuration lists exactly one
 
-With several sites and no default, the command exits 2 and names them. A site without a `site_config.json` under `sites/` is a usage error too. `--user` picks the Frappe user (default `Administrator`).
+Steps 3 and 4 read only the `[[sites]]` entries, so a `weg.toml` that still carries the `[bench]` table written by `weg init` and `weg convert` works unchanged; an unknown key inside a `[[sites]]` entry is still an error. With several sites and no default, the command exits 2 and names them. A site without a `site_config.json` under `sites/` is a usage error too. `--user` picks the Frappe user (default `Administrator`).
 
 ## Credentials for a remote site
 

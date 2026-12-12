@@ -86,12 +86,12 @@ func chooseSite(p project.Project, flag string, getenv func(string) string) (str
 	if env := getenv(SiteEnv); env != "" {
 		return env, nil
 	}
-	cfg, err := wegtoml.Load(p.Config)
+	sites, err := wegtoml.LoadSites(p.Config)
 	if err != nil {
 		return "", err
 	}
-	names := make([]string, 0, len(cfg.Sites))
-	for _, s := range cfg.Sites {
+	names := make([]string, 0, len(sites))
+	for _, s := range sites {
 		if s.DefaultSite {
 			return s.Name, nil
 		}

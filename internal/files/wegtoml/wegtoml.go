@@ -149,6 +149,48 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
+// LoadSites reads only the [[sites]] entries of the file at path. Unlike Load
+// it ignores every other table, so a weg.toml that still carries the legacy
+// [bench] table, which weg init and weg convert write, can still name its
+// sites. Unknown keys inside an entry are still errors.
+func LoadSites(path string) ([]SiteConfig, error) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errs.Failure(errs.CodeConfig, "read "+filepath.Base(path), err)
+	}
+	file := filepath.Base(path)
+	var (
+		sites struct {
+			Sites []SiteConfig `toml:"sites"`
+		}
+		pyp struct {
+			Tool struct {
+				Weg struct {
+					Sites []SiteConfig `toml:"sites"`
+				} `toml:"weg"`
+			} `toml:"tool"`
+		}
+		md     toml.MetaData
+		prefix = "sites"
+	)
+	if file == pyprojectFile {
+		md, err = toml.NewDecoder(bytes.NewReader(src)).Decode(&pyp)
+		sites.Sites = pyp.Tool.Weg.Sites
+		prefix = "tool.weg.sites"
+	} else {
+		md, err = toml.NewDecoder(bytes.NewReader(src)).Decode(&sites)
+	}
+	if err != nil {
+		return nil, parseError(file, err)
+	}
+	for _, key := range md.Undecoded() {
+		if dotted := key.String(); strings.HasPrefix(dotted, prefix+".") {
+			return nil, errs.Usage(errs.CodeConfig, fmt.Sprintf("%s: unknown key %s", file, dotted))
+		}
+	}
+	return sites.Sites, nil
+}
+
 // Encode renders cfg as a fresh weg.toml. It does not keep comments; edits to
 // an existing file belong to the config editor.
 func Encode(cfg Config) ([]byte, error) {

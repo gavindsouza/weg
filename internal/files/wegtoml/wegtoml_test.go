@@ -200,3 +200,36 @@ func TestEncodeRoundTrip(t *testing.T) {
 		t.Errorf("round trip changed the config\n got: %+v\nwant: %+v\n%s", got, want, out)
 	}
 }
+
+func TestLoadSitesIgnoresOtherTables(t *testing.T) {
+	tests := []struct{ file, src string }{
+		{"weg.toml", "[bench]\nname = \"b\"\n\n[[sites]]\nname = \"a.localhost\"\ndefault = true\n"},
+		{"pyproject.toml", "[tool.weg.bench]\nname = \"b\"\n\n[[tool.weg.sites]]\nname = \"a.localhost\"\ndefault = true\n"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.file, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), tc.file)
+			if err := os.WriteFile(path, []byte(tc.src), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			sites, err := LoadSites(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []SiteConfig{{Name: "a.localhost", DefaultSite: true}}
+			if !reflect.DeepEqual(sites, want) {
+				t.Errorf("sites = %+v, want %+v", sites, want)
+			}
+		})
+	}
+}
+
+func TestLoadSitesRejectsTypoInEntry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "weg.toml")
+	src := "[bench]\nname = \"b\"\n\n[[sites]]\nname = \"a\"\ndefault_site = true\n"
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadSites(path)
+	wantConfigError(t, err, "weg.toml: unknown key sites.default_site")
+}
