@@ -235,9 +235,6 @@ linters:
       - ^cmd/helpers_test\.go$
       - ^cmd/root\.go$
       - ^cmd/root_test\.go$
-      - ^cmd/self\.go$
-      - ^cmd/version\.go$
-      - ^cmd/version_test\.go$
       - ^scripts/check-output-usage\.sh$
       # END GENERATED legacy paths
 
@@ -264,8 +261,5 @@ formatters:
       - ^cmd/helpers_test\.go$
       - ^cmd/root\.go$
       - ^cmd/root_test\.go$
-      - ^cmd/self\.go$
-      - ^cmd/version\.go$
-      - ^cmd/version_test\.go$
       - ^scripts/check-output-usage\.sh$
       # END GENERATED legacy paths

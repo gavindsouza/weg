@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gavindsouza/weg/cmd"
+	"github.com/gavindsouza/weg/internal/build"
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
 	"github.com/gavindsouza/weg/internal/frappe/compat"
 	"github.com/gavindsouza/weg/internal/iostreams"
@@ -24,7 +25,9 @@ func NewFactory() *cmdutil.Factory {
 		IOStreams: iostreams.System(),
 		Runner:    run.Exec{},
 		Profile:   compat.Lookup,
-		Version:   cmd.Version,
+		Version:   build.Version,
+		Commit:    build.Commit,
+		BuildDate: build.Date,
 		Getenv:    os.Getenv,
 		Now:       time.Now,
 		Chatter:   legacyChatter,

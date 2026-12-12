@@ -5,4 +5,3 @@
 # Format: <script> <phase> <reason...>
 
 usage               13  cobra's unknown-command error maps to exit 1; the new root maps usage errors to exit 2
-version_json        13  version has no --json flag, and the legacy auto format turns plain version into JSON off a terminal

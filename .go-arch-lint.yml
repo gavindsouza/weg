@@ -1,6 +1,6 @@
 # Layer map, checked by go-arch-lint (make arch).
 #
-#   0  errs, fsutil, iostreams, frappe/compat
+#   0  errs, fsutil, iostreams, frappe/compat, build
 #   1  run, result, remote/progress
 #   2  project, creds, files/*
 #   3  frappe, remote/site, remote/gitx
@@ -36,6 +36,9 @@ excludeFiles:
 components:
   main:
     in: .
+
+  build:
+    in: internal/build
 
   errs:
     in: internal/errs
@@ -98,6 +101,14 @@ components:
   # The test command.
   cliapptest:
     in: internal/cli/apptest
+
+  # The version command.
+  cliversion:
+    in: internal/cli/version
+
+  # The self command group.
+  cliself:
+    in: internal/cli/self
 
   sitetoml:
     in: internal/files/sitetoml
@@ -548,6 +559,7 @@ deps:
   # mounts the legacy command tree until phase 13 drains it.
   cli:
     mayDependOn:
+      - build
       - cmdutil
       - errs
       - iostreams
@@ -557,6 +569,19 @@ deps:
       - fsutil
       - toolchain
       - legacy
+  cliversion:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+  cliself:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - run
+      - toolchain
   legacy:
     anyProjectDeps: true
   main:

@@ -1,15 +1,22 @@
-Show version information for weg and installed apps.
+Show the version of weg.
+
+Output: text by default, in the same form on a terminal or not. --json
+prints one object with version, commit, build_date, go_version and
+platform; --jq filters it. commit and build_date are empty strings when
+the build did not stamp them.
 
 Examples:
-  weg version           # Show weg version
-  weg version --apps    # Also show installed app versions
+  weg version
+  weg version --json
+  weg version --jq .version
 
 Usage:
   weg version [flags]
 
 Flags:
-      --apps   Show installed app versions
-  -h, --help   help for version
+  -h, --help        help for version
+      --jq string   Filter the JSON version with a jq expression (implies --json)
+      --json        Print the version as JSON
 
 Global Flags:
   -C, --chdir string              Run as if weg was started in <path>

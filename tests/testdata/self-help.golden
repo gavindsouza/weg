@@ -1,13 +1,16 @@
 Manage the weg CLI tool and its system-level dependencies.
 
+install-tools installs the pinned devbox and uv into weg's own prefix. Nix
+is only checked: weg prints the command that installs it and never runs it.
+
 Examples:
-  weg self install-tools   # Install devbox, direnv, etc
+  weg self install-tools
 
 Usage:
   weg self [command]
 
 Available Commands:
-  install-tools Install required tools (devbox, direnv, etc)
+  install-tools Install the pinned devbox and uv
 
 Flags:
   -h, --help   help for self

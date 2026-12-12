@@ -26,7 +26,4 @@ cmd/helpers.go                13  shared helpers of the legacy command tree
 cmd/helpers_test.go           13  tests for the legacy helpers
 cmd/root.go                   13  legacy cobra root, mounted under the new cli root
 cmd/root_test.go              13  tests for the legacy root
-cmd/self.go                   13  self command
-cmd/version.go                13  version command
-cmd/version_test.go           13  tests for the version command
 scripts/check-output-usage.sh 13  lint for output.* usage, deleted once output.* is drained

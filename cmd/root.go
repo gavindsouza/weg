@@ -8,6 +8,7 @@ import (
 	"os"
 	"sync"
 
+	"github.com/gavindsouza/weg/internal/build"
 	cliapptest "github.com/gavindsouza/weg/internal/cli/apptest"
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
 	clidb "github.com/gavindsouza/weg/internal/cli/db"
@@ -15,9 +16,11 @@ import (
 	clienv "github.com/gavindsouza/weg/internal/cli/env"
 	cliproject "github.com/gavindsouza/weg/internal/cli/project"
 	cliremote "github.com/gavindsouza/weg/internal/cli/remote"
+	cliself "github.com/gavindsouza/weg/internal/cli/self"
 	cliservices "github.com/gavindsouza/weg/internal/cli/services"
 	clishell "github.com/gavindsouza/weg/internal/cli/shell"
 	clisite "github.com/gavindsouza/weg/internal/cli/site"
+	cliversion "github.com/gavindsouza/weg/internal/cli/version"
 	internalconfig "github.com/gavindsouza/weg/internal/config"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/prompt"
@@ -73,7 +76,7 @@ Quick start:
   weg sync               Apply configuration changes
 
 Learn more at https://github.com/gavindsouza/weg`,
-	Version: Version,
+	Version: build.Version,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		// Configure output package first
 		if err := configureOutput(); err != nil {
@@ -170,6 +173,13 @@ func Root(f *cmdutil.Factory) *cobra.Command {
 			rootCmd.AddCommand(c)
 		}
 		for _, c := range []*cobra.Command{
+			cliversion.NewCmdVersion(f, nil),
+			cliself.NewCmdSelf(f),
+		} {
+			c.GroupID = groupWegItself
+			rootCmd.AddCommand(c)
+		}
+		for _, c := range []*cobra.Command{
 			clienv.NewCmdAdd(f, nil),
 			clienv.NewCmdRemove(f, nil),
 		} {
@@ -203,17 +213,6 @@ func init() {
 		&cobra.Group{ID: groupDeployment, Title: "Deployment:"},
 		&cobra.Group{ID: groupWegItself, Title: "Weg Itself:"},
 	)
-
-	for _, gc := range []struct {
-		id   string
-		cmds []*cobra.Command
-	}{
-		{groupWegItself, []*cobra.Command{selfCmd, versionCmd}},
-	} {
-		for _, c := range gc.cmds {
-			c.GroupID = gc.id
-		}
-	}
 }
 
 // configureOutput sets up the output package based on flags and environment.

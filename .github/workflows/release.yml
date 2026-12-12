@@ -50,9 +50,9 @@ jobs:
           BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           go build -trimpath \
             -ldflags="-s -w \
-              -X github.com/gavindsouza/weg/cmd.Version=${REF_NAME} \
-              -X github.com/gavindsouza/weg/cmd.Commit=${COMMIT} \
-              -X github.com/gavindsouza/weg/cmd.BuildDate=${BUILD_DATE}" \
+              -X github.com/gavindsouza/weg/internal/build.Version=${REF_NAME} \
+              -X github.com/gavindsouza/weg/internal/build.Commit=${COMMIT} \
+              -X github.com/gavindsouza/weg/internal/build.Date=${BUILD_DATE}" \
             -o "weg-${SUFFIX}" .
 
       - name: Upload artifact
