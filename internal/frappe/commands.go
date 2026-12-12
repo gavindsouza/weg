@@ -50,7 +50,9 @@ func namesSite(args []string) bool {
 
 // BenchCommand builds the process that runs Frappe's bench_helper with args
 // in the bench at benchDir, from its sites directory. The arguments travel
-// as JSON in WEG_FRAPPE_ARGV, so devbox cannot rewrite them. The caller sets
+// as JSON in WEG_FRAPPE_ARGV, so devbox cannot rewrite them. FRAPPE_BENCH_ROOT
+// names the bench, which Frappe would otherwise take from where its package
+// really lives: for a frappe linked by path, another bench. The caller sets
 // the streams and Foreground.
 func BenchCommand(cacheDir, benchDir string, args []string) (run.Cmd, error) {
 	b := BenchAt(benchDir)
@@ -64,7 +66,7 @@ func BenchCommand(cacheDir, benchDir string, args []string) (run.Cmd, error) {
 	}
 	cmd := argvCmd(b.helperArgv(helper))
 	cmd.Dir = b.SitesDir()
-	cmd.Env = helperEnv(frappeArgvEnv + "=" + string(launch))
+	cmd.Env = helperEnv(frappeArgvEnv+"="+string(launch), "FRAPPE_BENCH_ROOT="+b.Dir)
 	return cmd, nil
 }
 

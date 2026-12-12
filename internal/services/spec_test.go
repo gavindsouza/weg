@@ -138,3 +138,16 @@ func TestPaths(t *testing.T) {
 		}
 	}
 }
+
+// Every process that runs Frappe code names its bench in
+// FRAPPE_BENCH_ROOT. Frappe otherwise takes the bench from where its
+// package really lives, so with frappe linked by path from another bench,
+// socketio read that bench's ports and the scheduler took its lock.
+func TestSpecNamesTheBenchRoot(t *testing.T) {
+	spec := Spec("/bench", specConfig())
+	for _, name := range AppServices(specConfig()) {
+		if !slices.Contains(spec.Processes[name].Environment, "FRAPPE_BENCH_ROOT=/bench") {
+			t.Errorf("%s environment = %q, want FRAPPE_BENCH_ROOT=/bench", name, spec.Processes[name].Environment)
+		}
+	}
+}

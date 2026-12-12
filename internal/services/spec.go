@@ -49,8 +49,11 @@ func Spec(benchDir string, cfg wegtoml.Config) compose.Config {
 		// frappe's node client takes everything after unix:// as the socket
 		// path, so redis_queue's "?db=1" would break it. Pub/sub ignores the
 		// db; FRAPPE_REDIS_QUEUE overrides the setting for node only.
-		Environment: []string{"PORT=" + strconv.Itoa(socketPort), "FRAPPE_REDIS_QUEUE=unix://" + l.RedisSocket},
-		DependsOn:   appDeps(true),
+		Environment: []string{
+			"PORT=" + strconv.Itoa(socketPort), "FRAPPE_REDIS_QUEUE=unix://" + l.RedisSocket,
+			benchRootEnv(benchDir),
+		},
+		DependsOn: appDeps(true),
 	}
 	for name, queues := range workers(cfg) {
 		procs[name] = benchProcess(benchDir, appDeps(true), "worker", "--queue", queues)
@@ -127,10 +130,19 @@ func benchProcess(benchDir string, deps map[string]compose.DependsOn, args ...st
 	python := filepath.Join(benchDir, "env", "bin", "python")
 	argv := append([]string{python, "-m", "frappe.utils.bench_helper", "frappe"}, args...)
 	return compose.Process{
-		Command:    shellCommand(argv...),
-		WorkingDir: filepath.Join(benchDir, "sites"),
-		DependsOn:  deps,
+		Command:     shellCommand(argv...),
+		WorkingDir:  filepath.Join(benchDir, "sites"),
+		Environment: []string{benchRootEnv(benchDir)},
+		DependsOn:   deps,
 	}
+}
+
+// benchRootEnv tells Frappe which bench it runs in. Without it Frappe takes
+// the bench from where its own package really lives, which for a frappe
+// linked by path is another bench: its config, its scheduler lock, its
+// sites/assets.
+func benchRootEnv(benchDir string) string {
+	return "FRAPPE_BENCH_ROOT=" + benchDir
 }
 
 // appDeps makes an app service wait for healthy databases and, when

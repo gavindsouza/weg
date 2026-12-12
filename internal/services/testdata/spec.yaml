@@ -34,6 +34,7 @@ processes:
     command: exec /bench/env/bin/python -m frappe.utils.bench_helper frappe schedule
     working_dir: /bench/sites
     environment:
+      - FRAPPE_BENCH_ROOT=/bench
       - DEV_SERVER=1
     log_location: /bench/.weg/run/logs/scheduler.log
     log_configuration:
@@ -51,6 +52,7 @@ processes:
     environment:
       - PORT=9000
       - FRAPPE_REDIS_QUEUE=unix:///bench/.devbox/virtenv/redis/redis.sock
+      - FRAPPE_BENCH_ROOT=/bench
       - DEV_SERVER=1
     log_location: /bench/.weg/run/logs/socketio.log
     log_configuration:
@@ -66,6 +68,7 @@ processes:
     command: exec /bench/env/bin/python -m frappe.utils.bench_helper frappe serve --port 8100
     working_dir: /bench/sites
     environment:
+      - FRAPPE_BENCH_ROOT=/bench
       - DEV_SERVER=1
     log_location: /bench/.weg/run/logs/web.log
     log_configuration:
@@ -79,6 +82,7 @@ processes:
     command: exec /bench/env/bin/python -m frappe.utils.bench_helper frappe worker --queue short,default,long
     working_dir: /bench/sites
     environment:
+      - FRAPPE_BENCH_ROOT=/bench
       - DEV_SERVER=1
     log_location: /bench/.weg/run/logs/worker.log
     log_configuration:
@@ -94,6 +98,7 @@ processes:
     command: exec /bench/env/bin/python -m frappe.utils.bench_helper frappe worker --queue long
     working_dir: /bench/sites
     environment:
+      - FRAPPE_BENCH_ROOT=/bench
       - DEV_SERVER=1
     log_location: /bench/.weg/run/logs/worker_long_1.log
     log_configuration:
@@ -109,6 +114,7 @@ processes:
     command: exec /bench/env/bin/python -m frappe.utils.bench_helper frappe worker --queue long
     working_dir: /bench/sites
     environment:
+      - FRAPPE_BENCH_ROOT=/bench
       - DEV_SERVER=1
     log_location: /bench/.weg/run/logs/worker_long_2.log
     log_configuration:
