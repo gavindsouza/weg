@@ -2,14 +2,17 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/gavindsouza/weg/internal/config"
 	"github.com/gavindsouza/weg/internal/frappe"
+	"github.com/gavindsouza/weg/internal/run"
 	"github.com/gavindsouza/weg/tools"
 	"github.com/spf13/cobra"
 )
@@ -220,7 +223,7 @@ func runSingleTest(benchPath, appName, site, version string, args []string) erro
 		testCommand.Env = withEnv(testCommand.Env, fmt.Sprintf("FRAPPE_VERSION=%s", version))
 	}
 
-	return runInterruptible(testCommand)
+	return runTestCommand(testCommand)
 }
 
 // withEnv appends to a command's env without dropping the inherited one
@@ -277,14 +280,14 @@ func runVersionTest(benchPath, appName, site, version string, args []string) tes
 		var output bytes.Buffer
 		testCommand.Stdout = &output
 		testCommand.Stderr = &output
-		err := runInterruptible(testCommand)
+		err := runTestCommand(testCommand)
 		result.Output = output.String()
 		result.Error = err
 		result.Success = err == nil
 	} else {
 		testCommand.Stdout = os.Stdout
 		testCommand.Stderr = os.Stderr
-		err := runInterruptible(testCommand)
+		err := runTestCommand(testCommand)
 		result.Error = err
 		result.Success = err == nil
 	}
@@ -295,4 +298,16 @@ func runVersionTest(benchPath, appName, site, version string, args []string) tes
 func isValidVersion(version string) bool {
 	return version == "15" || version == "16" ||
 		tools.NormalizeFrappeVersion(version) != ""
+}
+
+// runTestCommand runs c in its own process group, so a Ctrl-C typed at the
+// terminal reaches weg and not c: weg then stops c and exits with status 130.
+func runTestCommand(c run.Cmd) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	err := run.Exec{}.Run(ctx, c)
+	if ctx.Err() != nil {
+		os.Exit(130)
+	}
+	return err
 }
