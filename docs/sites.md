@@ -15,6 +15,7 @@ weg site backup                         # the default site; prints the backup di
 weg site backup shop.localhost --json   # the backup's record
 weg site restore shop.localhost         # from the newest backup
 weg site restore shop.localhost --from .weg/backups/shop.localhost/20260101T120000Z --overwrite
+weg site restore shop.localhost --from-version-change --overwrite   # the backup a Frappe version change took
 weg site drop shop.localhost --destroy
 weg site browse                         # prints http://shop.localhost:8000
 ```
