@@ -12,6 +12,7 @@ import (
 	clidb "github.com/gavindsouza/weg/internal/cli/db"
 	clidoc "github.com/gavindsouza/weg/internal/cli/doc"
 	clienv "github.com/gavindsouza/weg/internal/cli/env"
+	cliproject "github.com/gavindsouza/weg/internal/cli/project"
 	cliremote "github.com/gavindsouza/weg/internal/cli/remote"
 	cliservices "github.com/gavindsouza/weg/internal/cli/services"
 	clishell "github.com/gavindsouza/weg/internal/cli/shell"
@@ -142,6 +143,10 @@ func Root(f *cmdutil.Factory) *cobra.Command {
 		ex.GroupID = groupSiteData
 		rootCmd.AddCommand(ex)
 
+		n := cliproject.NewCmdNew(f, nil)
+		n.GroupID = groupGettingStarted
+		rootCmd.AddCommand(n)
+
 		st := clisite.NewCmdSite(f)
 		st.GroupID = groupSiteData
 		rootCmd.AddCommand(st)
@@ -197,7 +202,7 @@ func init() {
 		id   string
 		cmds []*cobra.Command
 	}{
-		{groupGettingStarted, []*cobra.Command{newCmd, initCmd, bootstrapCmd}},
+		{groupGettingStarted, []*cobra.Command{initCmd, bootstrapCmd}},
 		{groupDailyDev, []*cobra.Command{testCmd}},
 		{groupWegItself, []*cobra.Command{selfCmd, versionCmd, convertCmd}},
 	} {

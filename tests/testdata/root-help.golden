@@ -17,7 +17,7 @@ Usage:
 Getting Started:
   bootstrap   Migrate an existing project into weg management
   init        Initialize weg in a directory
-  new         Create a new Frappe app
+  new         Create a new app or bench and build its environment
 
 Daily Development:
   doctor      Check the bench and report what is wrong

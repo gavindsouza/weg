@@ -47,17 +47,6 @@ var (
 	newSkipInit    bool
 )
 
-func init() {
-	rootCmd.AddCommand(newCmd)
-	newCmd.Flags().StringVar(&newAppVersion, "version", "", "Frappe version (15, 16)")
-	newCmd.Flags().StringVar(&newAppDatabase, "database", "", "Database (mariadb, postgres, sqlite)")
-	newCmd.Flags().StringVar(&newAppTitle, "title", "", "App title")
-	newCmd.Flags().StringVar(&newAppAuthor, "author", "", "Author name")
-	newCmd.Flags().StringVar(&newAppEmail, "email", "", "Author email")
-	newCmd.Flags().StringVar(&newAppLicense, "license", "MIT", "License")
-	newCmd.Flags().BoolVar(&newSkipInit, "skip-init", false, "Skip initializing .weg environment")
-}
-
 func runNew(cmd *cobra.Command, args []string) error {
 	// Determine path
 	var targetPath string
