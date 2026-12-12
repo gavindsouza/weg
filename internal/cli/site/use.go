@@ -30,7 +30,7 @@ on the default when none is named. Comments in weg.toml are kept.`,
 			if runF != nil {
 				return runF(opts)
 			}
-			return opts.execute(cmd, false, opts.run)
+			return opts.execute(cmd, opts.run)
 		},
 	}
 }

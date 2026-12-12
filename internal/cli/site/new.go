@@ -40,7 +40,7 @@ Examples:
 			if runF != nil {
 				return runF(opts)
 			}
-			return opts.execute(cmd, false, opts.run)
+			return opts.execute(cmd, opts.run)
 		},
 	}
 	cmd.Flags().StringSliceVar(&opts.Apps, "apps", nil, "Apps to install on the site, comma separated")

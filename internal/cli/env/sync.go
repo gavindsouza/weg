@@ -84,8 +84,7 @@ func NewCmdSync(f *cmdutil.Factory, runF func(*SyncOptions) error) *cobra.Comman
 			if runF != nil {
 				return runF(opts)
 			}
-			asJSON := opts.Output.JSON || opts.Output.JQ != ""
-			return cmdutil.JSONError(cmd, opts.IO, asJSON, runSync(cmd.Context(), opts))
+			return runSync(cmd.Context(), opts)
 		},
 	}
 	fl := cmd.Flags()

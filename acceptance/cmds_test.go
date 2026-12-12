@@ -34,6 +34,7 @@ func commands() map[string]func(ts *testscript.TestScript, neg bool, args []stri
 		"site-get":      cmdSiteGet,
 		"site-requests": cmdSiteRequests,
 		"stdout-json":   cmdStdoutJSON,
+		"stderr-error":  cmdStderrError,
 	}
 }
 
@@ -238,5 +239,47 @@ func cmdStdoutJSON(ts *testscript.TestScript, neg bool, args []string) {
 				ts.Fatalf("stdout JSON has no %q key", key)
 			}
 		}
+	}
+}
+
+// cmdStderrError fails unless the last command's stderr is exactly one JSON
+// object in the JSON error shape: the keys error, a non-empty string, code,
+// equal to the argument, and retryable, a boolean, and no other key:
+//
+//	stderr-error <code>
+func cmdStderrError(ts *testscript.TestScript, neg bool, args []string) {
+	if neg {
+		ts.Fatalf("unsupported: ! stderr-error")
+	}
+	if len(args) != 1 {
+		ts.Fatalf("usage: stderr-error <code>")
+	}
+	dec := json.NewDecoder(strings.NewReader(ts.ReadFile("stderr")))
+	var obj map[string]json.RawMessage
+	if err := dec.Decode(&obj); err != nil {
+		ts.Fatalf("stderr is not a JSON object: %v", err)
+	}
+	if dec.More() {
+		ts.Fatalf("stderr holds more than one JSON value")
+	}
+	if len(obj) != 3 {
+		ts.Fatalf("stderr JSON has %d keys, want error, code and retryable", len(obj))
+	}
+	var msg, code string
+	var retryable bool
+	for key, dst := range map[string]any{"error": &msg, "code": &code, "retryable": &retryable} {
+		raw, ok := obj[key]
+		if !ok {
+			ts.Fatalf("stderr JSON has no %q key", key)
+		}
+		if err := json.Unmarshal(raw, dst); err != nil || string(raw) == "null" {
+			ts.Fatalf("stderr JSON %q is %s, not a %T", key, raw, dst)
+		}
+	}
+	if msg == "" {
+		ts.Fatalf("stderr JSON error is empty")
+	}
+	if code != args[0] {
+		ts.Fatalf("stderr JSON code is %q, want %q", code, args[0])
 	}
 }

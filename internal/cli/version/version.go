@@ -76,12 +76,11 @@ func NewCmdVersion(f *cmdutil.Factory, runF func(*VersionOptions) error) *cobra.
 		Short: "Show version information",
 		Long:  versionLong,
 		Args:  cmdutil.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(*cobra.Command, []string) error {
 			if runF != nil {
 				return runF(opts)
 			}
-			asJSON := opts.Output.JSON || opts.Output.JQ != ""
-			return cmdutil.JSONError(cmd, opts.IO, asJSON, runVersion(opts))
+			return runVersion(opts)
 		},
 	}
 	fl := cmd.Flags()

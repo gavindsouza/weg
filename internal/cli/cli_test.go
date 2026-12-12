@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -68,27 +69,82 @@ func TestReportPrintsTextErrorAndHintOnStderr(t *testing.T) {
 	}
 }
 
-// A command that printed its error as JSON silences it; the root's own
-// SilenceErrors, set so cobra prints nothing, hides nothing.
-func TestReportHonoursOnlyACommandsSilenceErrors(t *testing.T) {
-	t.Parallel()
-	err := errs.Usage(errs.CodeUsage, "bad flag")
-
-	ios, _, _, errOut := iostreams.Test()
+// jsonLeaf returns a leaf with the --json and --jq flags, set to the
+// values given; an empty value leaves its flag unset.
+func jsonLeaf(t *testing.T, asJSON, jq string) *cobra.Command {
+	t.Helper()
 	c := leaf()
-	c.SilenceErrors = true
-	if got := report(ios, c, err); got != errs.ExitUsage {
-		t.Errorf("exit = %d, want %d", got, errs.ExitUsage)
+	c.Flags().Bool("json", false, "")
+	c.Flags().String("jq", "", "")
+	for name, v := range map[string]string{"json": asJSON, "jq": jq} {
+		if v == "" {
+			continue
+		}
+		if err := c.Flags().Set(name, v); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if errOut.Len() != 0 {
-		t.Errorf("silenced command: stderr = %q, want nothing", errOut.String())
-	}
+	return c
+}
 
-	ios, _, _, errOut = iostreams.Test()
-	r := &cobra.Command{Use: "weg", SilenceErrors: true}
-	report(ios, r, err)
+// Run with --json or --jq, the error is the one JSON shape on stderr,
+// without the hint, and stdout stays empty.
+func TestReportPrintsTheErrorShapeAsJSON(t *testing.T) {
+	t.Parallel()
+	err := errs.Refused(errs.CodeNeedsConfirmation, "sync would delete 2 documents").
+		WithHint("pass --allow-delete")
+	want := "{\n  \"error\": \"sync would delete 2 documents\",\n" +
+		"  \"code\": \"needs_confirmation\",\n  \"retryable\": false\n}\n"
+	for _, tt := range []struct{ name, json, jq string }{
+		{"json", "true", ""},
+		{"jq", "", ".code"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ios, _, out, errOut := iostreams.Test()
+			if got := report(ios, jsonLeaf(t, tt.json, tt.jq), err); got != errs.ExitRefused {
+				t.Errorf("exit = %d, want %d", got, errs.ExitRefused)
+			}
+			if got := errOut.String(); got != want {
+				t.Errorf("stderr = %q, want %q", got, want)
+			}
+			if out.Len() != 0 {
+				t.Errorf("stdout = %q, want nothing", out.String())
+			}
+		})
+	}
+}
+
+// cobra's own errors and cancellation keep their codes in the JSON shape.
+func TestReportJSONCodes(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		err  error
+		code string
+		exit int
+	}{
+		{errors.New(`unknown command "x" for "weg status"`), errs.CodeUsage, errs.ExitUsage},
+		{fmt.Errorf("pull: %w", context.Canceled), errs.CodeInterrupted, errs.ExitInterrupted},
+		{errors.New("boom"), errs.CodeFailure, errs.ExitFailure},
+	} {
+		ios, _, _, errOut := iostreams.Test()
+		if got := report(ios, jsonLeaf(t, "true", ""), tt.err); got != tt.exit {
+			t.Errorf("report(%v) = %d, want %d", tt.err, got, tt.exit)
+		}
+		var p errs.Payload
+		if err := json.Unmarshal(errOut.Bytes(), &p); err != nil || p.Code != tt.code {
+			t.Errorf("report(%v): stderr %q (%v), want code %s", tt.err, errOut, err, tt.code)
+		}
+	}
+}
+
+// A command with --json and --jq that was passed neither reports text.
+func TestReportTextWithoutJSON(t *testing.T) {
+	t.Parallel()
+	ios, _, _, errOut := iostreams.Test()
+	report(ios, jsonLeaf(t, "", ""), errs.Usage(errs.CodeUsage, "bad flag"))
 	if got := errOut.String(); got != "Error: bad flag\n" {
-		t.Errorf("root: stderr = %q, want the error", got)
+		t.Errorf("stderr = %q, want the text error", got)
 	}
 }
 

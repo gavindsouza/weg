@@ -57,12 +57,11 @@ func (c common) applyOptions() env.ApplyOptions {
 	return env.ApplyOptions{Progress: c.progress(), Getenv: c.Getenv}
 }
 
-// execute runs fn under Ctrl-C handling and reports its error the way the
-// command's output mode wants.
-func (c common) execute(cmd *cobra.Command, asJSON bool, fn func(ctx context.Context) error) error {
+// execute runs fn under Ctrl-C handling.
+func (c common) execute(cmd *cobra.Command, fn func(ctx context.Context) error) error {
 	ctx, stop := cmdutil.InterruptContext(cmd.Context())
 	defer stop()
-	return cmdutil.JSONError(cmd, c.IO, asJSON, cmdutil.Interrupted(ctx, fn(ctx)))
+	return cmdutil.Interrupted(ctx, fn(ctx))
 }
 
 // NewCmdSite returns the site command group.

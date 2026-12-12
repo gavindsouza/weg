@@ -480,16 +480,17 @@ func TestNewJSONResult(t *testing.T) {
 	}
 }
 
-func TestNewJSONError(t *testing.T) {
+// Under --json a failure prints nothing itself: it returns the error, and
+// the root prints it in the JSON error shape.
+func TestNewJSONFailureReturnsTheError(t *testing.T) {
 	fx := newFixture(t)
 	stdout, stderr, err := fx.run(t, []string{"my-app", "--frappe", "14", "--json"})
 	requireExit(t, err, errs.ExitUsage)
-	if stdout != "" {
-		t.Errorf("stdout %q, want nothing on a failure", stdout)
+	if code := errs.ToPayload(err).Code; code != errs.CodeUnsupportedVersion {
+		t.Errorf("code = %s, want %s", code, errs.CodeUnsupportedVersion)
 	}
-	var payload errs.Payload
-	if jerr := json.Unmarshal([]byte(stderr), &payload); jerr != nil || payload.Code != errs.CodeUnsupportedVersion {
-		t.Errorf("stderr %q is not the JSON error with code %s", stderr, errs.CodeUnsupportedVersion)
+	if stdout != "" || stderr != "" {
+		t.Errorf("stdout %q, stderr %q, want nothing", stdout, stderr)
 	}
 }
 

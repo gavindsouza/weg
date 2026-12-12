@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -35,22 +36,35 @@ func execute(f *cmdutil.Factory, args []string) int {
 }
 
 // report prints err on standard error and returns the exit status it maps
-// to. cobra's own command-line errors become usage errors first. A command
-// that already printed its error, as JSON, sets SilenceErrors; the root
-// sets it for cobra's sake alone, so it never hides an error here.
+// to. cobra's own command-line errors become usage errors first. When the
+// command that ran was asked for JSON, the error is the one JSON error
+// shape and nothing else; otherwise it is text with its hint. A failed
+// write to standard error is ignored: nothing is left to report it to.
 func report(ios *iostreams.IOStreams, c *cobra.Command, err error) int {
 	if err == nil {
 		return errs.ExitOK
 	}
 	err = root.UsageError(err)
-	if c != nil && c.HasParent() && c.SilenceErrors {
+	if c != nil && wantsJSON(c) {
+		if b, merr := json.MarshalIndent(errs.ToPayload(err), "", "  "); merr == nil {
+			_, _ = ios.ErrOut.Write(append(b, '\n'))
+		}
 		return errs.ExitCode(err)
 	}
-	// Nothing is left to report a failed write to standard error to.
 	_, _ = fmt.Fprintf(ios.ErrOut, "Error: %s\n", err.Error())
 	var e *errs.Error
 	if errors.As(err, &e) && e.Hint != "" {
 		_, _ = fmt.Fprintf(ios.ErrOut, "Hint: %s\n", e.Hint)
 	}
 	return errs.ExitCode(err)
+}
+
+// wantsJSON reports whether c was run with --json, or with --jq, which
+// implies it.
+func wantsJSON(c *cobra.Command) bool {
+	if fl := c.Flags().Lookup("json"); fl != nil && fl.Value.String() == "true" {
+		return true
+	}
+	fl := c.Flags().Lookup("jq")
+	return fl != nil && fl.Value.String() != ""
 }

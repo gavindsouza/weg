@@ -32,7 +32,7 @@ The apps must be fetched already; weg sync fetches them.`,
 			if runF != nil {
 				return runF(opts)
 			}
-			return opts.execute(cmd, false, opts.run)
+			return opts.execute(cmd, opts.run)
 		},
 	}
 }
@@ -78,7 +78,7 @@ exits 3 unless --destroy is given.`,
 			if runF != nil {
 				return runF(opts)
 			}
-			return opts.execute(cmd, false, opts.run)
+			return opts.execute(cmd, opts.run)
 		},
 	}
 	cmd.Flags().BoolVar(&opts.Destroy, "destroy", false, "Delete the app's data without asking")

@@ -50,7 +50,7 @@ sites that going back left awaiting restore. See docs/version-change.md.`,
 			if runF != nil {
 				return runF(opts)
 			}
-			return opts.execute(cmd, false, opts.run)
+			return opts.execute(cmd, opts.run)
 		},
 	}
 	cmd.Flags().StringVar(&opts.From, "from", "", "Backup directory to restore (default: the newest)")

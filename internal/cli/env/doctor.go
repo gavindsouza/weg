@@ -52,8 +52,7 @@ func NewCmdDoctor(f *cmdutil.Factory, runF func(*DoctorOptions) error) *cobra.Co
 			if runF != nil {
 				return runF(opts)
 			}
-			asJSON := opts.Output.JSON || opts.Output.JQ != ""
-			return cmdutil.JSONError(cmd, opts.IO, asJSON, runDoctor(cmd.Context(), opts))
+			return runDoctor(cmd.Context(), opts)
 		},
 	}
 	fl := cmd.Flags()
