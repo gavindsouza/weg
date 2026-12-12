@@ -8,21 +8,27 @@ inherits. `weg <command> --help` prints the same text.
 
 ## weg
 
-Manage Frappe Deployments.
+Git history for Frappe sites, and reproducible Frappe environments.
 
 ```text
-Weg is a modern CLI for managing Frappe development environments.
+weg is git for your Frappe site, and a way to build reproducible Frappe
+environments.
 
-It provides fast, declarative configuration for Frappe apps and benches,
-with support for multiple Frappe versions and databases.
+It keeps a remote site's customisations in a git repository, with their
+history replayed from the site's own Version log, and sends your edits back
+over REST with an API key. It also builds reproducible Frappe environments
+from a weg.toml or pyproject.toml, through Nix and devbox.
 
-Quick start:
-  weg new myapp          Create a new Frappe app
-  weg init               Initialize weg in existing project
-  weg start              Start development servers
-  weg sync               Apply configuration changes
+Remote site history:
+  weg remote clone https://erp.example.com catalog
 
-Learn more at https://github.com/gavindsouza/weg
+Local environment:
+  weg new my_app
+
+Shell access:
+  weg doc get User Administrator
+
+Docs: https://github.com/gavindsouza/weg/tree/main/docs
 ```
 
 Usage:
