@@ -49,4 +49,5 @@ jobs:
       - name: Clone and pull against Frappe
         env:
           FRAPPE: ${{ matrix.frappe }}
+          REAL_FRAPPE_GITHUB_TOKEN: ${{ github.token }}
         run: nix develop -c scripts/real-frappe.sh "$FRAPPE" "$RUNNER_TEMP/weg"

@@ -22,6 +22,9 @@ services:
     command: [bash, -c, "trap '' TERM INT HUP; while :; do sleep 3600; done"]
     stop_signal: SIGKILL
     init: true
+    # Set from REAL_FRAPPE_GITHUB_TOKEN by dc.sh, absent otherwise.
+    environment:
+      NIX_CONFIG:
     extra_hosts:
       - site1.localhost:127.0.0.1
       - site2.localhost:127.0.0.1

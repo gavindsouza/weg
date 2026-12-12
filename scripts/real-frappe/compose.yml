@@ -28,6 +28,8 @@ services:
       HOME: /home/weg
       USER: weg
       LOGNAME: weg
+      # Set from REAL_FRAPPE_GITHUB_TOKEN by dc.sh, absent otherwise.
+      NIX_CONFIG:
       # weg's own tool directory, where it installs devbox and uv.
       PATH: /home/weg/.local/share/weg/tools/bin:/usr/local/bin:/usr/bin:/bin
     tmpfs:

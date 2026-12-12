@@ -57,9 +57,8 @@ aarch64 | arm64) platform=linux/arm64 ;;
 *) echo "real-frappe-new: no pinned tools for $(uname -m)" >&2; exit 2 ;;
 esac
 
-dc() {
-	docker compose -p "$project" -f "$compose" "$@"
-}
+# shellcheck source=scripts/real-frappe/dc.sh
+source scripts/real-frappe/dc.sh
 
 free_kb() {
 	df -Pk /home | awk 'NR == 2 { print $4 }'

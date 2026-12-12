@@ -26,6 +26,9 @@ services:
     command: [bash, -c, "trap '' TERM INT HUP; while :; do sleep 3600; done"]
     stop_signal: SIGKILL
     init: true
+    # Set from REAL_FRAPPE_GITHUB_TOKEN by dc.sh, absent otherwise.
+    environment:
+      NIX_CONFIG:
     # The dev sites weg new names after each project.
     extra_hosts:
       - t16.localhost:127.0.0.1

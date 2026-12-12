@@ -46,9 +46,8 @@ project="wegv2-bench-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 min_free_kb=$((12 * 1024 * 1024))
 floor_kb=$((6 * 1024 * 1024))
 
-dc() {
-	docker compose -p "$project" -f "$compose" "$@"
-}
+# shellcheck source=scripts/real-frappe/dc.sh
+source scripts/real-frappe/dc.sh
 
 free_kb() {
 	df -Pk /home | awk 'NR == 2 { print $4 }'
