@@ -50,6 +50,7 @@
             goreleaser
             syft
             file
+            curl
           ];
           # Use the pinned toolchain; never let go.mod trigger a toolchain download.
           GOTOOLCHAIN = "local";
