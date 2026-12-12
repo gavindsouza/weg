@@ -191,19 +191,9 @@ components:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
       - internal/config
       - internal/config/**
-      - cmd/app
-      - cmd/app/**
-      - cmd/log
-      - cmd/log/**
-      - internal/apps
-      - internal/apps/**
-      - internal/runtime
-      - internal/runtime/**
-      - internal/state
-      - internal/state/**
-      - cmd
       - tools
       - tools/**
+      - cmd
       - internal/completion
       - internal/completion/**
       - internal/errors

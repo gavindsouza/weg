@@ -86,7 +86,7 @@ bridge_component() {
 	ZZ_IN="$1" yq -i '.components.zz.in = strenv(ZZ_IN)' .go-arch-lint.yml
 }
 case_bridge_strict() { bridge_component internal/zz; }
-case_bridge_legacy_pkg() { bridge_component internal/apps/zz; }
+case_bridge_legacy_pkg() { bridge_component internal/config/zz; }
 # The dep_gained cases add components that exist only in head and make an
 # existing component depend on them.
 case_dep_gained_existing() { yq -i '.deps.site.mayDependOn += ["gitx"]' .go-arch-lint.yml; }

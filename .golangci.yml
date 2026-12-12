@@ -224,24 +224,6 @@ linters:
     paths:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
       - ^internal/config/
-      - ^cmd/app/
-      - ^cmd/log/
-      - ^internal/apps/
-      - ^internal/runtime/
-      - ^internal/state/
-      - ^cmd/add\.go$
-      - ^cmd/remove\.go$
-      - ^cmd/restart\.go$
-      - ^cmd/start\.go$
-      - ^cmd/status\.go$
-      - ^cmd/stop\.go$
-      - ^cmd/update\.go$
-      - ^cmd/sync\.go$
-      - ^cmd/sync_changes\.go$
-      - ^cmd/sync_helpers\.go$
-      - ^cmd/sync_helpers_test\.go$
-      - ^cmd/sync_services\.go$
-      - ^cmd/sync_sites_test\.go$
       - ^tools/
       - ^cmd/bootstrap\.go$
       - ^cmd/bootstrap_app\.go$
@@ -266,8 +248,6 @@ linters:
       - ^internal/testutil/
       - ^tests/
       - ^cmd/configure_output_test\.go$
-      - ^cmd/doctor\.go$
-      - ^cmd/doctor_test\.go$
       - ^cmd/helpers\.go$
       - ^cmd/helpers_test\.go$
       - ^cmd/root\.go$
@@ -290,24 +270,6 @@ formatters:
     paths:
       # BEGIN GENERATED legacy paths: edit legacy.txt, then run scripts/legacy.sh gen
       - ^internal/config/
-      - ^cmd/app/
-      - ^cmd/log/
-      - ^internal/apps/
-      - ^internal/runtime/
-      - ^internal/state/
-      - ^cmd/add\.go$
-      - ^cmd/remove\.go$
-      - ^cmd/restart\.go$
-      - ^cmd/start\.go$
-      - ^cmd/status\.go$
-      - ^cmd/stop\.go$
-      - ^cmd/update\.go$
-      - ^cmd/sync\.go$
-      - ^cmd/sync_changes\.go$
-      - ^cmd/sync_helpers\.go$
-      - ^cmd/sync_helpers_test\.go$
-      - ^cmd/sync_services\.go$
-      - ^cmd/sync_sites_test\.go$
       - ^tools/
       - ^cmd/bootstrap\.go$
       - ^cmd/bootstrap_app\.go$
@@ -332,8 +294,6 @@ formatters:
       - ^internal/testutil/
       - ^tests/
       - ^cmd/configure_output_test\.go$
-      - ^cmd/doctor\.go$
-      - ^cmd/doctor_test\.go$
       - ^cmd/helpers\.go$
       - ^cmd/helpers_test\.go$
       - ^cmd/root\.go$
