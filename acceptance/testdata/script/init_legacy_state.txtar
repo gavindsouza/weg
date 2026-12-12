@@ -1,0 +1,35 @@
+# A .weg/state.json the legacy engine wrote is refused by sync with a
+# message naming weg init, which sets it aside as .weg/state.legacy.json.
+cd bench
+exits 1 weg sync
+! stdout .
+stderr 'weg init'
+
+exits 0 weg init --no-sync
+! stdout .
+stderr 'state\.legacy\.json'
+! exists .weg/state.json
+exists .weg/state.legacy.json
+grep '"version": "1"' .weg/state.legacy.json
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/assets/.keep --
+-- bench/.weg/state.json --
+{"version": "1", "frappe": "15"}

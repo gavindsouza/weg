@@ -147,6 +147,10 @@ func Root(f *cmdutil.Factory) *cobra.Command {
 		n.GroupID = groupGettingStarted
 		rootCmd.AddCommand(n)
 
+		in := cliproject.NewCmdInit(f, nil)
+		in.GroupID = groupGettingStarted
+		rootCmd.AddCommand(in)
+
 		st := clisite.NewCmdSite(f)
 		st.GroupID = groupSiteData
 		rootCmd.AddCommand(st)
@@ -202,9 +206,8 @@ func init() {
 		id   string
 		cmds []*cobra.Command
 	}{
-		{groupGettingStarted, []*cobra.Command{initCmd, bootstrapCmd}},
 		{groupDailyDev, []*cobra.Command{testCmd}},
-		{groupWegItself, []*cobra.Command{selfCmd, versionCmd, convertCmd}},
+		{groupWegItself, []*cobra.Command{selfCmd, versionCmd}},
 	} {
 		for _, c := range gc.cmds {
 			c.GroupID = gc.id

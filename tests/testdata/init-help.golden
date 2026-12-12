@@ -1,29 +1,75 @@
-Initialize weg configuration based on detected context.
+Adopt an existing app repository or bench and build its environment.
 
-Weg init is smart - it detects what kind of directory you're in and
-takes the appropriate action:
+init looks at <dir> (default the current directory) and adopts what it
+finds, in this order:
 
-  Fresh directory     → Interactive setup (app or bench)
-  Frappe app          → Add [tool.weg] to pyproject.toml
-  Traditional bench   → Generate weg.toml from existing structure
-  Weg-managed project → Show status and suggest next steps
+  an older weg's bench   .weg/ holds weg.toml, apps/, sites/ or devbox.json
+                         directly. init moves .weg to .weg/old, keeping
+                         everything in it, then adopts the app as below.
+  a weg project          weg.toml, or [tool.weg] in pyproject.toml. init
+                         says it is already initialised and syncs it. A
+                         .weg/state.json the legacy engine wrote is moved to
+                         .weg/state.legacy.json first.
+  an app repository      pyproject.toml and a module with hooks.py. init
+                         writes [tool.weg] into pyproject.toml and adds the
+                         anchored /.weg/ lines to .gitignore. A [tool.weg]
+                         an older weg wrote is replaced only after init
+                         shows the diff and you agree, or with --yes.
+  a bench                apps/ and sites/. init writes weg.toml naming the
+                         bench's apps and sites, and adds its lines to
+                         .gitignore.
 
-Examples:
-  weg init              # Initialize in current directory
-  weg init ./myproject  # Initialize in specific directory
-  weg init --bench      # Force bench-style initialization
+The app's Frappe major is --frappe, else [tool.weg.dev] frappe from an
+older weg, else the newest version the CI workflows name, else the answer
+on a terminal, else the newest supported. A bench's is that of
+apps/frappe unless --frappe says otherwise.
 
-When to use which: 'weg init' adopts an existing directory; use 'weg new'
-for a brand-new app.
-
-Usage:
-  weg init [path] [flags]
+init then does what weg sync does, with every step on stderr. It needs
+Nix, devbox and uv, and checks them before writing anything, as weg new
+does: devbox and uv weg installs into its own tool directory after asking,
+or under --yes; Nix it never installs.
 
 Flags:
-      --app                Force app-style initialization
-      --bench              Force bench-style initialization
-  -h, --help               help for init
-      --skip-dev-tooling   Skip setting up AI and pre-commit tooling
+  --app            adopt <dir> as an app repository
+  --bench          adopt <dir> as a bench
+  --frappe N       the Frappe major the project runs: 15 or 16
+  --site NAME      the dev site: an app's defaults to <module>.localhost; a
+                   bench's becomes its default site, added when missing
+  --no-sync        write the config and build nothing; run weg sync later
+  -y, --yes        move an older weg's .weg, replace [tool.weg] and install
+                   devbox and uv without asking
+  --json           print {"path", "layout", "adopted", "frappe", "synced",
+                   "moved_to", "legacy_state"}
+  --jq EXPR        filter that JSON with a jq expression (implies --json)
+
+Without --json, init prints nothing on stdout.
+
+Exit codes:
+  0    the directory was adopted (and built, unless --no-sync)
+  1    a step failed; what was written so far stays
+  2    nothing to adopt, or a bad version, flag or directory
+  3    a move or replace was not agreed to, or a tool is missing and weg
+       may not install it; nothing was changed
+  130  interrupted
+
+Examples:
+  weg init
+  weg init ../my-app --frappe 15 --yes
+  weg init ~/frappe-bench --bench --no-sync --json
+
+Usage:
+  weg init [dir] [flags]
+
+Flags:
+      --app           Adopt the directory as an app repository
+      --bench         Adopt the directory as a bench
+      --frappe int    Frappe major (default from the project)
+  -h, --help          help for init
+      --jq string     Filter the JSON result with a jq expression (implies --json)
+      --json          Print the result as JSON
+      --no-sync       Write the config only; build nothing
+      --site string   Dev site name
+  -y, --yes           Move, replace and install without asking
 
 Global Flags:
   -C, --chdir string              Run as if weg was started in <path>
@@ -33,4 +79,3 @@ Global Flags:
   -o, --output string             Output format: auto, json, table, plain, quiet (default "auto")
   -q, --quiet                     Suppress non-essential output
   -v, --verbose count             Increase verbosity (-v, -vv, -vvv)
-  -y, --yes                       Assume yes for all prompts

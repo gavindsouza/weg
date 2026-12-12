@@ -47,7 +47,6 @@ var (
 )
 
 func init() {
-	rootCmd.AddCommand(initCmd)
 	initCmd.Flags().BoolVar(&forceBench, "bench", false, "Force bench-style initialization")
 	initCmd.Flags().BoolVar(&forceApp, "app", false, "Force app-style initialization")
 	initCmd.Flags().BoolVar(&skipDevTooling, "skip-dev-tooling", false, "Skip setting up AI and pre-commit tooling")

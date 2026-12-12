@@ -31,7 +31,6 @@ Examples:
 }
 
 func init() {
-	rootCmd.AddCommand(convertCmd)
 }
 
 func runConvert(cmd *cobra.Command, args []string) error {

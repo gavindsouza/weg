@@ -35,7 +35,6 @@ Examples:
 }
 
 func init() {
-	rootCmd.AddCommand(bootstrapCmd)
 }
 
 func runBootstrap(cmd *cobra.Command, args []string) error {

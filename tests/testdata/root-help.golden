@@ -15,8 +15,7 @@ Usage:
   weg [command]
 
 Getting Started:
-  bootstrap   Migrate an existing project into weg management
-  init        Initialize weg in a directory
+  init        Adopt an existing app repository or bench and build its environment
   new         Create a new app or bench and build its environment
 
 Daily Development:
@@ -46,7 +45,6 @@ Deployment:
   remote      Work with remote Frappe sites
 
 Weg Itself:
-  convert     Convert between app-centric and bench-centric modes
   self        Manage weg itself and its dependencies
   version     Show version information
 
