@@ -20,9 +20,4 @@ internal/errors/              13  legacy error types, replaced by the errs packa
 internal/output/              13  legacy output helpers, replaced by iostreams and result
 internal/prompt/              13  legacy prompts, replaced by iostreams
 internal/testutil/            13  legacy test helpers
-cmd/configure_output_test.go  13  tests for legacy output configuration
-cmd/helpers.go                13  shared helpers of the legacy command tree
-cmd/helpers_test.go           13  tests for the legacy helpers
-cmd/root.go                   13  legacy cobra root, mounted under the new cli root
-cmd/root_test.go              13  tests for the legacy root
 scripts/check-output-usage.sh 13  lint for output.* usage, deleted once output.* is drained
