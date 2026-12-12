@@ -1,43 +1,23 @@
 # shellcheck shell=bash disable=SC2154 # the sourcing script sets the globals
 # Sourced by scripts/real-frappe.sh after its push checks; it uses that
 # script's dc, in_e2e, pass, fail and expect, and its root, tmp, version,
-# admin and bench_version.
+# admin, bench_dir and bench_version.
 #
 # It runs the helper's pytest suite against the real framework, every shell
-# command against the site through a weg bench that links the image's
-# apps, env and sites, the helper's fd 3 probe behind each wrapper (devbox
-# on the host, through fd3-devbox.sh), and records the status of the REST
-# v2 endpoints. The image's bench is left as it was apart from ToDo rows.
+# command against the site in the bench weg new built, the helper's fd 3
+# probe behind each wrapper (devbox on the host, through fd3-devbox.sh), and
+# records the status of the REST v2 endpoints. The bench is left as it was
+# apart from ToDo rows.
 
-image_bench=/home/frappe/frappe-bench
-wb=/tmp/wegbench
-bench_python="$image_bench/env/bin/python"
-
-# shellcheck disable=SC2016 # the container's shell expands these
-dc exec -T backend sh -c 'mkdir "$1" && ln -s "$2/apps" "$2/env" "$2/sites" "$1/"' sh "$wb" "$image_bench"
-# shellcheck disable=SC2016 # the container's shell expands it
-dc exec -T backend sh -c 'cat >"$1/weg.toml"' sh "$wb" <<EOF
-[frappe]
-version = "$version"
-database = "mariadb"
-
-[apps.frappe]
-url = "https://github.com/frappe/frappe"
-branch = "version-$version"
-
-[[sites]]
-name = "localhost"
-default = true
-apps = ["frappe"]
-EOF
-pass "shell: weg bench at $wb links the image's apps, env and sites"
+wb="$bench_dir"
+bench_python="$wb/env/bin/python"
 
 # pip_target <dir> <package>: installs package into dir for the bench's
-# Python without changing the bench's environment.
+# Python without changing the bench's environment, with the uv weg
+# installed; the bench's environment, made by uv, has no pip.
 pip_target() {
-	dc exec -T -e PIP_DISABLE_PIP_VERSION_CHECK=1 backend \
-		"$bench_python" -m pip install -q --target "$1" "$2" >&2 ||
-		fail "shell: pip install --target $1 $2 exited $?"
+	dc exec -T backend uv pip install -q --python "$bench_python" --target "$1" "$2" >&2 ||
+		fail "shell: uv pip install --target $1 $2 exited $?"
 }
 
 # The helper's pytest suite, live tests included, against the real site.
@@ -46,7 +26,7 @@ pip_target /tmp/pylib pytest
 pytest_out="$tmp/pytest.out"
 rc=0
 dc exec -T -w /tmp/helper -e PYTHONPATH=/tmp/pylib -e PYTHONDONTWRITEBYTECODE=1 \
-	-e WEG_HELPER_LIVE_SITES_DIR="$image_bench/sites" -e WEG_HELPER_LIVE_SITE=localhost \
+	-e WEG_HELPER_LIVE_SITES_DIR="$wb/sites" -e WEG_HELPER_LIVE_SITE=localhost \
 	backend "$bench_python" -m pytest -q -p no:cacheprovider -rs /tmp/helper/tests >"$pytest_out" 2>&1 || rc=$?
 pytest_summary="$(tail -n 1 "$pytest_out")"
 echo "     helper pytest: $pytest_summary"
@@ -178,7 +158,7 @@ dc cp "$tmp/frappe.test" backend:/tmp/frappe.test >&2
 uv_path=/tmp/uvlib/bin
 if image_uv="$(dc exec -T backend sh -c 'command -v uv')"; then
 	uv_path="$(dirname "$image_uv")"
-	echo "     probe: the image has uv at $image_uv" >&2
+	echo "     probe: the machine has uv at $image_uv" >&2
 else
 	pip_target /tmp/uvlib uv
 fi

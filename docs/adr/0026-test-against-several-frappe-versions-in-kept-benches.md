@@ -30,3 +30,22 @@ The proposal names `weg test --frappe 15,16` as the check an app's port to a new
 ### Confirmation
 
 `acceptance/testdata/script/test_versions.txtar` runs `--frappe 15,16` against the shims in the app layout, checks the summary, the exit status, the `--json` shape, an empty plan on a rerun, `--rm` and the refusals. The `internal/cli/apptest` tests cover the branch mapping and the linking in both layouts.
+
+## More Information
+
+### Real Frappe, 2026-12-09
+
+`scripts/real-frappe-new.sh` runs `weg test` in both layouts on a bare Debian container: an app on Frappe 16 and on Frappe 15, and an app linked into a Frappe 16 bench. A passing module exits 0 and a module with one failing unittest exits 1 on each, with stdout empty. The first run found that Frappe 15's `run-tests` exits 0 after a failure unless `CI` is set; weg now sets `CI=1` for the run. `--frappe 15,16` itself is covered by the shims only.
+
+### The remote-engine job
+
+`scripts/real-frappe.sh` now tests against a site that `weg new` builds instead of the `frappe/erpnext` images. The rule was to switch only if a weg-built Frappe 16 bench took 10 minutes or less and the run's peak disk was 12 GB or less. Measured on the same machine:
+
+| Run | weg build | Whole run | Peak disk |
+|---|---|---|---|
+| `real-frappe-new.sh`, v16 app | 184 s | 558 s for all three projects | about 10 GB |
+| `real-frappe-new.sh`, v16 bench | 164 s | | |
+| `real-frappe.sh 16` | 195 s | 266 s | about 9.4 GB |
+| `real-frappe.sh 15` | 180 s | 271 s | about 8.2 GB |
+
+Peak disk is the free space on `/home` at the start less the least free space the run saw. The site's frappe is cloned at the tag the image job tested, 15.130.0 and 16.63.1, the frappe the `frappe/erpnext:v15.128.0` and `v16.62.0` images carried, so the Flow field fixture and the replay checks run against the same code. Only web starts, as on the image's backend: with a worker running, the job Frappe enqueues on delete removes a deleted document's Versions, and the clone checks replay a deleted Client Script's edit from them. The job still runs v16 on pull requests that touch the remote engine (proposal decision 8), and each run now also proves the documented install path.
