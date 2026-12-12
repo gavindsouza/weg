@@ -17,10 +17,11 @@ import (
 
 // versionChange returns the change from st's Frappe major to the one b's
 // weg.toml asks for, with its steps in ADR 0014's order. Steps a previous
-// run of the same change recorded as done are left out. A lower major is
-// going back, which backChange plans.
+// run of the same change recorded as done are left out. A lower major, or
+// the major a stopped change came from, is going back, which backChange
+// plans.
 func versionChange(b Bench, st *state.State, to string) *VersionChange {
-	if goesBack(st.Frappe, to) {
+	if goesBack(st.Frappe, to) || backFromStopped(b, st, to) {
 		return backChange(b, st, to)
 	}
 	vc := &VersionChange{From: st.Frappe, To: to, Steps: []Step{}}
@@ -50,18 +51,22 @@ func versionChange(b Bench, st *state.State, to string) *VersionChange {
 	return vc
 }
 
-// backChange plans going back from st's Frappe major to to, the major the
-// completed change st records came from. Until the code and environment
-// are back it plans those steps; once they are, the sites wait for weg
-// site restore and the plan holds the build and the start. With no such
-// record it plans nothing, and ApplyVersionChange refuses it.
+// backChange plans going back to to, the major the change st records came
+// from: from st's Frappe major after a completed change, or from the major
+// a stopped one was heading to. Until the code and environment are back
+// it plans those steps; once they are, the sites wait for weg site restore
+// and the plan holds the build and the start. With no such record it plans
+// nothing, and ApplyVersionChange refuses it.
 func backChange(b Bench, st *state.State, to string) *VersionChange {
 	vc := &VersionChange{From: st.Frappe, To: to, Back: true, Steps: []Step{}}
 	rec := st.VersionChange
-	if !undoes(rec, st.Frappe, to) {
+	if !canGoBack(b, st, to) {
 		return vc
 	}
-	add := vc.adder(rec.Done)
+	vc.From = rec.To
+	// Going back records only await-restore, and the forward steps a
+	// stopped change recorded name none of its own.
+	add := vc.adder(nil)
 	if slices.Contains(rec.Done, string(KindAwaitRestore)) {
 		vc.Restoring, vc.AwaitingRestore = true, rec.AwaitingRestore
 		add(KindBuild, "", "assets built again with the old code and Node")
@@ -114,10 +119,34 @@ func goesBack(from, to string) bool {
 	return ferr == nil && terr == nil && t < f
 }
 
-// undoes reports whether rec is a completed change from to to from, the
-// only change weg can go back from.
-func undoes(rec *state.VersionChange, from, to string) bool {
-	return rec != nil && rec.Completed && rec.From == to && rec.To == from
+// canGoBack reports whether weg can go back to the major to: st records a
+// completed change from it to the major the bench runs, or a change from
+// it that stopped part way and backFromStopped allows going back from.
+func canGoBack(b Bench, st *state.State, to string) bool {
+	rec := st.VersionChange
+	if rec != nil && rec.Completed && rec.From == to && rec.To == st.Frappe {
+		return true
+	}
+	return backFromStopped(b, st, to)
+}
+
+// backFromStopped reports whether st records a change forward from to
+// that stopped part way, with the bench still recorded on to, after it
+// recorded where every app was and backed up every site on disk. Going
+// back then needs nothing the change did not record, however far it got:
+// the sites are restored from those backups.
+func backFromStopped(b Bench, st *state.State, to string) bool {
+	rec := st.VersionChange
+	if rec == nil || rec.Completed || rec.From != to || st.Frappe != to ||
+		!slices.Contains(rec.Done, string(KindStopAppServices)) {
+		return false
+	}
+	for _, site := range diskSites(b) {
+		if _, ok := rec.Backups[site]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // refName names where an app was: its branch, or a detached HEAD.
@@ -144,33 +173,19 @@ func (*applier) versionChangeOnly(s Step) error {
 }
 
 // checkUnfinished refuses a plan while the version change st records has
-// stopped part way and weg.toml asks for a major, want, other than the one
-// it was heading to: a change forward that has not completed, or going
-// back once it has left the sites for restore. The code and the sites are
-// then between two majors, and an ordinary sync or another change would
-// run one major's code on data the other's migrate or restore wrote.
-func checkUnfinished(st *state.State, want string) error {
+// stopped part way and b's weg.toml asks for a major, want, other than the
+// one it was heading to: going back once it has left the sites for
+// restore, or a change forward that has not completed, unless want is the
+// major it came from and backFromStopped allows going back. The code and
+// the sites are then between two majors, and an ordinary sync or another
+// change would run one major's code on data the other's migrate or
+// restore wrote.
+func checkUnfinished(b Bench, st *state.State, want string) error {
 	rec := st.VersionChange
 	switch {
 	case rec == nil:
 		return nil
-	case !rec.Completed && rec.To != want:
-		names := slices.Sorted(maps.Keys(rec.Backups))
-		dirs := make([]string, len(names))
-		for i, site := range names {
-			dirs[i] = site + ": " + rec.Backups[site].Dir
-		}
-		msg := fmt.Sprintf("the change from Frappe v%s to v%s stopped part way, after %s, and weg.toml now asks "+
-			"for v%s; sync moves nothing, since sites may already be migrated to v%s. Set the version in weg.toml "+
-			"back to %s and run weg sync --allow-version-change to finish the change; once it has finished, "+
-			"going back to v%s restores every site from the change's backups (docs/version-change.md)",
-			rec.From, rec.To, lastDone(rec), want, rec.To, rec.To, rec.From)
-		if len(dirs) > 0 {
-			msg += ":\n  " + strings.Join(dirs, "\n  ")
-		}
-		return errs.Refused(errs.CodeChangeUnfinished, msg).
-			WithHint("set the Frappe version in weg.toml back to " + rec.To)
-	case rec.Completed && slices.Contains(rec.Done, string(KindAwaitRestore)) && rec.From != want:
+	case slices.Contains(rec.Done, string(KindAwaitRestore)) && rec.From != want:
 		cmds := make([]string, len(rec.AwaitingRestore))
 		for i, site := range rec.AwaitingRestore {
 			cmds[i] = "\n  " + RestoreCommand(site)
@@ -181,6 +196,22 @@ func checkUnfinished(st *state.State, want string) error {
 				"each site still waiting, then run weg sync to finish going back (docs/version-change.md)%s",
 			rec.To, rec.From, rec.From, want, rec.From, strings.Join(cmds, ""))).
 			WithHint("set the Frappe version in weg.toml back to " + rec.From)
+	case !rec.Completed && rec.To != want && !backFromStopped(b, st, want):
+		names := slices.Sorted(maps.Keys(rec.Backups))
+		dirs := make([]string, len(names))
+		for i, site := range names {
+			dirs[i] = site + ": " + rec.Backups[site].Dir
+		}
+		msg := fmt.Sprintf("the change from Frappe v%s to v%s stopped part way, after %s, and weg.toml now asks "+
+			"for v%s; sync moves nothing, since sites may already be migrated to v%s. Set the version in weg.toml "+
+			"back to %s and run weg sync --allow-version-change to finish the change; once it has backed up "+
+			"every site, going back to v%s restores every site from the change's backups (docs/version-change.md)",
+			rec.From, rec.To, lastDone(rec), want, rec.To, rec.To, rec.From)
+		if len(dirs) > 0 {
+			msg += ":\n  " + strings.Join(dirs, "\n  ")
+		}
+		return errs.Refused(errs.CodeChangeUnfinished, msg).
+			WithHint("set the Frappe version in weg.toml back to " + rec.To)
 	}
 	return nil
 }
@@ -199,14 +230,15 @@ func RestoreCommand(site string) string {
 	return "weg site restore " + site + " --from-version-change --overwrite"
 }
 
-// CheckGoingBack refuses going back from st's Frappe major to the one b's
-// weg.toml asks for unless weg can: st records a completed change from
-// that major, and the change backed up every site on disk. Once going back
-// has left sites awaiting restore, it refuses while any is left.
+// CheckGoingBack refuses going back to the major b's weg.toml asks for
+// unless weg can: st records a completed change from that major, or one
+// that stopped part way as backFromStopped allows, and the change backed
+// up every site on disk. Once going back has left sites awaiting restore,
+// it refuses while any is left.
 func CheckGoingBack(b Bench, st *state.State) error {
 	to := strconv.Itoa(b.Profile.Major)
 	rec := st.VersionChange
-	if !undoes(rec, st.Frappe, to) {
+	if !canGoBack(b, st, to) {
 		return errs.Refused(errs.CodeUnsupportedVersion, fmt.Sprintf(
 			"the bench runs Frappe v%s and weg recorded no completed change to it from v%s; "+
 				"Frappe does not migrate a database down, so sync cannot go back", st.Frappe, to)).
@@ -240,9 +272,10 @@ func CheckGoingBack(b Bench, st *state.State) error {
 
 // ApplyVersionChange carries out the Frappe version change that st and
 // b's weg.toml call for, through r: from st's major to weg.toml's, in ADR
-// 0014's order, or back to the major the completed change st records came
-// from. Each step is idempotent and, once a change forward has run it, is
-// appended to the change's done list in .weg/state.json, so a run that
+// 0014's order, or back to the major the change st records came from,
+// completed or stopped. Each step is idempotent and, once a change
+// forward has run it, is appended to the change's done list in
+// .weg/state.json, so a run that
 // stops part way resumes at the step that did not finish. The first step
 // creates the change's record. A stopped change refuses any other major.
 // Going back is refused by CheckGoingBack's rules, and stops once the
@@ -254,10 +287,10 @@ func ApplyVersionChange(ctx context.Context, r run.Runner, b Bench, st *state.St
 		return err
 	}
 	to := strconv.Itoa(b.Profile.Major)
-	if st == nil || st.Frappe == "" || st.Frappe == to {
+	if st == nil || st.Frappe == "" || st.Frappe == to && !backFromStopped(b, st, to) {
 		return errs.Failure(errs.CodeFailure, "the bench is not changing its Frappe version", nil)
 	}
-	if err := checkUnfinished(st, to); err != nil {
+	if err := checkUnfinished(b, st, to); err != nil {
 		return err
 	}
 	vc := versionChange(b, st, to)

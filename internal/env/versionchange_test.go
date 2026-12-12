@@ -906,22 +906,32 @@ func TestGoingBackPlansFromTheCompletedRecord(t *testing.T) {
 // returns the bench and the state it leaves.
 func stoppedChange(t *testing.T) (Bench, *state.State) {
 	t.Helper()
+	return stoppedAt(t, "[devbox] bench frappe --site two.localhost migrate")
+}
+
+// stoppedAt runs a change whose first command line starting with prefix
+// fails and returns the bench and the state it leaves.
+func stoppedAt(t *testing.T, prefix string) (Bench, *state.State) {
+	t.Helper()
 	b, st, _ := vcBench(t)
 	v := newVCRunner(b)
 	v.hook = func(l string) error {
-		if l == "[devbox] bench frappe --site two.localhost migrate" {
+		if strings.HasPrefix(l, prefix) {
 			return &run.ExitError{Name: "python", Code: 1}
 		}
 		return nil
 	}
 	if err := ApplyVersionChange(context.Background(), v, b, st, vcOpts(t, &bytes.Buffer{})); err == nil {
-		t.Fatal("the change succeeded with migrate of two.localhost failing")
+		t.Fatalf("the change succeeded with %q failing", prefix)
 	}
 	return b, loadState(t, b.Dir)
 }
 
+// A change that stopped before it backed up every site cannot go back,
+// so every plan but its own is refused. Once every site is backed up,
+// going back is planned instead (TestGoingBackFromAStoppedChange).
 func TestAStoppedChangeRefusesEveryPlanButItsOwn(t *testing.T) {
-	b, mid := stoppedChange(t)
+	b, mid := stoppedAt(t, "[devbox] bench frappe --site two.localhost backup ")
 	if mid.Frappe != "15" || mid.VersionChange.Completed {
 		t.Fatalf("after the stop: frappe %q, %+v", mid.Frappe, mid.VersionChange)
 	}
@@ -935,8 +945,8 @@ func TestAStoppedChangeRefusesEveryPlanButItsOwn(t *testing.T) {
 			t.Fatalf("%s with weg.toml back on 15 = %v, want a %s refusal", name, err, errs.CodeChangeUnfinished)
 		}
 		for _, want := range []string{
-			"after migrate:one.localhost", "back to 16 and run weg sync --allow-version-change",
-			mid.VersionChange.Backups["one.localhost"].Dir, mid.VersionChange.Backups["two.localhost"].Dir,
+			"after backup:one.localhost", "back to 16 and run weg sync --allow-version-change",
+			mid.VersionChange.Backups["one.localhost"].Dir,
 		} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: the refusal does not say %q:\n%s", name, want, err)
@@ -953,8 +963,55 @@ func TestAStoppedChangeRefusesEveryPlanButItsOwn(t *testing.T) {
 		t.Errorf("a refused plan changed the state:\n%s\nwant\n%s", mustJSON(t, after), mustJSON(t, mid))
 	}
 	vc := compute(t, reopen(t, b, "16"), mid).VersionChange
-	if vc == nil || !slices.Equal(stepIDs(vc.Steps), []string{"migrate:two.localhost", "start"}) {
+	if vc == nil || len(vc.Steps) == 0 || vc.Steps[0].ID != "backup:two.localhost" {
 		t.Errorf("weg.toml on 16 again plans %+v, want the rest of the change", vc)
+	}
+}
+
+// A change whose migrate fails every time can go back once it has backed
+// up every site: the code, the environment and the sites return to the
+// old version from what the change recorded, as after a completed change.
+func TestGoingBackFromAStoppedChange(t *testing.T) {
+	b, mid := stoppedChange(t)
+	backups := mid.VersionChange.Backups
+	back := reopen(t, b, "15")
+	vc := compute(t, back, mid).VersionChange
+	want := []string{
+		"switch-back:frappe", "switch-back:erpnext", "python-env", "node:frappe", "node:erpnext",
+		"remove-flow-server", "await-restore",
+	}
+	if vc == nil || !vc.Back || vc.From != "16" || vc.To != "15" || !slices.Equal(stepIDs(vc.Steps), want) {
+		t.Fatalf("weg.toml back on 15 plans %+v, want going back %q", vc, want)
+	}
+	goBack(t, back, mid)
+	waiting := loadState(t, b.Dir)
+	// A change forward after this must move the code again; only the
+	// stop, which recorded the apps, and the backups stay done.
+	if done := waiting.VersionChange.Done; !slices.Equal(done, []string{
+		"stop-app-services", "backup:one.localhost", "backup:two.localhost", "await-restore",
+	}) {
+		t.Errorf("going back left done %q", done)
+	}
+	g := &isolatedGit{Runner: run.Exec{}}
+	_, err := Compute(context.Background(), g, reopen(t, b, "16"), waiting)
+	if !isRefusal(err, errs.CodeChangeUnfinished) {
+		t.Errorf("sync on 16 while sites await restore = %v, want a %s refusal", err, errs.CodeChangeUnfinished)
+	}
+	restoreSites(t, back, backups)
+	var progress bytes.Buffer
+	if err = ApplyVersionChange(context.Background(), newVCRunner(b), back, loadState(t, b.Dir),
+		vcOpts(t, &progress)); err != nil {
+		t.Fatalf("finishing: %v\n%s", err, progress.String())
+	}
+	if got := headings(progress.String()); !slices.Equal(got, []string{"build", "start"}) {
+		t.Errorf("finishing ran %q, want build and start", got)
+	}
+	final := loadState(t, b.Dir)
+	if final.VersionChange != nil || final.Frappe != "15" {
+		t.Fatalf("after going back: frappe %q, version change %+v", final.Frappe, final.VersionChange)
+	}
+	if again := compute(t, back, final); !again.Empty() {
+		t.Errorf("a sync after going back plans %q, version change %+v", kinds(again), again.VersionChange)
 	}
 }
 

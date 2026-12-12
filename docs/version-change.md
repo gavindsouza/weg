@@ -63,11 +63,13 @@ weg sync --allow-version-change
 
 The plan then lists only the steps still to run, and sync starts at the one that did not finish. A site whose migrate was killed part way is migrated again; Frappe's migrate finishes when it is run again. Backups that were already taken are kept.
 
-Until the change finishes, keep `weg.toml` on the new version. If you set it back, or to a third version, every `weg sync` exits 3 with `version_change_unfinished` and changes nothing: some sites may already be migrated, and the old code must not run on them. The message names the last step that finished and lists the backups. Set the version back to the new one and finish the change; then go back as below if you want the old version.
+If the change cannot finish, for example because a site's migrate fails every time, go back instead: set the old version in `weg.toml` and follow [Going back](#going-back). This works once the change has backed up every site, however far it got, since every site is restored from those backups.
+
+Before that point, keep `weg.toml` on the new version. If you set it back before every site is backed up, or set a third version at any time, every `weg sync` exits 3 with `version_change_unfinished` and changes nothing: some sites may already be migrated, and the old code must not run on them. The message names the last step that finished and lists the backups. Set the version back to the new one and run the change again until it has backed up every site.
 
 ## Going back
 
-Frappe does not migrate a database down. Going back therefore puts the old code back and restores the backups the change took. Run these commands in order:
+Frappe does not migrate a database down. Going back therefore puts the old code back and restores the backups the change took. It works after a completed change, and after one that stopped part way once it had backed up every site. Run these commands in order:
 
 1. Set the version back in `weg.toml`:
 

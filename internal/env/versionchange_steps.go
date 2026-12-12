@@ -45,7 +45,9 @@ type changer struct {
 // step carries out s and, once it has run, records it as done together
 // with what it changed. Going back records only await-restore: its code
 // steps are idempotent and always run again, so no done list can skip
-// them for code that moved since.
+// them for code that moved since. Going back from a stopped change also
+// forgets the code steps that change recorded, so a change forward run
+// after it moves the code again; its stop and backups stay done.
 func (c *changer) step(ctx context.Context, s Step) error {
 	progressf(c.opts.Progress, "==> %s\n", stepName(s))
 	c.records = nil
@@ -61,17 +63,27 @@ func (c *changer) step(ctx context.Context, s Step) error {
 		return err
 	}
 	return state.Update(c.b.Dir, func(st *state.State) error {
-		if !c.back && (st.VersionChange == nil || st.VersionChange.From != c.from || st.VersionChange.To != c.to) {
-			st.VersionChange = &state.VersionChange{From: c.from, To: c.to}
-		}
-		if st.VersionChange != nil && (!c.back || s.Kind == KindAwaitRestore) {
-			st.VersionChange.Done = addName(st.VersionChange.Done, s.ID)
-		}
-		for _, record := range c.records {
-			record(st)
-		}
+		c.recordDone(st, s)
 		return nil
 	})
+}
+
+// recordDone records in st that s has run, with what it changed.
+func (c *changer) recordDone(st *state.State, s Step) {
+	if !c.back && (st.VersionChange == nil || st.VersionChange.From != c.from || st.VersionChange.To != c.to) {
+		st.VersionChange = &state.VersionChange{From: c.from, To: c.to}
+	}
+	if rec := st.VersionChange; c.back && rec != nil && !rec.Completed {
+		rec.Done = slices.DeleteFunc(rec.Done, func(id string) bool {
+			return id != string(KindStopAppServices) && !strings.HasPrefix(id, string(KindBackup)+":")
+		})
+	}
+	if st.VersionChange != nil && (!c.back || s.Kind == KindAwaitRestore) {
+		st.VersionChange.Done = addName(st.VersionChange.Done, s.ID)
+	}
+	for _, record := range c.records {
+		record(st)
+	}
 }
 
 // run1 dispatches s to the function that carries out its kind.
