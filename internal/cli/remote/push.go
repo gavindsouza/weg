@@ -66,7 +66,7 @@ when the site or git failed, including a push that stopped partway; 3 when
 the push was refused and nothing was written, or a document changed on the
 site during the push.
 
-See docs/remote.md for the full behaviour.
+See docs/push.md for the full behaviour.
 
 Examples:
   weg remote push                  # Push committed changes

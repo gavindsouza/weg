@@ -27,3 +27,4 @@ Decisions are recorded as MADR 4.0.0 files in this directory. To add one, copy `
 | [Edit config with a span-preserving editor](0021-edit-config-with-a-span-preserving-editor.md) | accepted |
 | [Pull onto a per-site branch](0022-pull-onto-a-per-site-branch.md) | accepted; amends 0010, 0012 and 0013; amended by 0023 |
 | [Push from the site branch](0023-push-from-the-site-branch.md) | accepted; amends 0012, 0013 and 0022 |
+| [Shell access on the rebuilt tree](0024-shell-access-on-the-rebuilt-tree.md) | accepted |

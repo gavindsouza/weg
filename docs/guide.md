@@ -215,46 +215,28 @@ weg site config set custom_key value
 
 ## Direct data access
 
-### Documents and APIs
+The shell-access commands are described in full on the [shell access](shell.md) page: what runs where, local versus remote, the stdout contract and the exit codes. A short tour:
 
 ```bash
-weg api get User                              # List documents
-weg api get User/Administrator                # Get one document
-weg api get User -F '{"enabled":1}' --fields '["name","email"]' --limit 10
-weg api post ToDo -d '{"description":"My task","priority":"High"}'
-weg api put User/test@example.com -d '{"first_name":"Updated"}'
-weg api delete User/test@example.com
-weg api call frappe.client.get_count doctype=User
-weg api run "Sales Invoice/INV-001" submit    # Call a document method
+weg doc get User Administrator                # One document, as JSON
+weg doc list ToDo --filters '{"status":"Open"}' --fields name,description
+weg doc new ToDo description="My task"
+weg doc set ToDo x status=Closed
+weg doc delete ToDo x --allow-delete
+weg call frappe.client.get_count doctype=User # A whitelisted method
+weg doc get User Administrator --url https://site.frappe.cloud   # Remote, over REST
 ```
 
-Local mode runs directly via Python as Administrator (no HTTP). Remote mode targets any site over HTTP:
-
-```bash
-weg api -U https://site.frappe.cloud -k KEY -K SECRET get User
-```
-
-Credentials resolve from flags, then `WEG_API_KEY`/`WEG_API_SECRET`, then the credentials saved by `weg remote login` (see [credentials](credentials.md)).
-
-Higher-level document operations:
-
-```bash
-weg doc get User Administrator
-weg doc list User --limit 10
-weg doc export Role "System Manager"          # To JSON
-weg doc import fixtures/role.json
-weg doc rename Customer "Old Name" "New Name"
-weg doc field get User Administrator email    # Single-field fast path
-weg doc field set User Administrator enabled 0
-```
+Local mode runs through a helper in the bench's Python as Administrator (no HTTP). `--url`, or running inside a `weg remote clone`, goes over REST with credentials from flags, then `WEG_API_KEY`/`WEG_API_SECRET`, then those saved by `weg remote login` (see [credentials](credentials.md)).
 
 ### Database
 
 ```bash
-weg db migrate                                # Run migrations
-weg db console                                # Interactive MariaDB/Postgres shell
+weg bench migrate                             # Run migrations
+weg db console                                # Interactive database shell
 weg db query "SELECT name, email FROM tabUser LIMIT 5"
 echo "SELECT 1" | weg db query -              # From stdin
+weg db query --write "UPDATE tabToDo SET status = 'Closed'"   # Queries are read-only by default
 ```
 
 ### Python
@@ -262,10 +244,10 @@ echo "SELECT 1" | weg db query -              # From stdin
 `weg py` runs Python with `frappe` already imported and connected — no PYTHONPATH, no `frappe.init()` boilerplate:
 
 ```bash
-weg py "print(frappe.get_all('User', pluck='name'))"
+weg py -c "print(frappe.get_all('User', pluck='name'))"
 weg py script.py
 echo "print(frappe.db.count('User'))" | weg py -
-weg py --site dev.localhost "print(frappe.local.site)"
+weg py --site dev.localhost -c "print(frappe.local.site)"
 ```
 
 ## Running commands in the bench context

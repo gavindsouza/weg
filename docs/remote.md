@@ -118,3 +118,7 @@ An interrupted clone or pull, with or without replayed commits, leaves the expor
 - **An old `sync =` key** under `[modules.<name>]` in `.weg/site.toml` is no longer read and fails the load with an unknown-key error. Remove it. Deletion safety rests on the 404 rule above.
 - **Script code in the JSON** of an export made before sibling files is read as it is; its next pull moves the script out into the sibling file.
 - **`weg_workspace/`**, `.gitignore` and `.pre-commit-config.yaml` of an older export stay as they are; weg no longer reads or writes them.
+
+## Output format
+
+The global `-o` flag does not apply to the remote commands: use `--json` (and `--jq` where offered). `weg -o json remote status` prints text. The legacy root keeps `-o` until phase 13; see [shell access](shell.md#the-global--o-flag).

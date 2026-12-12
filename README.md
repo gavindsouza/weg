@@ -13,7 +13,7 @@
 
 - **One TOML file, whole environment.** Declare apps, sites, and services in `weg.toml` or `pyproject.toml [tool.weg]`; `weg sync` makes reality match. No more replaying `bench` incantations from memory.
 - **Fast by construction.** A single static Go binary orchestrating [devbox](https://www.jetify.com/devbox) (reproducible system deps via Nix), [uv](https://github.com/astral-sh/uv) (fast Python), and [process-compose](https://github.com/F1bonacc1/process-compose) (service management).
-- **Your shell is a Frappe client.** `weg api get User`, `weg doc field set`, `weg db query "SELECT ..."`, `weg py "print(frappe.get_all('ToDo'))"` — direct document, API, and database access without HTTP boilerplate or console copy-paste.
+- **Your shell is a Frappe client.** `weg doc get User Administrator`, `weg doc set ToDo x status=Closed`, `weg db query "SELECT ..."`, `weg py -c "print(frappe.get_all('ToDo'))"` — direct document, API, and database access without HTTP boilerplate or console copy-paste. See [shell access](docs/shell.md).
 - **Remote sites with real git history.** `weg remote clone` pulls a site's customizations (Server Scripts, Client Scripts, Custom Fields, …) into a local git repo — and reconstructs the full document version history into commits, streamed and resumable. Then edit locally and `weg remote push`.
 - **Scriptable everywhere.** `-o json` on status/list/introspection commands, meaningful exit codes, and `weg doctor` that fails loudly enough to gate CI.
 
@@ -111,12 +111,12 @@ weg site use mysite.localhost        # Set the default site
 weg site backup --with-files         # Backup to .weg/backups/
 weg site hosts add                   # Add sites to /etc/hosts
 
-weg api get User -F '{"enabled":1}'  # REST-style document access, no HTTP setup
-weg api call frappe.ping             # Call any whitelisted method
-weg doc field set User Administrator enabled 0
-weg db migrate                       # Run database migrations
+weg doc list User --filters '{"enabled":1}'   # Document access, no HTTP setup
+weg call frappe.ping                 # Call any whitelisted method
+weg doc set User Administrator enabled=0
+weg bench migrate                    # Run database migrations
 weg db query "SELECT name FROM tabUser LIMIT 5"
-weg py "print(frappe.db.count('User'))"   # Python with frappe pre-connected
+weg py -c "print(frappe.db.count('User'))"   # Python with frappe pre-connected
 weg exec -- bench migrate            # Escape hatch: any command in the bench env
 ```
 
@@ -208,7 +208,7 @@ Apps can also declare extra devbox packages and processes they need under `[tool
 | `weg sync` | *(declarative — no equivalent)* |
 | `weg start` / `weg stop` | `bench start` / *(Ctrl+C)* |
 | `weg test` | `bench run-tests` |
-| `weg db migrate` | `bench migrate` |
+| `weg bench migrate` | `bench migrate` |
 | `weg db console` | `bench mariadb` |
 | `weg site new` | `bench new-site` |
 | `weg site drop` | `bench drop-site` |
@@ -220,12 +220,12 @@ Apps can also declare extra devbox packages and processes they need under `[tool
 | `weg site hosts add` | `bench add-to-hosts` |
 | `weg app get` | `bench get-app` |
 | `weg app remove` | `bench remove-app` |
-| `weg api call` | `bench execute` |
+| `weg call` | `bench execute` |
 | `weg update` | `bench update` |
 | `weg version` | `bench version` |
 | `weg convert` | *(new — switch app-centric ⇄ bench-centric layout)* |
 | `weg exec -- <cmd>` | *(new — run any command in the bench env)* |
-| `weg api` / `weg doc` / `weg doctype` / `weg py` | *(new — direct data access)* |
+| `weg doc` / `weg db query` / `weg py` | *(new — direct data access, see [shell access](docs/shell.md))* |
 | `weg remote` | *(new — remote-site development)* |
 
 Anything not covered still works via passthrough: `weg bench <any-bench-command>`.
