@@ -32,6 +32,19 @@
 # has exits 3 naming it with nothing created, and with the Tool and a Trigger
 # added the site creates the Tool, then the Agent, then the Trigger.
 #
+# Last, the shell access (scripts/real-frappe/shell.sh): the helper's pytest
+# suite with its live tests against the site; doc new, get, set, list and
+# delete (refused with exit 3 off a terminal without --allow-delete), call
+# (frappe.ping, and PermissionError for a method that is not whitelisted),
+# db query (an UPDATE refused with exit 3 and nothing changed, then run with
+# --write), py with -c, a file and stdin, the bench passthrough and exec,
+# each with data alone on stdout; the helper's fd 3 probe with no wrapper
+# and behind uv in the container and behind devbox on the host
+# (scripts/real-frappe/fd3-devbox.sh), and a wrapper that closes fd 3 or
+# replaces it, where the reply must come in the reply file. It prints the
+# HTTP status of the REST v2 document and meta endpoints without judging
+# them.
+#
 # The project is named wegv2-rf<version>-<random> and has no published
 # ports. On exit it is removed with its volumes, and so is every image it
 # had to pull; images that were present before are left alone.
@@ -729,6 +742,10 @@ if [[ -n "$flow" ]]; then
 		echo "     flow push 2: Weg Trigger Two has no run_as"
 	fi
 fi
+
+# Shell access: the helper and the local shell commands against the site.
+# shellcheck source=scripts/real-frappe/shell.sh
+source scripts/real-frappe/shell.sh
 
 summary="$checks checks"
 [[ -z "$reference" ]] || summary+="; replay tips equal: ${tips#, }"
