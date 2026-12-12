@@ -15,6 +15,7 @@
 /renovate.json @gavindsouza
 /flake.nix @gavindsouza
 /flake.lock @gavindsouza
+/.goreleaser.yaml @gavindsouza
 /.claude/settings.json @gavindsouza
 /.claude/hooks/ @gavindsouza
 /AGENTS.md @gavindsouza

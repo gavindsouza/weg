@@ -3,12 +3,31 @@
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-  outputs = { nixpkgs, ... }:
+  outputs = { self, nixpkgs, ... }:
     let
       forAllSystems = f: nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ]
         (system: f nixpkgs.legacyPackages.${system});
     in
     {
+      # A Nix build leaves Version unstamped, so weg reports the version from
+      # Go's build info; self update refuses a binary in the Nix store.
+      packages = forAllSystems (pkgs: {
+        default = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
+          pname = "weg";
+          version = "2.0.0-dev";
+          src = ./.;
+          vendorHash = "sha256-TGK/FfLjY3kLZEoqokELUplKqUoaiGYFNxGkpeL3CQY=";
+          subPackages = [ "." ];
+          env.CGO_ENABLED = 0;
+          ldflags = [
+            "-s"
+            "-w"
+            "-X github.com/gavindsouza/weg/internal/build.Commit=${self.shortRev or self.dirtyShortRev or ""}"
+          ];
+          doCheck = false;
+        };
+      });
+
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
           packages = with pkgs; [
@@ -28,6 +47,9 @@
             (python3.withPackages (ps: [ ps.pytest ]))
             gnumake
             git
+            goreleaser
+            syft
+            file
           ];
           # Use the pinned toolchain; never let go.mod trigger a toolchain download.
           GOTOOLCHAIN = "local";

@@ -7,11 +7,11 @@ SHELL := bash
 .SHELLFLAGS := -euo pipefail -c
 
 BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)
-TOOLS := go gofmt golangci-lint go-arch-lint deadcode govulncheck shellcheck actionlint zizmor yq jq python3 ruff
+TOOLS := go gofmt golangci-lint go-arch-lint deadcode govulncheck shellcheck actionlint zizmor yq jq python3 ruff goreleaser
 
-.PHONY: check check-fast tools fmt fmt-check vet lint workflows lint-changed arch legacy deadcode confinement gates test test-short build vuln helper
+.PHONY: check check-fast tools fmt fmt-check vet lint workflows release-config lint-changed arch legacy deadcode confinement gates test test-short build vuln helper snapshot
 
-check: tools fmt-check vet lint workflows arch legacy deadcode confinement gates helper test build vuln
+check: tools fmt-check vet lint workflows release-config arch legacy deadcode confinement gates helper test build vuln
 
 check-fast: tools fmt-check lint-changed arch helper test-short
 
@@ -40,6 +40,13 @@ lint:
 workflows:
 	actionlint
 	zizmor --offline --min-severity low .github/workflows
+
+release-config:
+	goreleaser check
+
+# A local release build in dist/ with nothing published. Not part of check.
+snapshot:
+	goreleaser release --snapshot --clean --skip=publish
 
 lint-changed:
 	golangci-lint run --new-from-rev=HEAD ./...

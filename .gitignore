@@ -45,3 +45,6 @@ Thumbs.db
 # Local weg state and MCP config (machine-specific)
 .weg/
 .mcp.json
+
+# Release snapshots
+/dist/
