@@ -20,6 +20,7 @@ coverage.html
 /.claude/*
 !/.claude/settings.json
 !/.claude/hooks/
+!/.claude/skills/
 .specify/
 .idea/
 .vscode/

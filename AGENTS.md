@@ -43,3 +43,4 @@ Side effects live only in their packages: `os/exec` in `run`; standard streams, 
 - `nolint` needs a `// reason`, and new packages carry none.
 - `lefthook install` is opt-in: it conflicts with a global `core.hooksPath`.
 - Pushes happen by hand after an independent review.
+- Repo skills live in .claude/skills/ (port-frappe-app: porting an app from v15 to v16).

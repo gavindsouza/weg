@@ -72,6 +72,8 @@ nav:
       - test.md
       - toolchain.md
   - shell.md
+  - Guides:
+      - porting.md
   - comparison.md
   - known-limitations.md
   - Reference:
