@@ -355,7 +355,9 @@ func truthy(v any) bool {
 
 // startDatabases starts MariaDB and Redis under the bench's
 // process-compose when it is not running, and returns what stops it again.
-// A running process-compose is left as it is.
+// A running process-compose is left as it is. Either way it returns once
+// MariaDB accepts connections: a test run against a database that does
+// not answer yet would fail for code that is fine.
 func (o *TestOptions) startDatabases(ctx context.Context, b env.Bench, w io.Writer) (func(), error) {
 	sb := services.Bench{Root: b.Project.Root, Dir: b.Dir}
 	up, err := services.Answers(ctx, sb)
@@ -363,6 +365,9 @@ func (o *TestOptions) startDatabases(ctx context.Context, b env.Bench, w io.Writ
 		return nil, err
 	}
 	if up {
+		if err = env.WaitDB(ctx, o.Runner, b); err != nil {
+			return nil, err
+		}
 		return func() {}, nil
 	}
 	notef(w, "Starting MariaDB and Redis for the test run; they stop when it ends\n")
@@ -383,6 +388,10 @@ func (o *TestOptions) startDatabases(ctx context.Context, b env.Bench, w io.Writ
 		if launched, aerr := services.Answers(context.WithoutCancel(ctx), sb); aerr == nil && launched {
 			stop()
 		}
+		return nil, err
+	}
+	if err = env.WaitDB(ctx, o.Runner, b); err != nil {
+		stop()
 		return nil, err
 	}
 	return stop, nil

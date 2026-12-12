@@ -1,6 +1,7 @@
 package env
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -63,6 +64,13 @@ func (a *applier) startDB(Step) error {
 	}
 	progressf(a.opts.Progress, "MariaDB and Redis keep running after sync; weg stop stops them.\n")
 	return nil
+}
+
+// WaitDB waits, as sync does after starting it, until b's MariaDB accepts
+// connections on its socket, giving up after a minute. process-compose
+// lists mariadbd as running while InnoDB is still starting.
+func WaitDB(ctx context.Context, r run.Runner, b Bench) error {
+	return (&applier{ctx: ctx, r: r, b: b}).waitDB()
 }
 
 // waitDB pings MariaDB until it accepts connections on its socket. A ping

@@ -3,6 +3,7 @@
 # runs nothing. Inside apps/<name> it tests that app, from any depth, and
 # weg exits with the test run's own status.
 chmod 755 bench/env/bin/python
+chmod 755 bench/.devbox/nix/profile/default/bin/mariadb-admin
 cd bench
 
 exits 2 weg test
@@ -57,3 +58,6 @@ __version__ = "0.1.0"
 #!/bin/sh
 printf '%s\n' "$WEG_FRAPPE_ARGV" >"$CALLS/argv.json"
 exit "${FAKE_EXIT:-0}"
+-- bench/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0

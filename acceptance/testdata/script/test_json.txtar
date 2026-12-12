@@ -3,6 +3,7 @@
 # filters the object. A failure before the run prints the JSON error shape
 # on stderr and nothing on stdout.
 chmod 755 app/.weg/bench/env/bin/python
+chmod 755 app/.weg/bench/.devbox/nix/profile/default/bin/mariadb-admin
 cd app
 
 env FAKE_EXIT=0
@@ -57,3 +58,6 @@ __version__ = "16.0.0"
 #!/bin/sh
 echo 'Ran 1 test' >&2
 exit "${FAKE_EXIT:-0}"
+-- app/.weg/bench/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0
