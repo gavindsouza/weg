@@ -153,10 +153,12 @@ func (a *applier) pythonEnv(Step) error {
 
 // createVenv creates env/ as a virtual environment of Python py. uv runs
 // behind the bench's wrapper and not through the Frappe helper, which
-// needs the env/bin/python this creates.
+// needs the env/bin/python this creates. --clear replaces what is there:
+// devbox's python plugin makes a plain venv at VENV_DIR, which is env/,
+// when a devbox run starts without one, so env/ exists before uv runs.
 func (a *applier) createVenv(py string) error {
 	argv := slices.Concat(frappe.BenchAt(a.b.Dir).Wrapper,
-		[]string{"uv", "venv", filepath.Join(a.b.Dir, "env"), "--python", py, "--seed", "--link-mode=copy"})
+		[]string{"uv", "venv", filepath.Join(a.b.Dir, "env"), "--python", py, "--seed", "--link-mode=copy", "--clear"})
 	if err := a.run(run.Cmd{Name: argv[0], Args: argv[1:], Dir: a.b.Dir}); err != nil {
 		return errs.Failure(errs.CodeFailure, "create the Python "+py+" environment", err)
 	}

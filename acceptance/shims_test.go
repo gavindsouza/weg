@@ -127,7 +127,8 @@ func passThrough(s *iostreams.IOStreams, dir string, argv []string) int {
 // fakeVenv stands in for `uv venv <dir> --python <py> ...` when
 // FAKE_UV_PYTHON names a script in $WORK: it makes <dir>, which must be in
 // $WORK, a virtual environment of Python <py> whose bin/python is a copy
-// of that script, as uv would make one with a real interpreter.
+// of that script, as uv would make one with a real interpreter. Like uv, it
+// refuses a directory that holds one already unless --clear is given.
 func fakeVenv(args []string) error {
 	i := slices.Index(args, "--python")
 	if len(args) == 0 || i < 0 || i+1 >= len(args) {
@@ -145,6 +146,9 @@ func fakeVenv(args []string) error {
 	dir, err := filepath.Rel(os.Getenv("WORK"), args[0])
 	if err != nil {
 		return err
+	}
+	if _, err = root.Stat(filepath.Join(dir, "pyvenv.cfg")); err == nil && !slices.Contains(args, "--clear") {
+		return fmt.Errorf("a virtual environment already exists at %s", args[0])
 	}
 	if err = root.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
 		return err

@@ -270,6 +270,10 @@ func (v *vcRunner) do(ctx context.Context, c run.Cmd, output bool) ([]byte, erro
 		}
 		return nil, run.Exec{}.Run(ctx, c)
 	case strings.Contains(l, " uv venv "):
+		// devbox's python plugin makes a plain venv at env/ first.
+		if err := pluginVenv(v.bench); err != nil {
+			return nil, err
+		}
 		return nil, fakeVenv(c.Args)
 	case strings.Contains(l, " backup --with-files --backup-path="):
 		return nil, writeBackupFiles(c)
@@ -317,7 +321,9 @@ func (v *vcRunner) lines() []string {
 	return append([]string(nil), v.calls...)
 }
 
-// fakeVenv makes the environment uv venv <dir> --python <py> would.
+// fakeVenv makes the environment uv venv <dir> --python <py> would. Like
+// uv, it refuses a directory that holds one already unless --clear is
+// given.
 func fakeVenv(args []string) error {
 	i := slices.Index(args, "venv")
 	j := slices.Index(args, "--python")
@@ -325,6 +331,9 @@ func fakeVenv(args []string) error {
 		return fmt.Errorf("fake uv: %q", args)
 	}
 	dir, py := args[i+1], args[j+1]
+	if _, err := os.Stat(filepath.Join(dir, "pyvenv.cfg")); err == nil && !slices.Contains(args, "--clear") {
+		return fmt.Errorf("fake uv: a virtual environment already exists at %s", dir)
+	}
 	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
 		return err
 	}
@@ -332,6 +341,19 @@ func fakeVenv(args []string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, "bin", "python"), []byte("python "+py+"\n"), 0o644)
+}
+
+// pluginVenv makes the venv devbox's python plugin makes at VENV_DIR, which
+// is env/, when a devbox run starts without one: the devbox Python's.
+func pluginVenv(bench string) error {
+	dir := filepath.Join(bench, "env")
+	if _, err := os.Stat(dir); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "pyvenv.cfg"), []byte("version_info = 3.0.0\n"), 0o644)
 }
 
 // writeBackupFiles writes the three files Frappe's backup writes.
@@ -429,7 +451,7 @@ func checkForwardCalls(t *testing.T, got []string) {
 		inApp("erpnext", "fetch --depth 1 origin version-16"),
 		inApp("erpnext", "switch -C version-16 --track origin/version-16"),
 		"$B: devbox install",
-		"$B: devbox run -c $B -- uv venv $B/env --python 3.14 --seed --link-mode=copy",
+		"$B: devbox run -c $B -- uv venv $B/env --python 3.14 --seed --link-mode=copy --clear",
 		"[devbox] exec $B: uv pip install --python env/bin/python -e apps/frappe",
 		"[devbox] exec $B: uv pip install --python env/bin/python -e apps/erpnext",
 		"[devbox] exec $B/apps/frappe: yarn install",

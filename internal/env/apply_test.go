@@ -140,7 +140,7 @@ func TestApplyRunsEveryStepInOrderAndRecordsWhatItCreated(t *testing.T) {
 		"$B: git clone --depth 1 --branch version-15 --single-branch https://github.com/frappe/frappe apps/frappe",
 		"$B: git clone --depth 1 --branch version-15 --single-branch https://github.com/frappe/erpnext apps/erpnext",
 		// The helper needs env/bin/python, so uv runs behind devbox itself.
-		"$B: devbox run -c $B -- uv venv $B/env --python 3.11 --seed --link-mode=copy",
+		"$B: devbox run -c $B -- uv venv $B/env --python 3.11 --seed --link-mode=copy --clear",
 		"git --no-optional-locks -C $B/apps/frappe rev-parse HEAD",
 		"git --no-optional-locks -C $B/apps/erpnext rev-parse HEAD",
 		"[devbox] bench frappe build",
@@ -225,14 +225,14 @@ func TestApplyRunsToolsInTheBenchEnvironment(t *testing.T) {
 		want   []string
 	}{
 		{"directly", false, []string{
-			"$B: uv venv $B/env --python 3.11 --seed --link-mode=copy",
+			"$B: uv venv $B/env --python 3.11 --seed --link-mode=copy --clear",
 			"$B: uv pip install --python env/bin/python -e apps/erpnext --override uv-overrides.txt",
 			"$B/apps/frappe: yarn install",
 			"bench frappe build",
 		}},
 		{"through devbox", true, []string{
 			// Not through the helper: env/bin/python does not exist yet.
-			"$B: devbox run -c $B -- uv venv $B/env --python 3.11 --seed --link-mode=copy",
+			"$B: devbox run -c $B -- uv venv $B/env --python 3.11 --seed --link-mode=copy --clear",
 			"[devbox] exec $B: uv pip install --python env/bin/python -e apps/erpnext --override uv-overrides.txt",
 			"[devbox] exec $B/apps/frappe: yarn install",
 			"[devbox] bench frappe build",
