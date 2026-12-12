@@ -312,3 +312,57 @@ func TestDesiredDevboxHasWhatMysqlclientBuildsWith(t *testing.T) {
 		}
 	}
 }
+
+// Legacy weg new pinned mariadb@10.11 on every bench, above the v15
+// profile's 10.6, and MariaDB cannot start on a data directory a newer
+// release wrote. A pin at or above the profile's is left alone; an older
+// one is raised to it.
+func TestDevboxNeverDowngradesMariaDB(t *testing.T) {
+	for _, tt := range []struct {
+		pin, want string
+		planned   bool
+	}{
+		{`"10.11"`, "10.11", false},
+		{`{"version": "11.4"}`, "11.4", false},
+		{`"latest"`, "latest", false},
+		{`"10.6"`, "10.6", false},
+		{`"10.5"`, "10.6", true},
+	} {
+		b, tmp := newBench(t, benchToml)
+		st := satisfy(t, b, tmp)
+		f, err := desiredDevbox(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := f.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]map[string]json.RawMessage
+		if err = json.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		doc["packages"]["mariadb"] = json.RawMessage(tt.pin)
+		on, err := json.MarshalIndent(doc, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		on = append(on, '\n')
+		writeFile(t, b.devboxPath(), string(on))
+
+		plan := compute(t, b, st)
+		if got := slices.Contains(kinds(plan), "devbox"); got != tt.planned {
+			t.Errorf("mariadb %s: devbox planned = %v, want %v (%q)", tt.pin, got, tt.planned, kinds(plan))
+		}
+		if f, err = desiredDevbox(b); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := f.Package("mariadb")
+		if err != nil || got != tt.want {
+			t.Errorf("mariadb %s: desired pin = %q, %v, want %q", tt.pin, got, err, tt.want)
+		}
+		if !tt.planned && !f.Equal(on) {
+			t.Errorf("mariadb %s: desired devbox.json differs from the file on disk", tt.pin)
+		}
+	}
+}

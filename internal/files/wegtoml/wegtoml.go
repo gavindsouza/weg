@@ -227,9 +227,11 @@ func AppOrder(path string) ([]string, error) {
 	if err != nil {
 		return nil, parseError(file, err)
 	}
+	// An app written with dotted keys (erpnext.url = ...) has no key of
+	// its own, only its fields', so every key below the prefix names one.
 	var names []string
 	for _, key := range md.Keys() {
-		if len(key) == len(prefix)+1 && slices.Equal(key[:len(prefix)], prefix) {
+		if len(key) > len(prefix) && slices.Equal(key[:len(prefix)], prefix) && !slices.Contains(names, key[len(prefix)]) {
 			names = append(names, key[len(prefix)])
 		}
 	}

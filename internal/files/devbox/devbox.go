@@ -90,6 +90,30 @@ func (f *File) SetPackageOutputs(name, version string, outputs []string) error {
 	return f.set("packages", cur)
 }
 
+// Package returns the version "packages" pins name to, in the string or
+// the object form. ok is false when the file does not list name.
+func (f *File) Package(name string) (version string, ok bool, err error) {
+	cur, err := f.currentPackages()
+	if err != nil {
+		return "", false, err
+	}
+	raw, ok := cur[name]
+	if !ok {
+		return "", false, nil
+	}
+	if json.Unmarshal(raw, &version) == nil {
+		return version, true, nil
+	}
+	var obj struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return "", false, errs.Failure(errs.CodeConfig,
+			`devbox.json package "`+name+`" is neither a version nor an object`, err)
+	}
+	return obj.Version, true, nil
+}
+
 func (f *File) currentPackages() (map[string]json.RawMessage, error) {
 	cur := map[string]json.RawMessage{}
 	raw, ok := f.keys["packages"]

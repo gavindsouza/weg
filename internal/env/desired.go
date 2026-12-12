@@ -38,19 +38,18 @@ func (b Bench) devboxPath() string {
 
 // desiredDevbox returns devbox.json as sync writes it: the file on disk
 // with the profile's packages and weg's env keys merged in. Keys weg does
-// not manage are kept. [services.database] version overrides MariaDB's.
+// not manage are kept. [services.database] version overrides MariaDB's;
+// without it, a MariaDB entry on disk whose pin is not older than the
+// profile's stays as it is, since MariaDB cannot start on a data
+// directory a newer release wrote.
 func desiredDevbox(b Bench) (*devbox.File, error) {
 	f, err := devbox.Load(b.devboxPath())
 	if err != nil {
 		return nil, err
 	}
-	pkgs := map[string]string{}
-	for _, spec := range compat.DevboxPackages(b.Profile) {
-		name, version, _ := strings.Cut(spec, "@")
-		pkgs[name] = version
-	}
-	if v := b.Config.Services.Database.Version; v != "" {
-		pkgs["mariadb"] = v
+	pkgs, err := devboxPackages(b, f)
+	if err != nil {
+		return nil, err
 	}
 	if err = f.SetPackages(pkgs); err != nil {
 		return nil, err
@@ -77,6 +76,36 @@ func desiredDevbox(b Bench) (*devbox.File, error) {
 		}
 	}
 	return f, nil
+}
+
+// devboxPackages returns the packages sync pins in f: the profile's, with
+// MariaDB's from weg.toml, or left out when f pins one not older.
+func devboxPackages(b Bench, f *devbox.File) (map[string]string, error) {
+	pkgs := map[string]string{}
+	for _, spec := range compat.DevboxPackages(b.Profile) {
+		name, version, _ := strings.Cut(spec, "@")
+		pkgs[name] = version
+	}
+	if v := b.Config.Services.Database.Version; v != "" {
+		pkgs["mariadb"] = v
+		return pkgs, nil
+	}
+	on, ok, err := f.Package("mariadb")
+	if err != nil {
+		return nil, err
+	}
+	if ok && !olderVersion(on, pkgs["mariadb"]) {
+		delete(pkgs, "mariadb")
+	}
+	return pkgs, nil
+}
+
+// olderVersion reports whether version a is older than b. A version that
+// does not parse, such as "latest", is never older.
+func olderVersion(a, b string) bool {
+	va, okA := parseVersion(a)
+	vb, okB := parseVersion(b)
+	return okA && okB && va.compare(vb) < 0
 }
 
 // pkgConfigPath is where devbox's profile holds the packages' pkg-config

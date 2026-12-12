@@ -14,7 +14,7 @@ weg sync --json         # {"plan": ..., "applied": ...}
 weg sync --jq '.plan.steps[].id'
 ```
 
-`sync` reads `weg.toml` and what weg recorded in `.weg/state.json`, probes the bench, and works out the steps that bring it to what the config says: the directory layout, `devbox.json` and the service configs, the apps (cloned on their branch, or linked for a `path` app), the Python environment for the Frappe version's toolchain, each app's Python and Node packages, the asset build, and then the sites and the apps on them. Each step is skipped when its probe shows it satisfied, so a second `sync` right after a successful one plans nothing, prints nothing on stdout and exits 0.
+`sync` reads `weg.toml` and what weg recorded in `.weg/state.json`, probes the bench, and works out the steps that bring it to what the config says: the directory layout, `devbox.json` and the service configs, the apps (cloned on their branch, or linked for a `path` app), the Python environment for the Frappe version's toolchain, each app's Python and Node packages, the asset build, and then the sites and the apps on them. `devbox.json` gets the Frappe version's packages, except that a MariaDB pin already in it that is at least the version's own stays, because MariaDB cannot start on a data directory a newer release wrote; `[services.database] version` in `weg.toml` sets the pin outright. Each step is skipped when its probe shows it satisfied, so a second `sync` right after a successful one plans nothing, prints nothing on stdout and exits 0.
 
 ## The plan
 

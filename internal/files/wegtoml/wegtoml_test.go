@@ -274,6 +274,14 @@ func TestAppOrderFollowsTheFile(t *testing.T) {
 	if err := os.WriteFile(inline, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// Apps written with dotted keys under [apps] have no key of their own,
+	// only their fields'; an inline table has one.
+	dotted := filepath.Join(dir, "dotted.toml")
+	src = "[apps]\nerpnext.url = \"u\"\nerpnext.branch = \"version-15\"\n" +
+		"hrms = { url = \"v\" }\n\n[[sites]]\nname = \"a\"\n"
+	if err := os.WriteFile(dotted, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		path string
 		want []string
@@ -281,6 +289,7 @@ func TestAppOrderFollowsTheFile(t *testing.T) {
 		{filepath.Join("testdata", "bench.toml"), []string{"frappe", "erpnext", "mine"}},
 		{filepath.Join("testdata", "pyproject.toml"), []string{"mine"}},
 		{inline, []string{"zeta", "alpha", "frappe"}},
+		{dotted, []string{"erpnext", "hrms"}},
 	} {
 		got, err := AppOrder(tc.path)
 		if err != nil {
