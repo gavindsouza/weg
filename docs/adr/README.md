@@ -1,6 +1,6 @@
 # Architecture decision records
 
-Decisions are recorded as MADR 4.0.0 files in this directory. To add one, copy `adr-template.md` to the next free number and a short imperative title (`0012-title-in-kebab-case.md`), fill in the front matter (a status and a date are required) and the sections that matter, and add it to the index below in the same commit. An accepted record is not rewritten; a later record supersedes it and both say so. The old findings and roadmap document lives in [docs/archive/](../archive/).
+Decisions are recorded as MADR 4.0.0 files in this directory. To add one, copy `adr-template.md` to the next free number and a short imperative title (`0012-title-in-kebab-case.md`), fill in the front matter (a status and a date are required) and the sections that matter, and add it to the index below in the same commit. An accepted record is not rewritten; a later record supersedes it and both say so.
 
 | Record | Status |
 | --- | --- |

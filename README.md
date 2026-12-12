@@ -139,7 +139,7 @@ weg remote pull --no-history                   # Fast single snapshot commit
 weg remote sync -m "description"               # Pull, commit, push
 ```
 
-See [docs/guide.md](docs/guide.md) for the full guide.
+See [docs/getting-started.md](docs/getting-started.md) for the full walkthrough.
 
 ## Configuration
 
@@ -181,7 +181,7 @@ url = "https://github.com/frappe/erpnext"
 branch = "version-15"
 ```
 
-Apps can also declare extra devbox packages and processes they need under `[tool.weg.services]` — see the [guide](docs/guide.md#app-defined-services) for details, including customizing generated services with `process-compose.override.yaml`.
+Apps can also declare extra devbox packages and processes they need under `[tool.weg.services]` — see the [services page](docs/services.md) for details, including customizing generated services with `process-compose.override.yaml`.
 
 ## weg vs bench
 
