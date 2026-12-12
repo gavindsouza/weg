@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -206,6 +207,33 @@ func LoadSites(path string) ([]SiteConfig, error) {
 		}
 	}
 	return sites.Sites, nil
+}
+
+// AppOrder returns the names under [apps] in the order the file at path
+// lists them. Config.Apps is a map, so this is the one place that order
+// survives; apps.txt and the install order follow it. It checks no values.
+func AppOrder(path string) ([]string, error) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errs.Failure(errs.CodeConfig, "read "+filepath.Base(path), err)
+	}
+	file := filepath.Base(path)
+	prefix := []string{"apps"}
+	if file == pyprojectFile {
+		prefix = []string{"tool", "weg", "apps"}
+	}
+	var doc map[string]any
+	md, err := toml.NewDecoder(bytes.NewReader(src)).Decode(&doc)
+	if err != nil {
+		return nil, parseError(file, err)
+	}
+	var names []string
+	for _, key := range md.Keys() {
+		if len(key) == len(prefix)+1 && slices.Equal(key[:len(prefix)], prefix) {
+			names = append(names, key[len(prefix)])
+		}
+	}
+	return names, nil
 }
 
 // Encode renders cfg as a fresh weg.toml. It does not keep comments; edits to

@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
+	"github.com/gavindsouza/weg/internal/env"
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/iostreams"
 	svc "github.com/gavindsouza/weg/internal/services"
@@ -93,7 +94,7 @@ func printLogs(ctx context.Context, o *LogsOptions) error {
 	if o.Lines < 0 {
 		return errs.Usage(errs.CodeUsage, fmt.Sprintf("-n %d: the line count cannot be negative", o.Lines))
 	}
-	p, err := findBench()
+	p, err := env.Find(".")
 	if err != nil {
 		return err
 	}

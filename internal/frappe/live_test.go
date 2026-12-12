@@ -70,7 +70,7 @@ func liveWrapper(t *testing.T, dir, name string) []string {
 		return nil
 	case "devbox":
 		// The resolver's own choice, so the test covers what weg runs.
-		w := benchAt(dir).Wrapper
+		w := BenchAt(dir).Wrapper
 		if len(w) == 0 {
 			t.Fatalf("wrapper devbox: %s has no devbox.json", dir)
 		}

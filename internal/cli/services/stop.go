@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
+	"github.com/gavindsouza/weg/internal/env"
 	"github.com/gavindsouza/weg/internal/iostreams"
 	"github.com/gavindsouza/weg/internal/run"
 	svc "github.com/gavindsouza/weg/internal/services"
@@ -61,7 +62,7 @@ func runStop(ctx context.Context, o *StopOptions) error {
 }
 
 func stopServices(ctx context.Context, o *StopOptions) error {
-	p, err := findBench()
+	p, err := env.Find(".")
 	if err != nil {
 		return err
 	}

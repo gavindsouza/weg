@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
+	"github.com/gavindsouza/weg/internal/env"
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/files/wegtoml"
 	"github.com/gavindsouza/weg/internal/iostreams"
@@ -106,15 +107,15 @@ func NewCmdStatus(f *cmdutil.Factory, runF func(*StatusOptions) error) *cobra.Co
 }
 
 func runStatus(ctx context.Context, o *StatusOptions) error {
-	p, cfg, err := loadBench()
+	b, err := env.Open(".")
 	if err != nil {
 		return err
 	}
-	st, err := svc.StatusOf(ctx, o.Runner, svc.Bench{Dir: p.BenchDir})
+	st, err := svc.StatusOf(ctx, o.Runner, svc.Bench{Dir: b.Dir})
 	if err != nil {
 		return err
 	}
-	return result.Write(o.IO, benchStatus(p, cfg, st), o.Output)
+	return result.Write(o.IO, benchStatus(b.Project, b.Config, st), o.Output)
 }
 
 // benchStatus builds the result from the project, its config and its

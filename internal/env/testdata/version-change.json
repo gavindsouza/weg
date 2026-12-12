@@ -1,0 +1,16 @@
+{
+  "bench": "$TMP/bench",
+  "frappe": "16",
+  "steps": [],
+  "kept": [
+    {
+      "kind": "site",
+      "name": "old.localhost",
+      "command": "weg site drop old.localhost"
+    }
+  ],
+  "version_change": {
+    "from": "15",
+    "to": "16"
+  }
+}

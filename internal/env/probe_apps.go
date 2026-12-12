@@ -1,0 +1,229 @@
+package env
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/gavindsouza/weg/internal/errs"
+	"github.com/gavindsouza/weg/internal/run"
+)
+
+// apps: each included app is cloned on its branch, or linked when it has
+// a path.
+func (p *prober) apps() error {
+	for _, app := range p.b.included() {
+		var err error
+		if target := p.b.linkTarget(app); target != "" {
+			err = p.linkedApp(app, target)
+		} else {
+			err = p.clonedApp(app)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *prober) linkedApp(app, target string) error {
+	dir := p.b.appDir(app)
+	// A missing link or a directory reads as "", which is never the target.
+	if have, _ := os.Readlink(dir); have != target {
+		p.moved[app] = true
+		p.addRef(KindFetchApp, app, target, "apps/"+app+" is not a link to "+target)
+		return nil
+	}
+	if !exists(filepath.Join(dir, ".git")) {
+		p.commits[app] = "link:" + target
+		return nil
+	}
+	commit, err := p.git(app, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	p.commits[app] = commit
+	return nil
+}
+
+func (p *prober) clonedApp(app string) error {
+	want := p.b.branch(app)
+	if !exists(filepath.Join(p.b.appDir(app), ".git")) {
+		p.moved[app] = true
+		p.addRef(KindFetchApp, app, want, "apps/"+app+" is not a git checkout")
+		return nil
+	}
+	if want != "" {
+		// A detached HEAD has no symbolic ref; it is not on the branch.
+		branch, err := p.git(app, "symbolic-ref", "--short", "HEAD")
+		if err != nil {
+			branch = ""
+		}
+		if branch != want {
+			return p.switchApp(app, branch, want)
+		}
+	}
+	commit, err := p.git(app, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	p.commits[app] = commit
+	return nil
+}
+
+func (p *prober) switchApp(app, branch, want string) error {
+	on := "a detached HEAD"
+	if branch != "" {
+		on = branch
+	}
+	reason := fmt.Sprintf("on %s, weg.toml wants %s", on, want)
+	dirty, err := p.git(app, "status", "--porcelain")
+	if err != nil {
+		return err
+	}
+	if dirty != "" {
+		reason += "; it has uncommitted changes, which stop the switch"
+	}
+	p.moved[app] = true
+	p.addRef(KindSwitchApp, app, want, reason)
+	return nil
+}
+
+// git runs a read-only git command in app's checkout and returns its
+// trimmed output. Optional locks are off, so status does not write the
+// index.
+func (p *prober) git(app string, args ...string) (string, error) {
+	argv := append([]string{"--no-optional-locks", "-C", p.b.appDir(app)}, args...)
+	out, err := p.r.Output(p.ctx, run.Cmd{Name: "git", Args: argv})
+	if err != nil {
+		return "", errs.Failure(errs.CodeGit, "git "+strings.Join(args, " ")+" in apps/"+app, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// pythonEnv: env/ is a virtual environment of the profile's Python.
+func (p *prober) pythonEnv() error {
+	cfg := filepath.Join(p.b.Dir, "env", "pyvenv.cfg")
+	have, err := venvPython(cfg)
+	if err != nil {
+		return err
+	}
+	switch {
+	case have == "":
+		p.add(KindPythonEnv, "", "env/ has no virtual environment")
+	case have != p.b.Profile.Python:
+		p.add(KindPythonEnv, "", fmt.Sprintf("env/ has Python %s, Frappe v%d needs %s",
+			have, p.b.Profile.Major, p.b.Profile.Python))
+	default:
+		return nil
+	}
+	p.newEnv = true
+	return nil
+}
+
+// venvPython returns the major.minor Python of the pyvenv.cfg at path, or
+// "" when the file is missing or names none. venv writes "version", uv
+// writes "version_info".
+func venvPython(path string) (string, error) {
+	data, err := readFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	for sc.Scan() {
+		key, value, ok := strings.Cut(sc.Text(), "=")
+		key = strings.TrimSpace(key)
+		if !ok || (key != "version" && key != "version_info") {
+			continue
+		}
+		parts := strings.SplitN(strings.TrimSpace(value), ".", 3)
+		if len(parts) >= 2 {
+			return parts[0] + "." + parts[1], nil
+		}
+	}
+	return "", nil
+}
+
+// pythonInstall: each app's Python package is installed at its commit.
+func (p *prober) pythonInstall() error {
+	installed := map[string]string{}
+	if p.st.Env != nil {
+		installed = p.st.Env.Installed
+	}
+	for _, app := range p.b.included() {
+		if reason := p.stale(app, installed[app], "installed", p.newEnv); reason != "" {
+			p.add(KindPythonInstall, app, reason)
+		}
+	}
+	return nil
+}
+
+// nodeInstall: each app with a package.json has its Node packages
+// installed at its commit. An app this plan fetches is planned too; the
+// step does nothing when the app has no package.json.
+func (p *prober) nodeInstall() error {
+	installed := map[string]string{}
+	if p.st.Env != nil {
+		installed = p.st.Env.NodeInstalled
+	}
+	for _, app := range p.b.included() {
+		if !p.moved[app] && !exists(filepath.Join(p.b.appDir(app), "package.json")) {
+			continue
+		}
+		if reason := p.stale(app, installed[app], "Node packages installed", false); reason != "" {
+			p.add(KindNodeInstall, app, reason)
+		}
+	}
+	return nil
+}
+
+// build: the assets were built at every app's current commit.
+func (p *prober) build() error {
+	built := map[string]string{}
+	if p.st.Env != nil {
+		built = p.st.Env.Built
+	}
+	var stale []string
+	for _, app := range p.b.included() {
+		if p.moved[app] || built[app] != p.commits[app] {
+			stale = append(stale, app)
+		}
+	}
+	if len(stale) > 0 {
+		p.add(KindBuild, "", "assets not built at the current commit of "+strings.Join(stale, ", "))
+	}
+	return nil
+}
+
+// stale returns why app's recorded fingerprint for what is outdated, or ""
+// when it matches the app's commit. newEnv marks a step the rebuilt
+// virtual environment invalidates.
+func (p *prober) stale(app, recorded, what string, newEnv bool) string {
+	switch {
+	case p.moved[app]:
+		return "apps/" + app + " changes in this sync"
+	case newEnv:
+		return "env/ is rebuilt in this sync"
+	case recorded == "":
+		return "not " + what + " yet"
+	case recorded != p.commits[app]:
+		return fmt.Sprintf("%s at %s, apps/%s is at %s", what, short(recorded), app, short(p.commits[app]))
+	}
+	return ""
+}
+
+// short abbreviates a commit for a reason.
+func short(commit string) string {
+	if len(commit) > 12 && !strings.HasPrefix(commit, "link:") {
+		return commit[:12]
+	}
+	return commit
+}

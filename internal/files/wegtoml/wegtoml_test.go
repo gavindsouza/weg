@@ -266,3 +266,30 @@ func TestLoadSitesRejectsTypoInEntry(t *testing.T) {
 	_, err := LoadSites(path)
 	wantConfigError(t, err, "weg.toml: unknown key sites.default_site")
 }
+
+func TestAppOrderFollowsTheFile(t *testing.T) {
+	dir := t.TempDir()
+	inline := filepath.Join(dir, "weg.toml")
+	src := "[bench]\nname = \"b\"\n\n[apps.zeta]\nurl = \"u\"\n\n[apps.alpha]\nurl = \"u\"\n\n[apps.frappe]\n"
+	if err := os.WriteFile(inline, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path string
+		want []string
+	}{
+		{filepath.Join("testdata", "bench.toml"), []string{"frappe", "erpnext", "mine"}},
+		{filepath.Join("testdata", "pyproject.toml"), []string{"mine"}},
+		{inline, []string{"zeta", "alpha", "frappe"}},
+	} {
+		got, err := AppOrder(tc.path)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.path, err)
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: AppOrder = %v, want %v", tc.path, got, tc.want)
+		}
+	}
+	_, err := AppOrder(filepath.Join(dir, "missing.toml"))
+	wantConfigError(t, err, "missing.toml")
+}

@@ -53,7 +53,7 @@ func namesSite(args []string) bool {
 // as JSON in WEG_FRAPPE_ARGV, so devbox cannot rewrite them. The caller sets
 // the streams and Foreground.
 func BenchCommand(cacheDir, benchDir string, args []string) (run.Cmd, error) {
-	b := benchAt(benchDir)
+	b := BenchAt(benchDir)
 	launch, err := json.Marshal(append([]string{b.SitesDir()}, args...))
 	if err != nil {
 		return run.Cmd{}, errs.Failure(errs.CodeFailure, "encode the bench arguments", err)

@@ -6,6 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
+	"github.com/gavindsouza/weg/internal/env"
 	"github.com/gavindsouza/weg/internal/iostreams"
 	"github.com/gavindsouza/weg/internal/run"
 	svc "github.com/gavindsouza/weg/internal/services"
@@ -67,15 +68,15 @@ func runStart(ctx context.Context, o *StartOptions) error {
 }
 
 func startServices(ctx context.Context, o *StartOptions) error {
-	p, cfg, err := loadBench()
+	b, err := env.Open(".")
 	if err != nil {
 		return err
 	}
-	if err = knownServices(p.BenchDir, cfg, o.Services); err != nil {
+	if err = knownServices(b.Dir, b.Config, o.Services); err != nil {
 		return err
 	}
 	w := progress(o.IO, o.Chatter)
-	st, err := svc.Start(ctx, o.Runner, svc.Bench{Dir: p.BenchDir}, svc.Spec(p.BenchDir, cfg), svc.StartOptions{
+	st, err := svc.Start(ctx, o.Runner, svc.Bench{Dir: b.Dir}, svc.Spec(b.Dir, b.Config), svc.StartOptions{
 		Only: o.Services, Progress: w, Getenv: o.Getenv,
 	})
 	if err != nil {

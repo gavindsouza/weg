@@ -1,0 +1,27 @@
+Apps to install:
+  + frappe (version-15)
+  + erpnext (version-15)
+  + mine ($TMP/mine)
+
+Sites to create:
+  + one.localhost
+  + two.localhost
+
+Steps:
+  1. layout: .weg/, apps/, sites/, config/, logs/ missing; .weg/.gitignore does not hold exactly /state.json, /run/, /backups/
+  2. devbox: devbox.json is missing
+  3. service-config: .devbox/virtenv/mariadb/run/my.cnf, devbox.d/mariadb/my.cnf, devbox.d/redis/redis.conf missing or out of date
+  4. compose: .weg/run/process-compose.yaml missing or out of date
+  5. common-config: sites/common_site_config.json: developer_mode, redis_cache, redis_queue, redis_socketio, socketio_port, webserver_port differ
+  6. apps-txt: sites/apps.txt does not list frappe, erpnext, mine in order
+  7. python-env: env/ has no virtual environment
+  8. python-install frappe: apps/frappe changes in this sync
+  9. python-install erpnext: apps/erpnext changes in this sync
+  10. python-install mine: apps/mine changes in this sync
+  11. node-install frappe: apps/frappe changes in this sync
+  12. node-install erpnext: apps/erpnext changes in this sync
+  13. node-install mine: apps/mine changes in this sync
+  14. build: assets not built at the current commit of frappe, erpnext, mine
+  15. start-db: the site steps below need MariaDB and Redis
+  16. site-config one.localhost: developer_mode, host_name differ from weg.toml
+  17. install-apps one.localhost: erpnext, mine not installed

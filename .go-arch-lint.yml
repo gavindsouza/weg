@@ -165,6 +165,10 @@ components:
   push:
     in: internal/remote/push
 
+  # The reconcile engine: reads weg.toml and state, plans and applies sync.
+  env:
+    in: internal/env
+
   # go-arch-lint maps whole packages. A legacy.txt directory entry becomes
   # the directory and its subtree. A legacy file inside a package that also
   # holds strict code is not listed: golangci-lint and deadcode exempt it,
@@ -411,6 +415,22 @@ deps:
       - run
       - frappe
       - frappetarget
+  env:
+    mayDependOn:
+      - errs
+      - fsutil
+      - run
+      - compat
+      - project
+      - wegtoml
+      - state
+      - compose
+      - devbox
+      - siteconfig
+      - procs
+      - frappe
+      - services
+      - site
   cliservices:
     mayDependOn:
       - cmdutil
@@ -424,6 +444,7 @@ deps:
       - compat
       - frappe
       - services
+      - env
   # The bridge: the one strict component that may reach legacy code. It
   # mounts the legacy command tree until phase 13 drains it.
   cli:

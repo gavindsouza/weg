@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/gavindsouza/weg/internal/cli/cmdutil"
+	"github.com/gavindsouza/weg/internal/env"
 	"github.com/gavindsouza/weg/internal/iostreams"
 	"github.com/gavindsouza/weg/internal/run"
 	svc "github.com/gavindsouza/weg/internal/services"
@@ -61,15 +62,15 @@ func runRestart(ctx context.Context, o *RestartOptions) error {
 }
 
 func restartServices(ctx context.Context, o *RestartOptions) error {
-	p, cfg, err := loadBench()
+	eb, err := env.Open(".")
 	if err != nil {
 		return err
 	}
-	if err = knownServices(p.BenchDir, cfg, o.Services); err != nil {
+	if err = knownServices(eb.Dir, eb.Config, o.Services); err != nil {
 		return err
 	}
 	w := progress(o.IO, o.Chatter)
-	b := svc.Bench{Dir: p.BenchDir}
+	b := svc.Bench{Dir: eb.Dir}
 	if len(o.Services) > 0 {
 		if err = svc.StopProcesses(ctx, o.Runner, b, o.Services); err != nil {
 			return err
@@ -85,7 +86,7 @@ func restartServices(ctx context.Context, o *RestartOptions) error {
 		return err
 	}
 	reportStop(w, res)
-	st, err := svc.Start(ctx, o.Runner, b, svc.Spec(p.BenchDir, cfg), svc.StartOptions{Progress: w, Getenv: o.Getenv})
+	st, err := svc.Start(ctx, o.Runner, b, svc.Spec(eb.Dir, eb.Config), svc.StartOptions{Progress: w, Getenv: o.Getenv})
 	if err != nil {
 		return err
 	}

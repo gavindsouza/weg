@@ -41,7 +41,7 @@ func Spec(benchDir string, cfg wegtoml.Config) compose.Config {
 		procMariaDB: mariadb(l),
 		procRedis:   redis(l),
 	}
-	web, socketPort := ports(cfg)
+	web, socketPort := Ports(cfg)
 	procs["web"] = benchProcess(benchDir, nil, "serve", "--port", strconv.Itoa(web))
 	procs["socketio"] = compose.Process{
 		Command:    shellCommand("node", "apps/frappe/socketio.js"),
@@ -75,7 +75,8 @@ func AppServices(cfg wegtoml.Config) []string {
 	return append(names, "scheduler")
 }
 
-func ports(cfg wegtoml.Config) (web, socket int) {
+// Ports returns the web and socketio ports cfg sets, or weg's defaults.
+func Ports(cfg wegtoml.Config) (web, socket int) {
 	web, socket = cfg.Services.Web.Port, cfg.Services.Web.SocketPort
 	if web == 0 {
 		web = defaultWebPort

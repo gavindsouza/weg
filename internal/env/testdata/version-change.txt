@@ -1,0 +1,4 @@
+Frappe version change: v15 to v16
+
+Kept (sync never drops these):
+  ! old.localhost: weg site drop old.localhost

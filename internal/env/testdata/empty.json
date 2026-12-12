@@ -1,0 +1,134 @@
+{
+  "bench": "$TMP/bench",
+  "frappe": "15",
+  "steps": [
+    {
+      "id": "layout",
+      "kind": "layout",
+      "reason": ".weg/, apps/, sites/, config/, logs/ missing; .weg/.gitignore does not hold exactly /state.json, /run/, /backups/"
+    },
+    {
+      "id": "devbox",
+      "kind": "devbox",
+      "reason": "devbox.json is missing"
+    },
+    {
+      "id": "service-config",
+      "kind": "service-config",
+      "reason": ".devbox/virtenv/mariadb/run/my.cnf, devbox.d/mariadb/my.cnf, devbox.d/redis/redis.conf missing or out of date"
+    },
+    {
+      "id": "compose",
+      "kind": "compose",
+      "reason": ".weg/run/process-compose.yaml missing or out of date"
+    },
+    {
+      "id": "common-config",
+      "kind": "common-config",
+      "reason": "sites/common_site_config.json: developer_mode, redis_cache, redis_queue, redis_socketio, socketio_port, webserver_port differ"
+    },
+    {
+      "id": "fetch-app:frappe",
+      "kind": "fetch-app",
+      "target": "frappe",
+      "ref": "version-15",
+      "reason": "apps/frappe is not a git checkout"
+    },
+    {
+      "id": "fetch-app:erpnext",
+      "kind": "fetch-app",
+      "target": "erpnext",
+      "ref": "version-15",
+      "reason": "apps/erpnext is not a git checkout"
+    },
+    {
+      "id": "fetch-app:mine",
+      "kind": "fetch-app",
+      "target": "mine",
+      "ref": "$TMP/mine",
+      "reason": "apps/mine is not a link to $TMP/mine"
+    },
+    {
+      "id": "apps-txt",
+      "kind": "apps-txt",
+      "reason": "sites/apps.txt does not list frappe, erpnext, mine in order"
+    },
+    {
+      "id": "python-env",
+      "kind": "python-env",
+      "reason": "env/ has no virtual environment"
+    },
+    {
+      "id": "python-install:frappe",
+      "kind": "python-install",
+      "target": "frappe",
+      "reason": "apps/frappe changes in this sync"
+    },
+    {
+      "id": "python-install:erpnext",
+      "kind": "python-install",
+      "target": "erpnext",
+      "reason": "apps/erpnext changes in this sync"
+    },
+    {
+      "id": "python-install:mine",
+      "kind": "python-install",
+      "target": "mine",
+      "reason": "apps/mine changes in this sync"
+    },
+    {
+      "id": "node-install:frappe",
+      "kind": "node-install",
+      "target": "frappe",
+      "reason": "apps/frappe changes in this sync"
+    },
+    {
+      "id": "node-install:erpnext",
+      "kind": "node-install",
+      "target": "erpnext",
+      "reason": "apps/erpnext changes in this sync"
+    },
+    {
+      "id": "node-install:mine",
+      "kind": "node-install",
+      "target": "mine",
+      "reason": "apps/mine changes in this sync"
+    },
+    {
+      "id": "build",
+      "kind": "build",
+      "reason": "assets not built at the current commit of frappe, erpnext, mine"
+    },
+    {
+      "id": "start-db",
+      "kind": "start-db",
+      "reason": "the site steps below need MariaDB and Redis"
+    },
+    {
+      "id": "new-site:one.localhost",
+      "kind": "new-site",
+      "target": "one.localhost",
+      "reason": "sites/one.localhost/site_config.json is missing"
+    },
+    {
+      "id": "site-config:one.localhost",
+      "kind": "site-config",
+      "target": "one.localhost",
+      "reason": "developer_mode, host_name differ from weg.toml"
+    },
+    {
+      "id": "install-apps:one.localhost",
+      "kind": "install-apps",
+      "target": "one.localhost",
+      "reason": "erpnext, mine not installed"
+    },
+    {
+      "id": "new-site:two.localhost",
+      "kind": "new-site",
+      "target": "two.localhost",
+      "reason": "sites/two.localhost/site_config.json is missing"
+    }
+  ],
+  "kept": [],
+  "version_change": null
+}
