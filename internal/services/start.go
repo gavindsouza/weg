@@ -1,0 +1,407 @@
+package services
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/gavindsouza/weg/internal/errs"
+	"github.com/gavindsouza/weg/internal/files/compose"
+	"github.com/gavindsouza/weg/internal/files/procs"
+	"github.com/gavindsouza/weg/internal/fsutil"
+	"github.com/gavindsouza/weg/internal/run"
+)
+
+const (
+	// defaultReadyTimeout bounds the wait for every process to run.
+	defaultReadyTimeout = 120 * time.Second
+	// pollInterval spaces the process list requests while waiting.
+	pollInterval = 250 * time.Millisecond
+	// outputTail is how many lines of the launcher's output a failure shows.
+	outputTail = 20
+)
+
+// Bench names the bench whose services are driven.
+type Bench struct {
+	Dir string
+}
+
+// StartOptions tunes Start.
+type StartOptions struct {
+	// Only names the processes to start, with what they depend on; empty
+	// starts every process.
+	Only []string
+	// Progress receives one line per step; nil discards them.
+	Progress io.Writer
+	// ReadyTimeout bounds the wait for the processes; zero means 120 s.
+	ReadyTimeout time.Duration
+	// Getenv reads variables for the socket fallback; nil means
+	// os.Getenv.
+	Getenv func(string) string
+}
+
+// Status is what runs for a bench.
+type Status struct {
+	// AlreadyRunning is set when Start found the services up and started
+	// nothing.
+	AlreadyRunning bool   `json:"already_running,omitempty"`
+	Running        bool   `json:"running"`
+	Socket         string `json:"socket,omitempty"`
+	Processes      []Proc `json:"processes"`
+}
+
+// Start writes spec as the bench's compose file and starts process-compose
+// on it, unless it already answers on the bench's socket; then it starts
+// only the processes of opts.Only that are not running. A new launcher
+// leads a session of its own, so it outlives weg and the terminal, and a
+// Ctrl-C typed at weg never reaches it. Start records the launcher before
+// waiting, then waits until every process runs or has completed, and
+// records each child's group.
+func Start(ctx context.Context, r run.Runner, b Bench, spec compose.Config, opts StartOptions) (Status, error) {
+	c, err := prepare(ctx, r, b, spec, opts)
+	if err != nil {
+		return Status{}, err
+	}
+	if answers(ctx, c.sock) {
+		return c.join(ctx, opts.Only)
+	}
+	if err = c.checkVersion(ctx); err != nil {
+		return Status{}, err
+	}
+	progressf(opts.Progress, "Starting process-compose on %s\n", c.sock)
+	launcher, err := c.launch(ctx, opts.Only)
+	if err != nil {
+		return Status{}, err
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- launcher.Wait() }()
+	if err = recordLauncher(c.bench, c.sock, launcher.Pid()); err != nil {
+		return Status{}, err
+	}
+	timeout := opts.ReadyTimeout
+	if timeout == 0 {
+		timeout = defaultReadyTimeout
+	}
+	ps, err := c.waitReady(ctx, exited, timeout, nil)
+	if err != nil {
+		return Status{}, err
+	}
+	if err = recordChildren(c.bench, ps); err != nil {
+		return Status{}, err
+	}
+	return Status{Running: true, Socket: c.sock, Processes: ps}, nil
+}
+
+// prepare writes the bench's compose file and returns a client on the
+// socket its daemon answers on, or will.
+func prepare(ctx context.Context, r run.Runner, b Bench, spec compose.Config, opts StartOptions) (*client, error) {
+	dir, err := filepath.Abs(b.Dir)
+	if err != nil {
+		return nil, errs.Failure(errs.CodeFailure, "resolve the bench directory", err)
+	}
+	l := Paths(dir)
+	if err = fsutil.MkdirAll(l.Logs); err != nil {
+		return nil, errs.Failure(errs.CodeFailure, "create the services directory", err)
+	}
+	if err = compose.Write(l.Compose, spec); err != nil {
+		return nil, err
+	}
+	sock, err := startSocket(ctx, dir, opts)
+	if err != nil {
+		return nil, err
+	}
+	return newClient(r, dir, sock), nil
+}
+
+// startSocket returns the socket a running daemon of this bench answers on,
+// as recorded, or else the socket a new one should use.
+func startSocket(ctx context.Context, dir string, opts StartOptions) (string, error) {
+	rec, found, err := procs.Load(dir)
+	if err != nil {
+		return "", err
+	}
+	if found && rec.Socket != "" && answers(ctx, rec.Socket) {
+		return rec.Socket, nil
+	}
+	getenv := opts.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	return SocketPath(dir, getenv)
+}
+
+// join handles a daemon that already answers: it starts the processes of
+// only that are not running and refreshes the record.
+func (c *client) join(ctx context.Context, only []string) (Status, error) {
+	ps, err := c.list(ctx)
+	if err != nil {
+		return Status{}, err
+	}
+	var stopped []string
+	for _, p := range ps {
+		if slices.Contains(only, p.Name) && p.Status != StateRunning {
+			stopped = append(stopped, p.Name)
+		}
+	}
+	if len(stopped) > 0 {
+		if err = c.startProcs(ctx, stopped); err != nil {
+			return Status{}, err
+		}
+		if ps, err = c.waitReady(ctx, nil, defaultReadyTimeout, stopped); err != nil {
+			return Status{}, err
+		}
+	}
+	if err = recordChildren(c.bench, ps); err != nil {
+		return Status{}, err
+	}
+	return Status{AlreadyRunning: len(stopped) == 0, Running: true, Socket: c.sock, Processes: ps}, nil
+}
+
+// launch starts process-compose up in a new session with its output in
+// the bench's run directory. The context passed on is never cancelled: the
+// daemon outlives this call.
+func (c *client) launch(ctx context.Context, only []string) (run.Process, error) {
+	l := Paths(c.bench)
+	out, err := fsutil.OpenAppend(l.Output)
+	if err != nil {
+		return nil, errs.Failure(errs.CodeFailure, "open the launcher output", err)
+	}
+	args := append([]string{"up", "-t=false", "-f", l.Compose, "--ordered-shutdown"}, only...)
+	cmd := c.cmd(pcArgv(c.sock, args...))
+	cmd.Stdout, cmd.Stderr, cmd.Session = out, out, true
+	p, err := c.r.Start(context.WithoutCancel(ctx), cmd)
+	// The child holds its own copy of the file.
+	if cerr := out.Close(); cerr != nil && err == nil {
+		err = errs.Failure(errs.CodeFailure, "close the launcher output", cerr)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// waitReady polls the process list until every process listed in names,
+// or every process when names is empty, runs, has completed or is
+// disabled. It fails when exited reports the launcher gone, on timeout and
+// when ctx ends. A nil exited never fires.
+func (c *client) waitReady(
+	ctx context.Context, exited <-chan error, timeout time.Duration, names []string,
+) ([]Proc, error) {
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	tick := time.NewTicker(pollInterval)
+	defer tick.Stop()
+	var last []Proc
+	for {
+		if ps, err := c.list(ctx); err == nil {
+			last = ps
+			if ready(ps, names) {
+				return ps, nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errs.Failure(errs.CodeFailure, "wait for the services; they keep starting", ctx.Err())
+		case err := <-exited:
+			return nil, errs.Failure(errs.CodeFailure,
+				"process-compose exited before the services were up:\n"+tail(Paths(c.bench).Output), err)
+		case <-deadline.C:
+			return nil, errs.Failure(errs.CodeFailure, fmt.Sprintf(
+				"the services were not up after %s: %s", timeout, describe(last)), nil)
+		case <-tick.C:
+		}
+	}
+}
+
+// ready reports whether every process of interest has settled.
+func ready(ps []Proc, names []string) bool {
+	if len(ps) == 0 {
+		return false
+	}
+	for _, p := range ps {
+		if len(names) > 0 && !slices.Contains(names, p.Name) {
+			continue
+		}
+		switch p.Status {
+		case StateRunning, StateCompleted, StateDisabled:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func describe(ps []Proc) string {
+	if len(ps) == 0 {
+		return "process-compose listed no processes"
+	}
+	parts := make([]string, len(ps))
+	for i, p := range ps {
+		parts[i] = p.Name + " " + p.Status
+	}
+	return strings.Join(parts, ", ")
+}
+
+// tail returns the last lines of the file at path, or a note that it
+// could not be read.
+func tail(path string) string {
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return "(no output: " + err.Error() + ")"
+	}
+	lines := strings.Split(string(bytes.TrimRight(data, "\n")), "\n")
+	if len(lines) > outputTail {
+		lines = lines[len(lines)-outputTail:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// recordLauncher replaces the bench's record with a new launcher and no
+// children yet. A start time or boot id that cannot be read is recorded
+// empty, and a group recorded that way is never signalled.
+func recordLauncher(dir, sock string, pid int) error {
+	boot, bootErr := bootID()
+	start, startErr := startTime(pid)
+	if bootErr != nil || startErr != nil {
+		boot, start = "", 0
+	}
+	return procs.Update(dir, func(rec *procs.Record) error {
+		*rec = procs.Record{
+			Socket:    sock,
+			BootID:    boot,
+			Launcher:  procs.Group{Pid: pid, Start: start},
+			StartedAt: time.Now().UTC().Format(time.RFC3339),
+		}
+		return nil
+	})
+}
+
+// recordChildren rewrites the children of the bench's record from a
+// process list. A process that is not running is recorded as pending, with
+// pid 0.
+func recordChildren(dir string, ps []Proc) error {
+	children := make([]procs.Child, 0, len(ps))
+	for _, p := range ps {
+		child := procs.Child{Name: p.Name}
+		if p.Status == StateRunning && p.Pid > 0 {
+			child.Pid = p.Pid
+			// Unreadable means gone, or a platform without start times;
+			// either way 0 keeps the group from ever being signalled.
+			if start, err := startTime(p.Pid); err == nil {
+				child.Start = start
+			}
+		}
+		children = append(children, child)
+	}
+	return procs.Update(dir, func(rec *procs.Record) error {
+		rec.Children = children
+		return nil
+	})
+}
+
+// Refresh lists the processes of the bench's running daemon and rewrites
+// the children of its record.
+func Refresh(ctx context.Context, r run.Runner, b Bench) error {
+	c, err := running(ctx, r, b)
+	if err != nil {
+		return err
+	}
+	ps, err := c.list(ctx)
+	if err != nil {
+		return err
+	}
+	return recordChildren(c.bench, ps)
+}
+
+// StatusOf reports the bench's services. When the daemon answers, the
+// processes come from it and the record is refreshed; otherwise they come
+// from the record, each Running while its group has members.
+func StatusOf(ctx context.Context, r run.Runner, b Bench) (Status, error) {
+	dir, err := filepath.Abs(b.Dir)
+	if err != nil {
+		return Status{}, errs.Failure(errs.CodeFailure, "resolve the bench directory", err)
+	}
+	rec, found, err := procs.Load(dir)
+	if err != nil || !found || rec.Socket == "" {
+		return Status{}, err
+	}
+	if answers(ctx, rec.Socket) {
+		c := newClient(r, dir, rec.Socket)
+		ps, err := c.list(ctx)
+		if err != nil {
+			return Status{}, err
+		}
+		if err := recordChildren(dir, ps); err != nil {
+			return Status{}, err
+		}
+		return Status{Running: true, Socket: rec.Socket, Processes: ps}, nil
+	}
+	st := Status{Socket: rec.Socket, Running: groupAlive(rec.Launcher.Pid)}
+	for _, ch := range rec.Children {
+		p := Proc{Name: ch.Name, Status: StateStopped, Pid: ch.Pid}
+		if groupAlive(ch.Pid) {
+			p.Status, st.Running = StateRunning, true
+		}
+		st.Processes = append(st.Processes, p)
+	}
+	return st, nil
+}
+
+// StopProcesses stops the named processes over the socket; the daemon and
+// the other processes keep running.
+func StopProcesses(ctx context.Context, r run.Runner, b Bench, names []string) error {
+	c, err := running(ctx, r, b)
+	if err != nil {
+		return err
+	}
+	if err := c.stopProcs(ctx, names); err != nil {
+		return err
+	}
+	return Refresh(ctx, r, b)
+}
+
+// StartProcesses starts the named processes over the socket, waits until
+// they run and refreshes the record.
+func StartProcesses(ctx context.Context, r run.Runner, b Bench, names []string) error {
+	c, err := running(ctx, r, b)
+	if err != nil {
+		return err
+	}
+	if err = c.startProcs(ctx, names); err != nil {
+		return err
+	}
+	ps, err := c.waitReady(ctx, nil, defaultReadyTimeout, names)
+	if err != nil {
+		return err
+	}
+	return recordChildren(c.bench, ps)
+}
+
+// running returns a client for the bench's daemon, as recorded, when it
+// answers.
+func running(ctx context.Context, r run.Runner, b Bench) (*client, error) {
+	dir, err := filepath.Abs(b.Dir)
+	if err != nil {
+		return nil, errs.Failure(errs.CodeFailure, "resolve the bench directory", err)
+	}
+	rec, found, err := procs.Load(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !found || rec.Socket == "" || !answers(ctx, rec.Socket) {
+		return nil, errs.Failure(errs.CodeFailure, "the services are not running; run weg start", nil)
+	}
+	return newClient(r, dir, rec.Socket), nil
+}
+
+func progressf(w io.Writer, format string, args ...any) {
+	if w != nil {
+		_, _ = fmt.Fprintf(w, format, args...)
+	}
+}

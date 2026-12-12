@@ -53,6 +53,25 @@ func AppendSync(path string, data []byte, perm os.FileMode) error {
 	return werr
 }
 
+// Chmod sets the permission bits of path to mode.
+func Chmod(path string, mode os.FileMode) error {
+	if err := os.Chmod(path, mode); err != nil {
+		return fmt.Errorf("set permissions on %s: %w", path, err)
+	}
+	return nil
+}
+
+// OpenAppend opens the file at path for appending, creating it with mode
+// 0600 when it does not exist. The caller closes it. It suits a log that a
+// started process writes to directly.
+func OpenAppend(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open %s for append: %w", path, err)
+	}
+	return f, nil
+}
+
 // CreateTemp creates a new, empty file with mode 0600 in dir (the system
 // temporary directory when dir is empty), named by pattern as
 // os.CreateTemp names it, and returns its path. The caller removes it.

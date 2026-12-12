@@ -28,10 +28,18 @@ type Process struct {
 	WorkingDir     string               `yaml:"working_dir,omitempty"`
 	Environment    []string             `yaml:"environment,omitempty"`
 	LogLocation    string               `yaml:"log_location,omitempty"`
+	LogConfig      *LogConfig           `yaml:"log_configuration,omitempty"`
 	DependsOn      map[string]DependsOn `yaml:"depends_on,omitempty"`
 	ReadinessProbe *Probe               `yaml:"readiness_probe,omitempty"`
 	Availability   *Availability        `yaml:"availability,omitempty"`
 	Shutdown       *Shutdown            `yaml:"shutdown,omitempty"`
+}
+
+// LogConfig sets how a process writes its log_location file.
+type LogConfig struct {
+	// FlushEachLine writes each line as it comes; without it nothing
+	// reaches the file until shutdown.
+	FlushEachLine bool `yaml:"flush_each_line,omitempty"`
 }
 
 // DependsOn is the condition a process waits for in another.
@@ -54,7 +62,8 @@ type ExecProbe struct {
 
 // Availability sets the restart policy.
 type Availability struct {
-	Restart string `yaml:"restart,omitempty"`
+	Restart     string `yaml:"restart,omitempty"`
+	MaxRestarts int    `yaml:"max_restarts,omitempty"`
 }
 
 // Shutdown sets how a process is asked to stop.

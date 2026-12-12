@@ -152,3 +152,56 @@ func TestCreateTempInMissingDirFails(t *testing.T) {
 		t.Fatal("expected an error for a directory that does not exist")
 	}
 }
+
+func TestChmod(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "d")
+	if err := MkdirAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o700 {
+		t.Errorf("mode = %o, want 700", got)
+	}
+	if err := Chmod(filepath.Join(dir, "missing"), 0o700); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Chmod of a missing path = %v, want fs.ErrNotExist", err)
+	}
+}
+
+func TestOpenAppend(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "out")
+	for _, line := range []string{"one\n", "two\n"} {
+		f, err := OpenAppend(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.WriteString(line); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "one\ntwo\n" {
+		t.Errorf("content = %q, want both lines in order", data)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("mode = %o, want 600", got)
+	}
+	if _, err := OpenAppend(filepath.Join(path, "below-a-file")); err == nil {
+		t.Error("OpenAppend below a regular file succeeded")
+	}
+}

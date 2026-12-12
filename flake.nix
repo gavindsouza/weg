@@ -22,6 +22,7 @@
             shellcheck
             lefthook
             yq-go
+            process-compose
             jq
             ruff
             (python3.withPackages (ps: [ ps.pytest ]))

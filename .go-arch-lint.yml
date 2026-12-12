@@ -128,6 +128,10 @@ components:
   frappetarget:
     in: internal/frappe/target
 
+  # Runs a bench's processes under process-compose on a unix socket.
+  services:
+    in: internal/services
+
   site:
     in: internal/remote/site
 
@@ -293,6 +297,15 @@ deps:
       - fsutil
       - site
       - gitx
+  services:
+    mayDependOn:
+      - errs
+      - fsutil
+      - run
+      - compat
+      - wegtoml
+      - compose
+      - procs
   frappetarget:
     mayDependOn:
       - errs

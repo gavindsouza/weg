@@ -16,11 +16,12 @@ func sample() Config {
 			"web": {
 				Command:     "bench serve",
 				LogLocation: "/b/logs/web.log",
+				LogConfig:   &LogConfig{FlushEachLine: true},
 				DependsOn:   map[string]DependsOn{"redis": {Condition: "process_healthy"}},
 				ReadinessProbe: &Probe{
 					Exec: &ExecProbe{Command: "true"}, InitialDelay: 1, Period: 2, Timeout: 3,
 				},
-				Availability: &Availability{Restart: "on_failure"},
+				Availability: &Availability{Restart: "on_failure", MaxRestarts: 5},
 				Shutdown:     &Shutdown{Signal: 15, TimeoutSeconds: 10},
 			},
 		},
