@@ -274,6 +274,39 @@ func TestApplyRunsToolsInTheBenchEnvironment(t *testing.T) {
 	}
 }
 
+// A weg bench is a dev bench: the install adds what an app lists for
+// `bench setup requirements --dev`, and a malformed list stops the step.
+func TestApplyInstallsAnAppsBenchDevDependencies(t *testing.T) {
+	plan := Plan{Steps: []Step{{ID: "python-install:frappe", Kind: KindPythonInstall, Target: "frappe"}}}
+	b, _ := newBench(t, benchToml)
+	writeFile(t, filepath.Join(b.appDir("frappe"), "pyproject.toml"), "[project]\nname = \"frappe\"\n\n"+
+		"[tool.bench.dev-dependencies]\ncoverage = \"~=6.5.0\"\nFaker = \"~=18.10.1\"\nresponses = \"==0.23.1\"\n")
+	f := &run.Fake{}
+	f.Register(`^git `, fakeCommit+"\n", 0)
+	f.Register(`.`, "", 0)
+	if err := Apply(context.Background(), f, b, plan, applyOpts(t, &bytes.Buffer{})); err != nil {
+		t.Fatal(err)
+	}
+	want := "$B: uv pip install --python env/bin/python -e apps/frappe Faker~=18.10.1 coverage~=6.5.0 responses==0.23.1"
+	var got []string
+	for _, l := range lines(f, b.Dir) {
+		if !strings.HasPrefix(l, "git ") {
+			got = append(got, l)
+		}
+	}
+	if !slices.Equal(got, []string{want}) {
+		t.Errorf("calls =\n%s\nwant\n%s", strings.Join(got, "\n"), want)
+	}
+
+	writeFile(t, filepath.Join(b.appDir("frappe"), "pyproject.toml"), "[tool.bench.dev-dependencies]\ncoverage = 6\n")
+	f = &run.Fake{}
+	f.Register(`^git `, fakeCommit+"\n", 0)
+	err := Apply(context.Background(), f, b, plan, applyOpts(t, &bytes.Buffer{}))
+	if code := errs.ToPayload(err).Code; err == nil || code != errs.CodeConfig {
+		t.Errorf("Apply = %v (code %q), want a config error", err, code)
+	}
+}
+
 func TestApplyRecordsNothingForAFailingStep(t *testing.T) {
 	b, _ := newBench(t, benchToml)
 	writeFile(t, filepath.Join(b.appDir("erpnext"), "pyproject.toml"), "")

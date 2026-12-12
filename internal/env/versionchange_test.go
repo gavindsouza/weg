@@ -96,18 +96,19 @@ func (p *pingServer) pinged() []string {
 
 // upstream makes an app repository with a version-15 and a version-16
 // branch, each holding a pyproject.toml, a package.json and lockfiles,
-// and leaves it on version-15.
+// and leaves it on version-15. Each file is one comment line naming the
+// branch, so the pyproject.toml the install step reads is valid TOML.
 func upstream(t *testing.T, dir string) {
 	t.Helper()
 	for _, f := range []string{"pyproject.toml", "package.json", "yarn.lock", "islands/yarn.lock"} {
-		writeFile(t, filepath.Join(dir, f), f+" 15\n")
+		writeFile(t, filepath.Join(dir, f), "# "+f+" 15\n")
 	}
 	git(t, dir, "init", "-q", "-b", "version-15")
 	git(t, dir, "add", ".")
 	git(t, dir, "commit", "-q", "-m", "v15")
 	git(t, dir, "checkout", "-q", "-b", "version-16")
 	for _, f := range []string{"pyproject.toml", "yarn.lock", "islands/yarn.lock"} {
-		writeFile(t, filepath.Join(dir, f), f+" 16\n")
+		writeFile(t, filepath.Join(dir, f), "# "+f+" 16\n")
 	}
 	git(t, dir, "commit", "-q", "-am", "v16")
 	git(t, dir, "checkout", "-q", "version-15")

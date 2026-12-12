@@ -39,8 +39,26 @@ func TestDecodeWithoutTheTablesIsEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.RequiresPython != "" || got.FrappeDependencies != nil {
+	if got.RequiresPython != "" || got.FrappeDependencies != nil || got.DevDependencies != nil {
 		t.Errorf("Decode = %+v, want nothing set", got)
+	}
+}
+
+func TestDecodeReadsDevDependencies(t *testing.T) {
+	src := `[project]
+name = "frappe"
+
+[tool.bench.dev-dependencies]
+coverage = "~=6.5.0"
+Faker = "~=18.10.1"
+`
+	got, err := Decode([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"coverage": "~=6.5.0", "Faker": "~=18.10.1"}
+	if !maps.Equal(got.DevDependencies, want) {
+		t.Errorf("dev-dependencies = %v, want %v", got.DevDependencies, want)
 	}
 }
 
@@ -73,6 +91,8 @@ func TestDecodeRefusesBadFiles(t *testing.T) {
 		"python not string": "[project]\nrequires-python = 3\n",
 		"dependency table":  "[tool.bench]\nfrappe-dependencies = \"frappe\"\n",
 		"dependency range":  "[tool.bench.frappe-dependencies]\nfrappe = 16\n",
+		"dev table":         "[tool.bench]\ndev-dependencies = \"coverage\"\n",
+		"dev specifier":     "[tool.bench.dev-dependencies]\ncoverage = 6\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Decode([]byte(src))

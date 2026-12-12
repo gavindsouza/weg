@@ -1,12 +1,15 @@
 package env
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 
 	"github.com/gavindsouza/weg/internal/errs"
+	"github.com/gavindsouza/weg/internal/files/pyproject"
 	"github.com/gavindsouza/weg/internal/files/state"
 	"github.com/gavindsouza/weg/internal/frappe"
 	"github.com/gavindsouza/weg/internal/fsutil"
@@ -165,16 +168,23 @@ func (a *applier) createVenv(py string) error {
 	return nil
 }
 
-// pythonInstall installs an app's Python package, editable, into env/. An
-// app with no pyproject.toml or setup.py has none.
+// pythonInstall installs an app's Python package, editable, into env/,
+// with the development packages its pyproject.toml lists for bench: a weg
+// bench is a dev bench, so it gets what `bench setup requirements --dev`
+// adds, resolved together with the app's own pins. An app with no
+// pyproject.toml or setup.py has none.
 func (a *applier) pythonInstall(s Step) error {
 	app := s.Target
 	src := a.b.appDir(app)
 	if fsutil.FileExists(filepath.Join(src, "pyproject.toml")) || fsutil.FileExists(filepath.Join(src, "setup.py")) {
-		argv := []string{
+		dev, err := devDependencies(src)
+		if err != nil {
+			return err
+		}
+		argv := slices.Concat([]string{
 			"uv", "pip", "install", "--python", filepath.Join("env", "bin", "python"),
 			"-e", filepath.Join("apps", app),
-		}
+		}, dev)
 		if fsutil.FileExists(filepath.Join(a.b.Dir, uvOverrides)) {
 			argv = append(argv, "--override", uvOverrides)
 		}
@@ -187,6 +197,28 @@ func (a *applier) pythonInstall(s Step) error {
 		return err
 	}
 	return a.done(func(st *state.State) { setCommit(&envOf(st).Installed, app, commit) })
+}
+
+// devDependencies returns the [tool.bench.dev-dependencies] of the app in
+// dir as pip specifiers, name then version as bench builds them, sorted.
+func devDependencies(dir string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "pyproject.toml")))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errs.Failure(errs.CodeFailure, "read "+filepath.Join(dir, "pyproject.toml"), err)
+	}
+	info, err := pyproject.Decode(data)
+	if err != nil {
+		return nil, err
+	}
+	specs := make([]string, 0, len(info.DevDependencies))
+	for name, spec := range info.DevDependencies {
+		specs = append(specs, name+spec)
+	}
+	slices.Sort(specs)
+	return specs, nil
 }
 
 // nodeInstall installs an app's Node packages, when it has a package.json.
