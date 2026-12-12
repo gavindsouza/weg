@@ -1,6 +1,6 @@
 # The local environment
 
-`weg sync` makes the bench on disk match `weg.toml`. This page covers what it reads, the plan it prints, what it keeps, and the `.weg/` directory. Services are on [their own page](services.md).
+`weg sync` makes the bench on disk match `weg.toml`. This page covers what it reads, the plan it prints, what it keeps, and the `.weg/` directory. Services are on [their own page](services.md) and sites on [another](sites.md).
 
 These commands work on a bench layout, a directory with `weg.toml`. The app layout (files directly in `.weg/`) is not supported by this build: `weg sync` exits 2 and says so. Outside any project it exits 2 and tells you to run `weg init`.
 

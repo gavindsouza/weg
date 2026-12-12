@@ -87,6 +87,10 @@ components:
   clienv:
     in: internal/cli/env
 
+  # The site command group.
+  clisite:
+    in: internal/cli/site
+
   sitetoml:
     in: internal/files/sitetoml
 
@@ -446,6 +450,19 @@ deps:
       - wegtoml
       - state
       - compat
+      - frappe
+      - services
+      - env
+  clisite:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - result
+      - run
+      - project
+      - wegtoml
+      - state
       - frappe
       - services
       - env

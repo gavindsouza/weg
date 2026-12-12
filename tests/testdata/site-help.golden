@@ -1,26 +1,27 @@
-Commands for managing Frappe sites in the current project.
+Create, list, change and drop the sites of the bench, and back them up.
+
+A command that takes an optional site uses, in order, the argument,
+WEG_SITE, the site marked default in weg.toml, and the only site there is.
 
 Examples:
-  weg site list              # List all sites
-  weg site new <name>        # Create a new site
-  weg site drop <name>       # Delete a site
-  weg site use <name>        # Set default site
+  weg site list
+  weg site new shop.localhost --apps erpnext
+  weg site backup
+  weg site drop shop.localhost --destroy
 
 Usage:
   weg site [command]
 
 Available Commands:
-  backup      Backup a Frappe site
-  browse      Open site in browser with auto-login
-  config      Manage site configuration
-  drop        Delete a site
-  hosts       Manage /etc/hosts entries for sites
-  install     Install an app on a site
-  list        List all sites
-  new         Create a new site
-  password    Set or reset a user password
-  restore     Restore a Frappe site from backup
-  use         Set the default site
+  backup        Back a site up
+  browse        Print the address of a site
+  drop          Drop a site
+  install-app   Install apps on a site
+  list          List the sites
+  new           Create a site
+  restore       Restore a site from a backup
+  uninstall-app Remove an app from a site
+  use           Make a site the default
 
 Flags:
   -h, --help   help for site

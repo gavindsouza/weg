@@ -15,12 +15,12 @@ import (
 	cliremote "github.com/gavindsouza/weg/internal/cli/remote"
 	cliservices "github.com/gavindsouza/weg/internal/cli/services"
 	clishell "github.com/gavindsouza/weg/internal/cli/shell"
+	clisite "github.com/gavindsouza/weg/internal/cli/site"
 	internalconfig "github.com/gavindsouza/weg/internal/config"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/prompt"
 
 	"github.com/gavindsouza/weg/cmd/app"
-	"github.com/gavindsouza/weg/cmd/site"
 	"github.com/spf13/cobra"
 )
 
@@ -143,6 +143,10 @@ func Root(f *cmdutil.Factory) *cobra.Command {
 		ex.GroupID = groupSiteData
 		rootCmd.AddCommand(ex)
 
+		st := clisite.NewCmdSite(f)
+		st.GroupID = groupSiteData
+		rootCmd.AddCommand(st)
+
 		for _, c := range []*cobra.Command{
 			clienv.NewCmdSync(f, nil),
 			cliservices.NewCmdStart(f, nil),
@@ -174,7 +178,6 @@ func init() {
 
 	// Add subcommand groups
 	rootCmd.AddCommand(app.AppCmd)
-	rootCmd.AddCommand(site.SiteCmd)
 
 	// Group commands in the root help output
 	rootCmd.AddGroup(
@@ -192,7 +195,6 @@ func init() {
 	}{
 		{groupGettingStarted, []*cobra.Command{newCmd, initCmd, bootstrapCmd}},
 		{groupDailyDev, []*cobra.Command{testCmd, doctorCmd}},
-		{groupSiteData, []*cobra.Command{site.SiteCmd}},
 		{groupApps, []*cobra.Command{addCmd, removeCmd, app.AppCmd}},
 		{groupWegItself, []*cobra.Command{selfCmd, versionCmd, convertCmd}},
 	} {

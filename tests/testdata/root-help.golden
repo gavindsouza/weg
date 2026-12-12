@@ -35,7 +35,7 @@ Site & Data:
   doc         Read, create, change and delete documents
   exec        Run a command in the bench environment
   py          Run Python with frappe connected to the site
-  site        Manage Frappe sites
+  site        Manage the sites of the bench
 
 Apps:
   add         Add an app to the project

@@ -6,6 +6,9 @@ import (
 	"os"
 	"testing"
 
+	"github.com/gavindsouza/weg/internal/cli/cmdutil"
+	clisite "github.com/gavindsouza/weg/internal/cli/site"
+	"github.com/gavindsouza/weg/internal/iostreams"
 	"github.com/gavindsouza/weg/internal/output"
 	"github.com/gavindsouza/weg/internal/testutil"
 )
@@ -31,35 +34,43 @@ func runWeg(t *testing.T, args ...string) error {
 
 // --- Site list behavioral tests ---
 
-func TestSiteList_EmptyBench(t *testing.T) {
-	bench := testutil.NewBench(t).Build()
-	buf := captureJSON(t)
-
+// runSiteList runs `weg site list --json` in dir on the site group built
+// from a Factory with buffer streams: rebuilt commands write to the
+// Factory's streams, which the root fixes once per process, and do not
+// read the global -o (ADR 0024), so --json asks for the JSON.
+func runSiteList(t *testing.T, dir string) (string, error) {
+	t.Helper()
 	oldWd, _ := os.Getwd()
-	os.Chdir(bench)
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
 	defer os.Chdir(oldWd)
 
-	// -o json is required: the root command's PersistentPreRunE re-derives the
-	// output format from flags, overriding what captureJSON set.
-	if err := runWeg(t, "-o", "json", "site", "list"); err != nil {
+	ios, _, out, _ := iostreams.Test()
+	f := &cmdutil.Factory{IOStreams: ios, Getenv: func(string) string { return "" }}
+	c := clisite.NewCmdSite(f)
+	c.SetArgs([]string{"list", "--json"})
+	c.SetOut(&bytes.Buffer{})
+	c.SetErr(&bytes.Buffer{})
+	err := c.Execute()
+	return out.String(), err
+}
+
+func TestSiteList_EmptyBench(t *testing.T) {
+	bench := testutil.NewBench(t).Build()
+
+	out, err := runSiteList(t, bench)
+	if err != nil {
 		t.Fatalf("site list failed: %v", err)
 	}
 
 	// Empty bench with no sites configured in weg.toml and no site dirs
-	// Should print "No sites found" message (not JSON)
-	out := buf.String()
-	if out == "" {
-		return // empty is OK for JSON format with no sites
+	var sites []map[string]any
+	if err := json.Unmarshal([]byte(out), &sites); err != nil {
+		t.Fatalf("invalid JSON output: %v\noutput: %s", err, out)
 	}
-	// If there's output, it should mention "No sites found" or be valid JSON
-	if out[0] == '[' {
-		var sites []map[string]any
-		if err := json.Unmarshal([]byte(out), &sites); err != nil {
-			t.Fatalf("invalid JSON output: %v\noutput: %s", err, out)
-		}
-		if len(sites) != 0 {
-			t.Errorf("expected 0 sites, got %d", len(sites))
-		}
+	if len(sites) != 0 {
+		t.Errorf("expected 0 sites, got %d", len(sites))
 	}
 }
 
@@ -70,17 +81,10 @@ func TestSiteList_WithSites(t *testing.T) {
 		WithSite("prod.localhost").
 		Build()
 
-	buf := captureJSON(t)
-
-	oldWd, _ := os.Getwd()
-	os.Chdir(bench)
-	defer os.Chdir(oldWd)
-
-	if err := runWeg(t, "-o", "json", "site", "list"); err != nil {
+	out, err := runSiteList(t, bench)
+	if err != nil {
 		t.Fatalf("site list failed: %v", err)
 	}
-
-	out := buf.String()
 	if out == "" {
 		t.Fatal("expected output for bench with sites")
 	}

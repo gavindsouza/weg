@@ -1,0 +1,71 @@
+# Contract: stdout of the site commands is data only. use, install-app and
+# drop print nothing there; list and browse print their data; progress and
+# notes go to stderr.
+chmod 755 bench/env/bin/python
+chmod 755 bench/.devbox/nix/profile/default/bin/mariadb-admin
+cd bench
+
+exits 0 weg site browse
+stdout '^http://site1\.localhost:8000\n$'
+! stderr .
+
+exits 0 weg site use site1.localhost
+! stdout .
+stderr 'default site'
+
+exits 0 weg site list
+stdout 'SITE'
+! stderr 'SITE'
+
+exits 0 weg site install-app site1.localhost erpnext
+! stdout .
+stderr 'Installed erpnext'
+
+exits 3 weg site uninstall-app site1.localhost erpnext
+! stdout .
+stderr '\-\-destroy'
+
+exits 3 weg site restore site1.localhost --from backup-1
+! stdout .
+
+exits 0 weg stop
+
+-- bench/weg.toml --
+[bench]
+name = "bench"
+
+[frappe]
+version = "15"
+database = "mariadb"
+
+[apps.frappe]
+url = "https://github.com/frappe/frappe"
+branch = "version-15"
+
+[apps.erpnext]
+url = "https://github.com/frappe/erpnext"
+branch = "version-15"
+
+[[sites]]
+name = "site1.localhost"
+default = true
+apps = ["frappe"]
+
+-- bench/env/pyvenv.cfg --
+home = /usr/bin
+version = 3.11.0
+-- bench/env/bin/python --
+#!/bin/sh
+exit 0
+-- bench/.devbox/nix/profile/default/bin/mariadb-admin --
+#!/bin/sh
+exit 0
+-- bench/backup-1/20260101_000000-site1_localhost-database.sql.gz --
+db
+-- bench/apps/erpnext/erpnext/__init__.py --
+__version__ = "15.0.0"
+-- bench/apps/frappe/frappe/__init__.py --
+__version__ = "15.0.0"
+-- bench/sites/site1.localhost/site_config.json --
+{"db_name": "site1"}
+-- bench/sites/assets/.keep --

@@ -192,22 +192,17 @@ weg sync --update           # Pull every app's branch and migrate the sites whos
 ## Sites
 
 ```bash
-weg site new mysite.localhost --install-app erpnext --set-default
+weg site new mysite.localhost --apps erpnext --default
 weg site use mysite.localhost
-weg site install mysite.localhost erpnext     # App must be in the bench already
-weg site browse                               # Open in browser as Administrator
-weg site browse --user hr@test.com
+weg site install-app mysite.localhost erpnext   # App must be in the bench already
+weg site browse                                 # Print the address of the default site
 
-weg site backup --with-files                  # → .weg/backups/{site}_{datetime}.sql.gz
-weg site restore backup.sql.gz                # Restore default site
-weg site restore db.sql.gz --files files.tar.gz
-weg site password                             # Reset Administrator password (prompts)
-weg site password --logout-all-sessions
-
-weg site hosts add                            # Add sites to /etc/hosts (needs sudo)
-weg site config get                           # site_config.json access
-weg site config set custom_key value
+weg site backup                                 # → .weg/backups/<site>/<time>/
+weg site restore mysite.localhost               # From the newest backup
+weg site drop mysite.localhost --destroy
 ```
+
+See [Sites](sites.md).
 
 ## Direct data access
 
@@ -298,7 +293,7 @@ weg logs web                  # web, socketio, worker, scheduler, mariadb, redis
 weg logs web -n 20 -f         # The last 20 lines, then follow until Ctrl-C
 ```
 
-[local.md](local.md) covers `weg sync`, the plan and the `.weg/` layout. [services.md](services.md) covers start, stop, status and logs.
+[local.md](local.md) covers `weg sync`, the plan and the `.weg/` layout. [services.md](services.md) covers start, stop, status and logs. [sites.md](sites.md) covers the site commands and backups.
 
 ## Shell completions
 

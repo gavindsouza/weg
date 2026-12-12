@@ -207,7 +207,7 @@ func cmdSiteRequests(ts *testscript.TestScript, neg bool, args []string) {
 }
 
 // cmdStdoutJSON fails unless the last command's stdout is exactly one JSON
-// object holding every given key:
+// value, an object or an array of objects, each holding every given key:
 //
 //	stdout-json [key...]
 func cmdStdoutJSON(ts *testscript.TestScript, neg bool, args []string) {
@@ -215,16 +215,28 @@ func cmdStdoutJSON(ts *testscript.TestScript, neg bool, args []string) {
 		ts.Fatalf("unsupported: ! stdout-json")
 	}
 	dec := json.NewDecoder(strings.NewReader(ts.ReadFile("stdout")))
-	var obj map[string]json.RawMessage
-	if err := dec.Decode(&obj); err != nil {
-		ts.Fatalf("stdout is not a JSON object: %v", err)
+	var value json.RawMessage
+	if err := dec.Decode(&value); err != nil {
+		ts.Fatalf("stdout is not JSON: %v", err)
 	}
 	if dec.More() {
 		ts.Fatalf("stdout holds more than one JSON value")
 	}
-	for _, key := range args {
-		if _, ok := obj[key]; !ok {
-			ts.Fatalf("stdout JSON has no %q key", key)
+	objects := []json.RawMessage{value}
+	if strings.HasPrefix(strings.TrimSpace(string(value)), "[") {
+		if err := json.Unmarshal(value, &objects); err != nil {
+			ts.Fatalf("stdout is not a JSON array: %v", err)
+		}
+	}
+	for _, raw := range objects {
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			ts.Fatalf("stdout is not a JSON object or an array of objects: %v", err)
+		}
+		for _, key := range args {
+			if _, ok := obj[key]; !ok {
+				ts.Fatalf("stdout JSON has no %q key", key)
+			}
 		}
 	}
 }
