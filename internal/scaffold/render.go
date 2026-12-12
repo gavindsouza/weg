@@ -228,14 +228,16 @@ func Bench(d BenchData) ([]File, error) {
 
 type testBenchView struct {
 	benchView
-	AppName  string
-	AppPath  string
-	Others   []BenchApp
-	SiteApps []string
+	FrappeURL string
+	AppName   string
+	AppPath   string
+	Others    []BenchApp
+	SiteApps  []string
 }
 
 // TestBench renders the weg.toml of a throwaway bench that runs one app's
-// tests on the site test.localhost.
+// tests on the site test.localhost, with frappe cloned from d.FrappeURL on
+// the major's branch.
 func TestBench(d TestBenchData) ([]byte, error) {
 	if d.AppName == "" || !path.IsAbs(d.AppPath) {
 		return nil, errs.Usage(errs.CodeUsage, "the app under test needs a name and an absolute path")
@@ -254,8 +256,8 @@ func TestBench(d TestBenchData) ([]byte, error) {
 		siteApps = append(siteApps, o.Name)
 	}
 	return render("testbench/weg.toml.tmpl", testBenchView{
-		benchView: v, AppName: d.AppName, AppPath: d.AppPath, Others: d.Others,
-		SiteApps: append(siteApps, d.AppName),
+		benchView: v, FrappeURL: orDefault(d.FrappeURL, DefaultFrappeURL),
+		AppName: d.AppName, AppPath: d.AppPath, Others: d.Others, SiteApps: append(siteApps, d.AppName),
 	})
 }
 

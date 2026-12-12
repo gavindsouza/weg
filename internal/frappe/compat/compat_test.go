@@ -101,6 +101,25 @@ func TestParseMajor(t *testing.T) {
 	}
 }
 
+func TestIsVersionBranch(t *testing.T) {
+	for in, want := range map[string]bool{
+		"version-15":    true,
+		"version-16":    true,
+		"version-14":    true,
+		"develop":       false,
+		"main":          false,
+		"version-":      false,
+		"version-15-x":  false,
+		"v15":           false,
+		"15":            false,
+		"my-version-15": false,
+	} {
+		if got := IsVersionBranch(in); got != want {
+			t.Errorf("IsVersionBranch(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
 func TestDecodeRejectsBadData(t *testing.T) {
 	if _, err := decode("[frappe.15\nbranch ="); err == nil {
 		t.Error("decode accepted malformed TOML")

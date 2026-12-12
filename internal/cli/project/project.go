@@ -53,7 +53,8 @@ func (o *setup) build(ctx context.Context, dir string, missing []toolchain.Tool)
 	if err != nil {
 		return err
 	}
-	return clienv.Reconcile(ctx, &clienv.SyncOptions{IO: planStreams(o.IO), Runner: o.Runner, Chatter: o.Chatter}, b)
+	sync := &clienv.SyncOptions{IO: cmdutil.PlanStreams(o.IO), Runner: o.Runner, Chatter: o.Chatter}
+	return clienv.Reconcile(ctx, sync, b)
 }
 
 // report runs fn under the interrupt context, prints its result under
@@ -108,15 +109,4 @@ func notef(w io.Writer, format string, args ...any) {
 	if w != nil {
 		_, _ = fmt.Fprintf(w, format, args...)
 	}
-}
-
-// planStreams returns a copy of ios whose standard output is its standard
-// error, so a reconcile run inside another command prints its plan as
-// progress and leaves standard output to that command's own result.
-func planStreams(ios *iostreams.IOStreams) *iostreams.IOStreams {
-	c := *ios
-	c.Out = ios.ErrOut
-	c.SetStdoutTTY(ios.IsStderrTTY())
-	c.SetColorEnabled(ios.ColorEnabled() && ios.IsStderrTTY())
-	return &c
 }

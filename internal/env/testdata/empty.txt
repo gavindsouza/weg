@@ -8,7 +8,7 @@ Sites to create:
   + two.localhost
 
 Steps:
-  1. layout: .weg/, apps/, sites/, config/, logs/ missing; .weg/.gitignore does not hold exactly /state.json, /run/, /backups/
+  1. layout: .weg/, apps/, sites/, config/, logs/ missing; .weg/.gitignore does not hold exactly /state.json, /run/, /backups/, /test/
   2. devbox: devbox.json is missing
   3. service-config: .devbox/virtenv/mariadb/run/my.cnf, devbox.d/mariadb/my.cnf, devbox.d/redis/redis.conf missing or out of date
   4. compose: .weg/run/process-compose.yaml missing or out of date

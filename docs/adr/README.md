@@ -29,3 +29,4 @@ Decisions are recorded as MADR 4.0.0 files in this directory. To add one, copy `
 | [Push from the site branch](0023-push-from-the-site-branch.md) | accepted; amends 0012, 0013 and 0022 |
 | [Shell access on the rebuilt tree](0024-shell-access-on-the-rebuilt-tree.md) | accepted |
 | [Local environment on the rebuilt tree](0025-local-environment-on-the-rebuilt-tree.md) | accepted |
+| [Test against several Frappe versions in kept benches](0026-test-against-several-frappe-versions-in-kept-benches.md) | accepted |

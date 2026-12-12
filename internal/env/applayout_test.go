@@ -147,7 +147,7 @@ func TestAppLayoutPlansTheLinkToTheRootAndIgnoresTheBench(t *testing.T) {
 		t.Errorf("fetch-app:my_app = %+v, want a link to %s", s, root)
 	}
 	layout := plan.Steps[slices.IndexFunc(plan.Steps, func(s Step) bool { return s.Kind == KindLayout })]
-	if !strings.Contains(layout.Reason, "/state.json, /run/, /backups/, /bench/") {
+	if !strings.Contains(layout.Reason, "/state.json, /run/, /backups/, /test/, /bench/") {
 		t.Errorf("layout reason = %q, want the app layout's ignores", layout.Reason)
 	}
 
@@ -161,7 +161,7 @@ func TestAppLayoutPlansTheLinkToTheRootAndIgnoresTheBench(t *testing.T) {
 		t.Fatalf("Apply: %v\n%s", err, out.String())
 	}
 	data, err := os.ReadFile(filepath.Join(root, ".weg", ".gitignore"))
-	if err != nil || string(data) != "/state.json\n/run/\n/backups/\n/bench/\n" {
+	if err != nil || string(data) != "/state.json\n/run/\n/backups/\n/test/\n/bench/\n" {
 		t.Errorf(".weg/.gitignore = %q, %v", data, err)
 	}
 	link := filepath.Join(root, ".weg", "bench", "apps", "my_app")
@@ -174,10 +174,11 @@ func TestAppLayoutPlansTheLinkToTheRootAndIgnoresTheBench(t *testing.T) {
 	}
 }
 
-// The bench layout's .gitignore is what it always was.
-func TestBenchLayoutIgnoresAreUnchanged(t *testing.T) {
+// The bench layout's .gitignore keeps the same local files out of git as
+// the app layout's, without the app layout's /bench/.
+func TestBenchLayoutIgnoresHaveNoBench(t *testing.T) {
 	b, _ := newBench(t, benchToml)
-	if got := b.gitignore(); got != "/state.json\n/run/\n/backups/\n" {
+	if got := b.gitignore(); got != "/state.json\n/run/\n/backups/\n/test/\n" {
 		t.Errorf("gitignore = %q", got)
 	}
 }

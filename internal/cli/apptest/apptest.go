@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -18,6 +19,7 @@ import (
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/files/siteconfig"
 	"github.com/gavindsouza/weg/internal/frappe"
+	"github.com/gavindsouza/weg/internal/frappe/compat"
 	"github.com/gavindsouza/weg/internal/iostreams"
 	"github.com/gavindsouza/weg/internal/project"
 	"github.com/gavindsouza/weg/internal/result"
@@ -36,6 +38,11 @@ type TestOptions struct {
 	Tests  frappe.TestArgs
 	Output result.Options
 
+	// Frappe lists the majors --frappe runs the tests against, each in
+	// its own bench under .weg/test; Remove removes those benches after.
+	Frappe []int
+	Remove bool
+
 	// startDB makes sure MariaDB and Redis run for the test run and
 	// returns what puts them back as they were; nil starts them under the
 	// bench's process-compose when it is not running.
@@ -51,7 +58,9 @@ type TestResult struct {
 	Passed   bool   `json:"passed"`
 }
 
-const testLong = `Run an app's tests with Frappe's run-tests in the app's bench.
+// testHelp is the long help; {versions} stands for the supported Frappe
+// majors as --frappe takes them, so no version is spelled here.
+const testHelp = `Run an app's tests with Frappe's run-tests in the app's bench.
 
 In the app layout the app is the project's own; in the bench layout it is
 the app whose apps/<name> holds the current directory, and --app names one
@@ -68,12 +77,36 @@ status, so a failing test fails weg; Ctrl-C exits 130. Arguments after --
 go to run-tests unchanged. --json prints app, site, frappe, exit_code and
 passed on stdout; --jq filters it. Without them stdout stays empty.
 
+--frappe runs the tests against each Frappe version it lists, in order,
+each in its own bench under .weg/test/<version>: frappe from the project's
+url on that version's branch, the app linked from its code, and every
+other app the default site installs on that version's branch when it is on
+a version branch. The bench is built the way weg sync builds one, with its
+plan on stderr, and kept for the next run, so a rerun only does what
+changed; --rm removes it after its run. Its MariaDB and Redis stop when
+the run ends; its web server never starts. A failed version does not stop
+the next unless --failfast. A summary line per version goes to stderr, and
+weg exits with the first failed run's status. --json prints one object per
+version with frappe, bench, exit_code and passed.
+
 Examples:
   weg test
   weg test --module my_app.tests.test_api --failfast
   weg test --app my_app --doctype ToDo --test test_insert
   weg test --json
+  weg test --frappe {versions}
+  weg test --frappe {versions} --rm --json
   weg test -- --skip-before-tests`
+
+// testLong returns the long help with the supported majors filled in.
+func testLong() string {
+	majors := compat.Supported()
+	list := make([]string, len(majors))
+	for i, m := range majors {
+		list[i] = strconv.Itoa(m)
+	}
+	return strings.ReplaceAll(testHelp, "{versions}", strings.Join(list, ","))
+}
 
 // NewCmdTest returns the test command. runF replaces the run, for tests of
 // the flags; nil runs the tests.
@@ -82,17 +115,20 @@ func NewCmdTest(f *cmdutil.Factory, runF func(*TestOptions) error) *cobra.Comman
 	cmd := &cobra.Command{
 		Use:   "test [-- <run-tests args>]",
 		Short: "Run an app's tests in its bench",
-		Long:  testLong,
+		Long:  testLong(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 && cmd.ArgsLenAtDash() != 0 {
 				return errs.Usage(errs.CodeUsage, fmt.Sprintf(
 					"unknown argument %q for %q; pass run-tests arguments after --", args[0], cmd.CommandPath()))
 			}
 			opts.Tests.Args = args
+			asJSON := opts.Output.JSON || opts.Output.JQ != ""
+			if err := checkVersions(opts); err != nil {
+				return cmdutil.JSONError(cmd, opts.IO, asJSON, err)
+			}
 			if runF != nil {
 				return runF(opts)
 			}
-			asJSON := opts.Output.JSON || opts.Output.JQ != ""
 			ctx, stop := cmdutil.InterruptContext(cmd.Context())
 			defer stop()
 			return cmdutil.JSONError(cmd, opts.IO, asJSON, cmdutil.Interrupted(ctx, runTest(ctx, opts)))
@@ -104,17 +140,18 @@ func NewCmdTest(f *cmdutil.Factory, runF func(*TestOptions) error) *cobra.Comman
 	fl.StringVar(&opts.Tests.Module, "module", "", "Run only the tests of this Python module")
 	fl.StringVar(&opts.Tests.Doctype, "doctype", "", "Run only the tests of this DocType")
 	fl.StringArrayVar(&opts.Tests.Tests, "test", nil, "Run only this test (repeatable)")
-	fl.BoolVar(&opts.Tests.Failfast, "failfast", false, "Stop at the first error or failure")
+	fl.BoolVar(&opts.Tests.Failfast, "failfast", false,
+		"Stop at the first error or failure, and with --frappe at the first failed version")
 	fl.BoolVar(&opts.Tests.Coverage, "coverage", false, "Measure the app's code coverage")
+	fl.IntSliceVar(&opts.Frappe, "frappe", nil,
+		"Run the tests against each of these Frappe versions, each in its own bench under .weg/test")
+	fl.BoolVar(&opts.Remove, "rm", false, "Remove the benches --frappe built once their run ends")
 	fl.BoolVar(&opts.Output.JSON, "json", false, "Print the outcome as JSON")
 	fl.StringVar(&opts.Output.JQ, "jq", "", "Filter the JSON outcome with a jq expression (implies --json)")
 	return cmd
 }
 
 func runTest(ctx context.Context, o *TestOptions) error {
-	if _, _, err := frappe.ResolveBench("."); err != nil {
-		return err
-	}
 	b, err := env.Open(".")
 	if err != nil {
 		return err
@@ -127,12 +164,37 @@ func runTest(ctx context.Context, o *TestOptions) error {
 	if err != nil {
 		return err
 	}
+	if len(o.Frappe) > 0 {
+		// Each version gets its own bench, so the project's own need not
+		// be built.
+		return o.runVersions(ctx, b, app)
+	}
+	if _, _, err = frappe.ResolveBench("."); err != nil {
+		return err
+	}
 	site, err := frappe.ResolveSite(b.Project, b.Frappe, o.Site, o.Getenv)
 	if err != nil {
 		return err
 	}
+	runErr := o.runSuite(ctx, b, app, site)
+	code, ran := exitCode(ctx, runErr)
+	asJSON := o.Output.JSON || o.Output.JQ != ""
+	if !ran || !asJSON {
+		return runErr
+	}
+	res := TestResult{App: app, Site: site, Frappe: b.Config.Frappe.Version, ExitCode: code, Passed: code == 0}
+	if err = result.Write(o.IO, res, o.Output); err != nil {
+		return err
+	}
+	return runErr
+}
+
+// runSuite runs app's tests on site in b with MariaDB and Redis up, and
+// returns the test run's outcome: nil, its exit status as an error, or
+// what kept it from running.
+func (o *TestOptions) runSuite(ctx context.Context, b env.Bench, app, site string) error {
 	w := o.progress()
-	if err = allowTests(b, site, w); err != nil {
+	if err := allowTests(b, site, w); err != nil {
 		return err
 	}
 	startDB := o.startDB
@@ -153,17 +215,7 @@ func runTest(ctx context.Context, o *TestOptions) error {
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = o.IO.In, o.IO.ErrOut, o.IO.ErrOut
 	cmd.Foreground = true
-	runErr := frappe.ExitStatus(o.Runner.Run(ctx, cmd))
-	code, ran := exitCode(ctx, runErr)
-	asJSON := o.Output.JSON || o.Output.JQ != ""
-	if !ran || !asJSON {
-		return runErr
-	}
-	res := TestResult{App: app, Site: site, Frappe: b.Config.Frappe.Version, ExitCode: code, Passed: code == 0}
-	if err = result.Write(o.IO, res, o.Output); err != nil {
-		return err
-	}
-	return runErr
+	return frappe.ExitStatus(o.Runner.Run(ctx, cmd))
 }
 
 // exitCode returns the test run's exit status, and false when it did not

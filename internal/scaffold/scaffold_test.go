@@ -72,6 +72,16 @@ func goldenCases() []goldenCase {
 			}
 			return []File{{Path: "weg.toml", Data: data}}
 		}},
+		{"testbench-v16-frappe-url", func(t *testing.T) []File {
+			t.Helper()
+			data, err := TestBench(TestBenchData{
+				Frappe: 16, FrappeURL: "/work/upstream", AppName: "my_app", AppPath: "/work/my-app",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return []File{{Path: "weg.toml", Data: data}}
+		}},
 	}
 }
 

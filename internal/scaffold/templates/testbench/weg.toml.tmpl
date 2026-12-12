@@ -3,7 +3,7 @@ version = [[toml .FrappeVersion]]
 database = [[toml .Database]]
 
 [apps.frappe]
-url = "https://github.com/frappe/frappe"
+url = [[toml .FrappeURL]]
 branch = [[toml .Branch]]
 [[range .Others]]
 [apps.[[.Name]]]

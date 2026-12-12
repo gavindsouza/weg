@@ -28,13 +28,15 @@ func (b Bench) layoutDirs() []string {
 }
 
 // gitignorePath, relative to the project root, and gitignore keep weg's
-// local files out of git: the state, the running services and the backups.
+// local files out of git: the state, the running services, the backups and
+// the benches weg test --frappe builds.
 var gitignorePath = filepath.Join(".weg", ".gitignore")
 
 // gitignore returns the content of .weg/.gitignore: the state, the run
-// files and the backups, and in an app layout the bench in .weg/bench too.
+// files, the backups and the test benches, and in an app layout the bench
+// in .weg/bench too.
 func (b Bench) gitignore() string {
-	const local = "/state.json\n/run/\n/backups/\n"
+	const local = "/state.json\n/run/\n/backups/\n/test/\n"
 	if b.Project.Layout == project.App {
 		return local + "/bench/\n"
 	}

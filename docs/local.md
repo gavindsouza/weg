@@ -71,11 +71,12 @@ Once the preflight passes, sync backs up every site, switches the apps, rebuilds
 
 ```
 .weg/
-  .gitignore     /state.json, /run/ and /backups/, and /bench/ in an app layout
+  .gitignore     /state.json, /run/, /backups/ and /test/, and /bench/ in an app layout
   bench/         the bench, in an app layout only
   state.json     what weg created: sites, apps, installs, builds
   run/           sockets, the process-compose file, recorded process groups, locks, logs
   backups/       site backups, one directory per site
+  test/          the benches weg test --frappe builds, one per Frappe version
 ```
 
-`state.json`, `run/`, `backups/` and an app layout's `bench/` stay out of git through `.weg/.gitignore`; `sync` rewrites that file when it differs. `weg.toml` or `pyproject.toml` stays tracked.
+`state.json`, `run/`, `backups/`, `test/` and an app layout's `bench/` stay out of git through `.weg/.gitignore`; `sync` rewrites that file when it differs. `weg.toml` or `pyproject.toml` stays tracked.

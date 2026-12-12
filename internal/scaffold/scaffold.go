@@ -78,14 +78,18 @@ type BenchData struct {
 // TestBenchData describes a throwaway bench that runs one app's tests: the
 // app under test is linked from AppPath, the others are cloned.
 type TestBenchData struct {
-	Frappe   int
-	Database string // default mariadb
-	AppName  string
-	AppPath  string // absolute
-	Others   []BenchApp
+	Frappe    int
+	Database  string // default mariadb
+	FrappeURL string // default DefaultFrappeURL
+	AppName   string
+	AppPath   string // absolute
+	Others    []BenchApp
 }
 
 const defaultDatabase = "mariadb"
+
+// DefaultFrappeURL is where a bench clones frappe from unless told otherwise.
+const DefaultFrappeURL = "https://github.com/frappe/frappe"
 
 var moduleStrip = regexp.MustCompile(`[^a-zA-Z0-9_]`)
 
