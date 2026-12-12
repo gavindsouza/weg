@@ -110,6 +110,11 @@ components:
   cliself:
     in: internal/cli/self
 
+  # The root command: global flags, help groups, completion and the usage
+  # rules. It mounts every command group, so only main may depend on it.
+  cliroot:
+    in: internal/cli/root
+
   sitetoml:
     in: internal/files/sitetoml
 
@@ -580,6 +585,25 @@ deps:
       - iostreams
       - run
       - toolchain
+  # env only for --site completion, which reads the project's config.
+  cliroot:
+    mayDependOn:
+      - cmdutil
+      - errs
+      - iostreams
+      - run
+      - env
+      - cliremote
+      - clishell
+      - clidb
+      - clidoc
+      - cliservices
+      - clienv
+      - clisite
+      - cliproject
+      - cliapptest
+      - cliversion
+      - cliself
   legacy:
     anyProjectDeps: true
   main:
