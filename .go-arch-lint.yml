@@ -91,6 +91,22 @@ components:
   state:
     in: internal/files/state
 
+  # process-compose.yaml codec; the only package that touches YAML.
+  compose:
+    in: internal/files/compose
+
+  # .weg/run/procs.json: the process groups a bench started.
+  procs:
+    in: internal/files/procs
+
+  # devbox.json codec that keeps keys weg does not manage.
+  devbox:
+    in: internal/files/devbox
+
+  # site_config.json and common_site_config.json merge and copy.
+  siteconfig:
+    in: internal/files/siteconfig
+
   project:
     in: internal/project
 
@@ -219,6 +235,22 @@ deps:
       - fsutil
       - compat
   state:
+    mayDependOn:
+      - errs
+      - fsutil
+  compose:
+    mayDependOn:
+      - errs
+      - fsutil
+  procs:
+    mayDependOn:
+      - errs
+      - fsutil
+  devbox:
+    mayDependOn:
+      - errs
+      - fsutil
+  siteconfig:
     mayDependOn:
       - errs
       - fsutil
