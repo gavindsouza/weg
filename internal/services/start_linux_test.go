@@ -49,7 +49,7 @@ func stopRecorded(t *testing.T, dir string) bool {
 	}
 	ctx := context.Background()
 	if answers(ctx, rec.Socket) {
-		c := newClient(run.Exec{}, dir, rec.Socket)
+		c := newClient(run.Exec{}, dir, dir, rec.Socket)
 		groups = append(groups, unrecorded(t, rec, c)...)
 		if err := c.down(ctx, defaultDownTimeout); err != nil {
 			t.Logf("down: %v", err)
@@ -288,7 +288,7 @@ func TestStatusFromRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := loadRecord(t, dir)
-	if err = newClient(run.Exec{}, dir, st.Socket).down(t.Context(), defaultDownTimeout); err != nil {
+	if err = newClient(run.Exec{}, dir, dir, st.Socket).down(t.Context(), defaultDownTimeout); err != nil {
 		t.Fatal(err)
 	}
 	groups := []procs.Group{rec.Launcher}

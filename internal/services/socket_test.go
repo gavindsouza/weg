@@ -54,6 +54,22 @@ func TestSocketPathInBench(t *testing.T) {
 	}
 }
 
+// The socket keys on the project root, not the bench inside it.
+func TestSocketPathKeyedOnRoot(t *testing.T) {
+	root := filepath.Join(shortDir(t), "p")
+	f := fakeRunner("^")
+	b := Bench{Root: root, Dir: filepath.Join(root, ".weg", "bench")}
+	if _, err := Start(t.Context(), f, b, sleepSpec("a"), StartOptions{Getenv: envOf(nil)}); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(root, ".weg", "run", "pc.sock")
+	assertSocketFlags(t, f, want)
+	sock, err := SocketPath(root, envOf(nil))
+	if err != nil || sock != want {
+		t.Errorf("SocketPath(root) = %q, %v; want %q", sock, err, want)
+	}
+}
+
 func TestSocketPathFallback(t *testing.T) {
 	bench := deepBench(t)
 	runtime := shortDir(t)

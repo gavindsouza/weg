@@ -81,11 +81,12 @@ func startServices(ctx context.Context, o *StartOptions) error {
 	if err != nil {
 		return err
 	}
-	if err = knownServices(b.Dir, b.Config, o.Services); err != nil {
+	if err = knownServices(b, o.Services); err != nil {
 		return err
 	}
 	w := progress(o.IO, o.Chatter)
-	st, err := svc.Start(ctx, o.Runner, svc.Bench{Dir: b.Dir}, svc.Spec(b.Dir, b.Config), svc.StartOptions{
+	sb := svc.Bench{Root: b.Project.Root, Dir: b.Dir}
+	st, err := svc.Start(ctx, o.Runner, sb, svc.Spec(b.Project.Root, b.Dir, b.Config), svc.StartOptions{
 		Only: o.Services, Progress: w, Getenv: o.Getenv, NoWatch: o.NoWatch,
 	})
 	if err != nil {

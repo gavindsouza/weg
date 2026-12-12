@@ -18,7 +18,7 @@ import (
 )
 
 // BackupRoot is where weg keeps the backups it takes, relative to the
-// bench root. Each backup is a directory
+// project root. Each backup is a directory
 // .weg/backups/<site>/<UTC time as BackupStamp>/ that holds what Frappe's
 // backup writes, <stamp>-<site>-database.sql.gz, <stamp>-<site>-files.tar
 // and <stamp>-<site>-private-files.tar, next to site_config.json, the
@@ -220,7 +220,7 @@ func CreateSite(ctx context.Context, r run.Runner, b Bench, site wegtoml.SiteCon
 			return Plan{}, err
 		}
 	}
-	st, err := state.Load(b.Dir)
+	st, err := state.Load(b.Project.Root)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -280,7 +280,7 @@ func removableApp(b Bench, site, app string) error {
 	if app == frappeApp {
 		return siteApp(b, app)
 	}
-	st, err := state.Load(b.Dir)
+	st, err := state.Load(b.Project.Root)
 	if err != nil {
 		return err
 	}
@@ -313,7 +313,7 @@ func InstallApp(ctx context.Context, r run.Runner, b Bench, site, app string, op
 	if err := editSiteApps(b, site, func(apps []string) []string { return addName(apps, app) }); err != nil {
 		return err
 	}
-	return state.Update(b.Dir, func(st *state.State) error {
+	return state.Update(b.Project.Root, func(st *state.State) error {
 		if st.SiteApps == nil {
 			st.SiteApps = map[string][]string{}
 		}
@@ -354,7 +354,7 @@ func UninstallApp(ctx context.Context, r run.Runner, b Bench, site, app string, 
 	}); err != nil {
 		return backup, err
 	}
-	return backup, state.Update(b.Dir, func(st *state.State) error {
+	return backup, state.Update(b.Project.Root, func(st *state.State) error {
 		apps := slices.DeleteFunc(st.SiteApps[site], func(n string) bool { return n == app })
 		if len(apps) == 0 {
 			delete(st.SiteApps, site)
@@ -389,7 +389,7 @@ func (a *applier) backup(site string) (state.Backup, error) {
 	if a.opts.Now != nil {
 		now = a.opts.Now
 	}
-	dir := filepath.Join(a.b.Dir, BackupRoot, site, now().UTC().Format(BackupStamp))
+	dir := filepath.Join(a.b.Project.Root, BackupRoot, site, now().UTC().Format(BackupStamp))
 	if fsutil.DirExists(dir) {
 		return state.Backup{}, errs.Failure(errs.CodeFailure,
 			"a backup of "+site+" was taken this second already; run it again", nil)
@@ -408,11 +408,11 @@ func (a *applier) backup(site string) (state.Backup, error) {
 }
 
 // BackupAt reads the backup in dir, a directory of bench b, and returns its
-// record with every path relative to the bench root. A directory without
+// record with every path relative to the project root. A directory without
 // a database dump, or with more than one of a kind, is an error.
 func BackupAt(b Bench, dir string) (state.Backup, error) {
 	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(b.Dir, dir)
+		dir = filepath.Join(b.Project.Root, dir)
 	}
 	rec := state.Backup{Dir: b.rel(dir)}
 	var err error
@@ -436,7 +436,7 @@ func BackupAt(b Bench, dir string) (state.Backup, error) {
 }
 
 // backupFile returns the one file in dir that matches pattern and that
-// skip, when set, does not reject, relative to the bench root. Empty means
+// skip, when set, does not reject, relative to the project root. Empty means
 // none matches.
 func backupFile(b Bench, dir, pattern string, skip func(string) bool) (string, error) {
 	matches, err := filepath.Glob(filepath.Join(dir, pattern))
@@ -456,10 +456,10 @@ func backupFile(b Bench, dir, pattern string, skip func(string) bool) (string, e
 	}
 }
 
-// rel returns path relative to the bench root, or path itself when it is
-// outside the bench.
+// rel returns path relative to the project root, which holds .weg, or path
+// itself when it is outside the project.
 func (b Bench) rel(path string) string {
-	r, err := filepath.Rel(b.Dir, path)
+	r, err := filepath.Rel(b.Project.Root, path)
 	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
 		return path
 	}
@@ -471,7 +471,7 @@ func (b Bench) abs(path string) string {
 	if path == "" || filepath.IsAbs(path) {
 		return path
 	}
-	return filepath.Join(b.Dir, path)
+	return filepath.Join(b.Project.Root, path)
 }
 
 // RestoreSite restores site from the backup from. With withConfig it
@@ -546,5 +546,5 @@ func DropSite(ctx context.Context, r run.Runner, b Bench, site string, skipBacku
 	if err := editConfig(b, func(d *wegtoml.Doc) (bool, error) { return removeListedSite(d, site) }); err != nil {
 		return backup, err
 	}
-	return backup, state.Update(b.Dir, func(st *state.State) error { st.ForgetSite(site); return nil })
+	return backup, state.Update(b.Project.Root, func(st *state.State) error { st.ForgetSite(site); return nil })
 }

@@ -115,7 +115,7 @@ func syncBench(ctx context.Context, o *SyncOptions) error {
 // reconcile computes the plan for b and prints it, then applies it unless
 // o asks for a dry run. sync and add share it.
 func reconcile(ctx context.Context, o *SyncOptions, b env.Bench) error {
-	st, err := state.Load(b.Dir)
+	st, err := state.Load(b.Project.Root)
 	if err != nil {
 		return err
 	}

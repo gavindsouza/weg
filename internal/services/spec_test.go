@@ -21,7 +21,7 @@ func specConfig() wegtoml.Config {
 }
 
 func TestSpecGolden(t *testing.T) {
-	data, err := compose.Encode(Spec("/bench", specConfig()))
+	data, err := compose.Encode(Spec("/bench", "/bench", specConfig()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestSpecGolden(t *testing.T) {
 }
 
 func TestSpecDefaults(t *testing.T) {
-	spec := Spec("/b", wegtoml.Config{})
+	spec := Spec("/b", "/b", wegtoml.Config{})
 	names := slices.Sorted(func(yield func(string) bool) {
 		for n := range spec.Processes {
 			if !yield(n) {
@@ -89,7 +89,7 @@ func TestAppServices(t *testing.T) {
 }
 
 func TestDatabaseServicesAreInTheSpec(t *testing.T) {
-	spec := Spec("/b", wegtoml.Config{})
+	spec := Spec("/b", "/b", wegtoml.Config{})
 	got := DatabaseServices()
 	if !slices.Equal(got, []string{"mariadb", "redis"}) {
 		t.Errorf("DatabaseServices = %v", got)
@@ -119,7 +119,7 @@ func TestShellCommand(t *testing.T) {
 }
 
 func TestPaths(t *testing.T) {
-	l := Paths("/b")
+	l := Paths("/b", "/b")
 	for got, want := range map[string]string{
 		l.Run:            "/b/.weg/run",
 		l.Logs:           "/b/.weg/run/logs",
@@ -141,12 +141,52 @@ func TestPaths(t *testing.T) {
 	}
 }
 
+// The run files go under the project root and the devbox files stay in
+// the bench, so an app project keeps its bench in .weg/bench.
+func TestPathsRootApartFromBench(t *testing.T) {
+	l := Paths("/p", "/p/.weg/bench")
+	for _, tt := range []struct{ name, got, want string }{
+		{"Run", l.Run, "/p/.weg/run"},
+		{"Logs", l.Logs, "/p/.weg/run/logs"},
+		{"Compose", l.Compose, "/p/.weg/run/process-compose.yaml"},
+		{"NoWatch", l.NoWatch, "/p/.weg/run/no-watch.yaml"},
+		{"Output", l.Output, "/p/.weg/run/process-compose.out"},
+		{"PCLog", l.PCLog, "/p/.weg/run/process-compose.log"},
+		{"Override", l.Override, "/p/.weg/bench/process-compose.override.yaml"},
+		{"RedisSocket", l.RedisSocket, "/p/.weg/bench/.devbox/virtenv/redis/redis.sock"},
+		{"RedisConf", l.RedisConf, "/p/.weg/bench/devbox.d/redis/redis.conf"},
+		{"MariaDBSocket", l.MariaDBSocket, "/p/.weg/bench/.devbox/virtenv/mariadb/run/mysql.sock"},
+		{"MariaDBConf", l.MariaDBConf, "/p/.weg/bench/devbox.d/mariadb/my.cnf"},
+		{"MariaDBLog", l.MariaDBLog, "/p/.weg/bench/.devbox/virtenv/mariadb/run/mysql.log"},
+		{"logFile", l.logFile("web"), "/p/.weg/run/logs/web.log"},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("%s = %q, want %q", tt.name, tt.got, tt.want)
+		}
+	}
+}
+
+// The process logs of the spec go under the root, the database sockets
+// and the Frappe commands into the bench.
+func TestSpecRootApartFromBench(t *testing.T) {
+	spec := Spec("/p", "/p/.weg/bench", specConfig())
+	if got := spec.Processes["web"].LogLocation; got != "/p/.weg/run/logs/web.log" {
+		t.Errorf("web log = %q, want it under the root", got)
+	}
+	if got := spec.Processes["web"].WorkingDir; got != "/p/.weg/bench/sites" {
+		t.Errorf("web directory = %q, want the bench's sites", got)
+	}
+	if !slices.Contains(spec.Processes["web"].Environment, "FRAPPE_BENCH_ROOT=/p/.weg/bench") {
+		t.Errorf("web environment = %q, want the bench as FRAPPE_BENCH_ROOT", spec.Processes["web"].Environment)
+	}
+}
+
 // Every process that runs Frappe code names its bench in
 // FRAPPE_BENCH_ROOT. Frappe otherwise takes the bench from where its
 // package really lives, so with frappe linked by path from another bench,
 // socketio read that bench's ports and the scheduler took its lock.
 func TestSpecNamesTheBenchRoot(t *testing.T) {
-	spec := Spec("/bench", specConfig())
+	spec := Spec("/bench", "/bench", specConfig())
 	for _, name := range AppServices(specConfig()) {
 		if !slices.Contains(spec.Processes[name].Environment, "FRAPPE_BENCH_ROOT=/bench") {
 			t.Errorf("%s environment = %q, want FRAPPE_BENCH_ROOT=/bench", name, spec.Processes[name].Environment)

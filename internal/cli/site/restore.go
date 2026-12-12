@@ -93,7 +93,7 @@ func (o *RestoreOptions) fromVersionChange(ctx context.Context, b env.Bench) err
 	if o.From != "" {
 		return errs.Usage(errs.CodeUsage, "--from and --from-version-change name two backups; give one")
 	}
-	st, err := state.Load(b.Dir)
+	st, err := state.Load(b.Project.Root)
 	if err != nil {
 		return err
 	}
@@ -145,7 +145,7 @@ func (o *RestoreOptions) backupDir(b env.Bench) (string, error) {
 		}
 		return abs, nil
 	}
-	root := filepath.Join(b.Dir, env.BackupRoot, o.Site)
+	root := filepath.Join(b.Project.Root, env.BackupRoot, o.Site)
 	entries, err := os.ReadDir(root)
 	if err != nil && !os.IsNotExist(err) {
 		return "", errs.Failure(errs.CodeFailure, "read "+root, err)

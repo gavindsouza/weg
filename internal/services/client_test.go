@@ -77,8 +77,38 @@ func TestStartWithFakeRunner(t *testing.T) {
 	}
 	assertFakeLaunch(t, f.Calls()[1], bench)
 	assertFakeRecord(t, bench, sock)
-	if _, err := compose.Read(Paths(bench).Compose); err != nil {
+	if _, err := compose.Read(Paths(bench, bench).Compose); err != nil {
 		t.Errorf("compose file: %v", err)
+	}
+}
+
+// The record, the compose file and the launcher's log live under the
+// project root; the launcher runs in the bench, where devbox.json is.
+func TestStartRootApartFromBench(t *testing.T) {
+	root := filepath.Join(shortDir(t), "p")
+	bench := filepath.Join(root, ".weg", "bench")
+	f := fakeRunner("^")
+	if _, err := Start(t.Context(), f, Bench{Root: root, Dir: bench}, sleepSpec("a", "b"), StartOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(root, ".weg", "run", "pc.sock")
+	launch := f.Calls()[1]
+	if launch.Dir != bench {
+		t.Errorf("launcher directory = %q, want the bench %q", launch.Dir, bench)
+	}
+	if !slices.Contains(launch.Env, "PC_LOG_FILE="+filepath.Join(root, ".weg", "run", "process-compose.log")) {
+		t.Errorf("launcher environment %q has no PC_LOG_FILE under the root", launch.Env)
+	}
+	assertFakeRecord(t, root, sock)
+	if _, err := compose.Read(filepath.Join(root, ".weg", "run", "process-compose.yaml")); err != nil {
+		t.Errorf("compose file: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(bench, ".weg")); err == nil {
+		t.Error("the bench got a .weg directory of its own")
+	}
+	h, err := Inspect(t.Context(), f, Bench{Root: root, Dir: bench})
+	if err != nil || !h.Recorded || h.Socket != sock {
+		t.Errorf("Inspect = %+v, %v; want the record under the root", h, err)
 	}
 }
 
@@ -152,10 +182,10 @@ func TestStartRefusesOldProcessCompose(t *testing.T) {
 
 func TestStartReportsEarlyExit(t *testing.T) {
 	bench := filepath.Join(shortDir(t), "bench")
-	if err := os.MkdirAll(Paths(bench).Run, 0o755); err != nil {
+	if err := os.MkdirAll(Paths(bench, bench).Run, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(Paths(bench).Output, []byte("bind: address already in use\n"), 0o644); err != nil {
+	if err := os.WriteFile(Paths(bench, bench).Output, []byte("bind: address already in use\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	f := &run.Fake{}
@@ -191,7 +221,7 @@ func TestVersionLess(t *testing.T) {
 func TestVersionWithoutVersionLine(t *testing.T) {
 	f := &run.Fake{}
 	f.Register(`^process-compose version `, "nothing here\n", 0)
-	c := newClient(f, "/b", "/b/s.sock")
+	c := newClient(f, "/b", "/b", "/b/s.sock")
 	if _, err := c.version(t.Context()); err == nil {
 		t.Error("version accepted output without a Version line")
 	}
@@ -340,7 +370,7 @@ func TestStartMergesTheOverrideAndDisablesTheWatcher(t *testing.T) {
 	if err := os.MkdirAll(bench, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	l := Paths(bench)
+	l := Paths(bench, bench)
 	if err := os.WriteFile(l.Override, []byte("processes: {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

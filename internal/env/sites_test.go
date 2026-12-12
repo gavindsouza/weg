@@ -136,7 +136,7 @@ func siteBench(t *testing.T) (Bench, *siteRunner) {
 	b, _ := newBench(t, sitesToml)
 	writeJSON(t, b.siteConfigPath("one.localhost"), map[string]any{"db_name": "_one"})
 	writeJSON(t, b.siteConfigPath("two.localhost"), map[string]any{"db_name": "_two"})
-	err := state.Update(b.Dir, func(st *state.State) error {
+	err := state.Update(b.Project.Root, func(st *state.State) error {
 		st.Frappe = "15"
 		st.Sites = []string{"one.localhost", "two.localhost"}
 		st.SiteApps = map[string][]string{"one.localhost": {"erpnext"}, "two.localhost": {"erpnext"}}
@@ -319,7 +319,7 @@ func TestDropSiteSkipsTheBackupWhenTold(t *testing.T) {
 func TestDropSiteOutsideConfigForgetsItFromState(t *testing.T) {
 	b, r := siteBench(t)
 	writeJSON(t, b.siteConfigPath("old.localhost"), map[string]any{"db_name": "_old"})
-	if err := state.Update(b.Dir, func(st *state.State) error {
+	if err := state.Update(b.Project.Root, func(st *state.State) error {
 		st.Sites = append(st.Sites, "old.localhost")
 		return nil
 	}); err != nil {
@@ -445,7 +445,7 @@ func TestUninstallAppRemovesAnAppSyncKeptOutsideApps(t *testing.T) {
 	b, r := siteBench(t)
 	// hrms is excluded; insights is no longer listed in [apps] at all.
 	writeFile(t, b.Project.Config, sitesToml+"\n[apps.hrms]\nurl = \"https://github.com/frappe/hrms\"\nexcluded = true\n")
-	if err := state.Update(b.Dir, func(st *state.State) error {
+	if err := state.Update(b.Project.Root, func(st *state.State) error {
 		st.SiteApps["one.localhost"] = append(st.SiteApps["one.localhost"], "insights", "hrms")
 		return nil
 	}); err != nil {
@@ -557,7 +557,7 @@ func (g *gitAndFake) Output(ctx context.Context, c run.Cmd) ([]byte, error) {
 func TestCreateSiteAddsItAndAppliesOnlyItsSteps(t *testing.T) {
 	b, tmp := newBench(t, benchToml)
 	st := satisfy(t, b, tmp)
-	if err := state.Update(b.Dir, func(s *state.State) error { *s = *st; return nil }); err != nil {
+	if err := state.Update(b.Project.Root, func(s *state.State) error { *s = *st; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	// A change outside the new site that sync would act on.

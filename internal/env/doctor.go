@@ -83,14 +83,14 @@ func Doctor(ctx context.Context, r run.Runner, start string, lookPath lookFunc) 
 			add(c.name, err, msg)
 		}
 	}
-	h, herr := services.Inspect(ctx, r, services.Bench{Dir: p.BenchDir})
+	h, herr := services.Inspect(ctx, r, services.Bench{Root: p.Root, Dir: p.BenchDir})
 	msg, serr := checkServices(h, herr)
 	add("Services", serr, msg)
 	msg, serr = checkProcessCompose(h)
 	add("process-compose", serr, msg)
-	msg, serr = checkState(p.BenchDir)
+	msg, serr = checkState(p.Root)
 	add("State", serr, msg)
-	res.Checks = append(res.Checks, Check{Name: "Backups", OK: true, Message: backupsSize(p.BenchDir)})
+	res.Checks = append(res.Checks, Check{Name: "Backups", OK: true, Message: backupsSize(p.Root)})
 	for _, c := range res.Checks {
 		if !c.OK {
 			res.Issues++

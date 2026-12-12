@@ -111,7 +111,7 @@ func runStatus(ctx context.Context, o *StatusOptions) error {
 	if err != nil {
 		return err
 	}
-	st, err := svc.StatusOf(ctx, o.Runner, svc.Bench{Dir: b.Dir})
+	st, err := svc.StatusOf(ctx, o.Runner, svc.Bench{Root: b.Project.Root, Dir: b.Dir})
 	if err != nil {
 		return err
 	}

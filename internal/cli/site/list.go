@@ -90,7 +90,7 @@ func (o *ListOptions) run(context.Context) error {
 	if err != nil {
 		return err
 	}
-	st, err := state.Load(b.Dir)
+	st, err := state.Load(b.Project.Root)
 	if err != nil {
 		return err
 	}

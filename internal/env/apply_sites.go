@@ -46,8 +46,8 @@ func (b Bench) rootPassword() string {
 // waits until MariaDB accepts connections and makes sure its root
 // password is the configured one. Both keep running after sync.
 func (a *applier) startDB(Step) error {
-	spec := services.Spec(a.b.Dir, a.b.Config)
-	_, err := services.Start(a.ctx, a.r, services.Bench{Dir: a.b.Dir}, spec, services.StartOptions{
+	spec := services.Spec(a.b.Project.Root, a.b.Dir, a.b.Config)
+	_, err := services.Start(a.ctx, a.r, services.Bench{Root: a.b.Project.Root, Dir: a.b.Dir}, spec, services.StartOptions{
 		Only:     services.DatabaseServices(),
 		Progress: a.opts.Progress,
 		Getenv:   a.opts.Getenv,
@@ -82,7 +82,7 @@ func (a *applier) waitDB() error {
 			return fmt.Errorf("wait for MariaDB: %w", a.ctx.Err())
 		case <-deadline.C:
 			return errs.Failure(errs.CodeFailure, fmt.Sprintf(
-				"MariaDB did not accept connections on %s within %s", services.Paths(a.b.Dir).MariaDBSocket, dbWait), err)
+				"MariaDB did not accept connections on %s within %s", a.b.paths().MariaDBSocket, dbWait), err)
 		case <-tick.C:
 		}
 	}
@@ -110,7 +110,7 @@ func (a *applier) ensureRootPassword() error {
 // MYSQL_PWD set to pw and every option file ignored.
 func (a *applier) mariadbAdmin(pw string, args ...string) error {
 	client := filepath.Join(a.b.Dir, ".devbox", "nix", "profile", "default", "bin", "mariadb-admin")
-	argv := append([]string{"--no-defaults", "-S", services.Paths(a.b.Dir).MariaDBSocket}, args...)
+	argv := append([]string{"--no-defaults", "-S", a.b.paths().MariaDBSocket}, args...)
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "MYSQL_PWD=") })
 	_, err := a.r.Output(a.ctx, run.Cmd{Name: client, Args: argv, Dir: a.b.Dir, Env: append(env, "MYSQL_PWD="+pw)})
 	if err != nil {
@@ -143,7 +143,7 @@ func (a *applier) newSite(s Step) error {
 		if admin == "" {
 			admin = defaultAdminPassword
 		}
-		args := frappe.NewSite(site.Name, admin, rootUser, a.b.rootPassword(), services.Paths(a.b.Dir).MariaDBSocket)
+		args := frappe.NewSite(site.Name, admin, rootUser, a.b.rootPassword(), a.b.paths().MariaDBSocket)
 		if err = a.bench("create site "+site.Name, args); err != nil {
 			return err
 		}
@@ -168,7 +168,7 @@ func (a *applier) installApps(s Step) error {
 	if err != nil {
 		return err
 	}
-	st, err := state.Load(a.b.Dir)
+	st, err := state.Load(a.b.Project.Root)
 	if err != nil {
 		return err
 	}
@@ -197,7 +197,7 @@ func (a *applier) installApps(s Step) error {
 // migrate migrates a site, holding its migrate lock so no other weg
 // migrates it at the same time.
 func (a *applier) migrate(s Step) (err error) {
-	lock, err := fsutil.Lock(filepath.Join(a.b.Dir, ".weg", "run", "migrate-"+s.Target+".lock"))
+	lock, err := fsutil.Lock(filepath.Join(a.b.Project.Root, ".weg", "run", "migrate-"+s.Target+".lock"))
 	if err != nil {
 		return errs.Failure(errs.CodeFailure, "lock the migrate of "+s.Target, err)
 	}

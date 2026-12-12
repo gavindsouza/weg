@@ -13,11 +13,21 @@ import (
 // The files sync writes, each with the content it must hold. Compute
 // compares them with the disk; applying a plan writes the same values.
 
-// layoutDirs are the bench directories sync creates.
-var layoutDirs = []string{".weg", "apps", "sites", "config", "logs"}
+// benchDirs are the bench directories sync creates.
+var benchDirs = []string{"apps", "sites", "config", "logs"}
 
-// gitignorePath and gitignore keep weg's local files out of git: the
-// state, the running services and the backups.
+// layoutDirs returns the directories sync creates: .weg under the project
+// root, then the bench directories, in that order.
+func (b Bench) layoutDirs() []string {
+	dirs := []string{filepath.Join(b.Project.Root, ".weg")}
+	for _, d := range benchDirs {
+		dirs = append(dirs, filepath.Join(b.Dir, d))
+	}
+	return dirs
+}
+
+// gitignorePath, relative to the project root, and gitignore keep weg's
+// local files out of git: the state, the running services and the backups.
 var gitignorePath = filepath.Join(".weg", ".gitignore")
 
 const gitignore = "/state.json\n/run/\n/backups/\n"
@@ -29,6 +39,12 @@ var devboxEnv = map[string]string{
 	"VENV_DIR":     "$DEVBOX_PROJECT_ROOT/env",
 	"UV_VENV_PATH": "$DEVBOX_PROJECT_ROOT/env",
 	"VIRTUAL_ENV":  "$DEVBOX_PROJECT_ROOT/env",
+}
+
+// paths returns the layout of the bench's services: the run files under
+// the project root, the devbox files in the bench.
+func (b Bench) paths() services.Layout {
+	return services.Paths(b.Project.Root, b.Dir)
 }
 
 // devboxPath returns where the bench's devbox.json lives.
@@ -153,7 +169,7 @@ func (b Bench) commonConfigPath() string {
 // commonConfig returns the keys sync manages in common_site_config.json:
 // Redis on the bench's unix socket, the ports and developer mode.
 func commonConfig(b Bench) map[string]any {
-	sock := services.Paths(b.Dir).RedisSocket
+	sock := b.paths().RedisSocket
 	web, socketio := services.Ports(b.Config)
 	devMode := 1
 	if dm := b.Config.Services.Web.DeveloperMode; dm != nil && !*dm {

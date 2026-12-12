@@ -157,12 +157,12 @@ func vcBench(t *testing.T) (Bench, *state.State, *pingServer) {
 // writeBenchFiles writes what a Frappe 15 sync leaves besides the apps.
 func writeBenchFiles(t *testing.T, b Bench) {
 	t.Helper()
-	for _, d := range layoutDirs {
-		if err := os.MkdirAll(filepath.Join(b.Dir, d), 0o755); err != nil {
+	for _, d := range b.layoutDirs() {
+		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	writeFile(t, filepath.Join(b.Dir, gitignorePath), gitignore)
+	writeFile(t, filepath.Join(b.Project.Root, gitignorePath), gitignore)
 	v15, err := compat.Resolve("15")
 	if err != nil {
 		t.Fatal(err)
@@ -176,11 +176,11 @@ func writeBenchFiles(t *testing.T, b Bench) {
 	if err = f.Save(b.devboxPath()); err != nil {
 		t.Fatal(err)
 	}
-	l := services.Paths(b.Dir)
+	l := services.Paths(b.Project.Root, b.Dir)
 	writeFile(t, l.MariaDBConf, myCnf)
 	writeFile(t, l.RedisConf, redisConf(l))
 	symlink(t, l.MariaDBConf, myCnfLink(l))
-	if err = compose.Write(l.Compose, services.Spec(b.Dir, b.Config)); err != nil {
+	if err = compose.Write(l.Compose, services.Spec(b.Project.Root, b.Dir, b.Config)); err != nil {
 		t.Fatal(err)
 	}
 	writeJSON(t, b.commonConfigPath(), commonConfig(b))
@@ -201,7 +201,7 @@ func copyMap(m map[string]string) map[string]string {
 
 func saveState(t *testing.T, b Bench, st *state.State) {
 	t.Helper()
-	if err := state.Update(b.Dir, func(s *state.State) error { *s = *st; return nil }); err != nil {
+	if err := state.Update(b.Project.Root, func(s *state.State) error { *s = *st; return nil }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -502,7 +502,7 @@ func TestVersionChangeStopsOnlyTheAppServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ln.Close() }()
-	if err = procs.Update(b.Dir, func(rec *procs.Record) error { rec.Socket = sock; return nil }); err != nil {
+	if err = procs.Update(b.Project.Root, func(rec *procs.Record) error { rec.Socket = sock; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	v := newVCRunner(b)
@@ -551,7 +551,7 @@ func TestGoingBackStopsTheAppServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ln.Close() }()
-	if err = procs.Update(b.Dir, func(rec *procs.Record) error { rec.Socket = sock; return nil }); err != nil {
+	if err = procs.Update(b.Project.Root, func(rec *procs.Record) error { rec.Socket = sock; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	v := newVCRunner(b)

@@ -345,7 +345,7 @@ func VersionChangeBackup(st *state.State, site string) (state.Backup, error) {
 // Frappe version change took, with the site_config.json it saved, and
 // takes the site off the sites awaiting restore.
 func RestoreFromVersionChange(ctx context.Context, r run.Runner, b Bench, site string, opts ApplyOptions) error {
-	st, err := state.Load(b.Dir)
+	st, err := state.Load(b.Project.Root)
 	if err != nil {
 		return err
 	}
@@ -356,7 +356,7 @@ func RestoreFromVersionChange(ctx context.Context, r run.Runner, b Bench, site s
 	if err = RestoreSite(ctx, r, b, site, bk, true, opts); err != nil {
 		return err
 	}
-	return state.Update(b.Dir, func(st *state.State) error {
+	return state.Update(b.Project.Root, func(st *state.State) error {
 		if rec := st.VersionChange; rec != nil {
 			rec.AwaitingRestore = slices.DeleteFunc(rec.AwaitingRestore, func(n string) bool { return n == site })
 			if len(rec.AwaitingRestore) == 0 {

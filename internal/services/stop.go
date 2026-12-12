@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -64,6 +63,7 @@ type StopResult struct {
 // stopper carries one Stop.
 type stopper struct {
 	r    run.Runner
+	root string
 	dir  string
 	sock string
 	opts StopOptions
@@ -85,7 +85,7 @@ func Stop(ctx context.Context, r run.Runner, b Bench, opts StopOptions) (StopRes
 	}
 	if !answers(ctx, s.sock) {
 		if !anyAlive(rec) {
-			return StopResult{Outcome: NotRunning}, procs.Remove(s.dir)
+			return StopResult{Outcome: NotRunning}, procs.Remove(s.root)
 		}
 		progressf(s.opts.Progress, "process-compose does not answer on %s\n", s.sock)
 		return s.force(ctx, rec)
@@ -97,7 +97,7 @@ func Stop(ctx context.Context, r run.Runner, b Bench, opts StopOptions) (StopRes
 			return StopResult{}, err
 		}
 		if gone {
-			return StopResult{Outcome: Stopped, Pending: pending(rec)}, procs.Remove(s.dir)
+			return StopResult{Outcome: Stopped, Pending: pending(rec)}, procs.Remove(s.root)
 		}
 		err = fmt.Errorf("the services were still running after %s", s.opts.WaitTimeout)
 	}
@@ -115,20 +115,20 @@ func Stop(ctx context.Context, r run.Runner, b Bench, opts StopOptions) (StopRes
 // newStopper loads the bench's record, an empty one when there is none,
 // and finds its socket: the recorded one, else where Start would put it.
 func newStopper(r run.Runner, b Bench, opts StopOptions) (*stopper, *procs.Record, error) {
-	dir, err := filepath.Abs(b.Dir)
+	root, dir, err := b.abs()
 	if err != nil {
-		return nil, nil, errs.Failure(errs.CodeFailure, "resolve the bench directory", err)
+		return nil, nil, err
 	}
-	rec, found, err := procs.Load(dir)
+	rec, found, err := procs.Load(root)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !found {
 		rec = &procs.Record{}
 	}
-	s := &stopper{r: r, dir: dir, sock: rec.Socket, opts: opts.withDefaults()}
+	s := &stopper{r: r, root: root, dir: dir, sock: rec.Socket, opts: opts.withDefaults()}
 	if s.sock == "" {
-		if s.sock, err = SocketPath(dir, os.Getenv); err != nil {
+		if s.sock, err = SocketPath(root, os.Getenv); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -151,7 +151,7 @@ func (o StopOptions) withDefaults() StopOptions {
 // down refreshes the record of the children and asks the daemon to go
 // down. It returns the record as refreshed.
 func (s *stopper) down(ctx context.Context, rec *procs.Record) (*procs.Record, error) {
-	c := newClient(s.r, s.dir, s.sock)
+	c := newClient(s.r, s.root, s.dir, s.sock)
 	rec, err := s.refresh(ctx, c, rec)
 	if err != nil {
 		return rec, err
@@ -168,10 +168,10 @@ func (s *stopper) refresh(ctx context.Context, c *client, rec *procs.Record) (*p
 		progressf(s.opts.Progress, "Could not list the processes (%v); stopping with the record as it is\n", err)
 		return rec, nil
 	}
-	if err = recordChildren(s.dir, ps); err != nil {
+	if err = recordChildren(s.root, ps); err != nil {
 		return rec, err
 	}
-	fresh, found, err := procs.Load(s.dir)
+	fresh, found, err := procs.Load(s.root)
 	if err != nil || !found {
 		return rec, err
 	}
@@ -218,7 +218,7 @@ func (s *stopper) force(ctx context.Context, rec *procs.Record) (StopResult, err
 				"as the ones weg started; check them and stop them yourself:\n  "+
 				strings.Join(unverified, "\n  "), nil)
 	}
-	return res, procs.Remove(s.dir)
+	return res, procs.Remove(s.root)
 }
 
 // terminate sends SIGTERM to group g and, if it is still alive after the

@@ -30,15 +30,15 @@ const (
 	procWatch   = "watch"
 )
 
-// Spec returns the process-compose configuration of the bench at benchDir,
-// which must be absolute, as cfg describes it: MariaDB and Redis on unix
+// Spec returns the process-compose configuration of the bench at benchDir
+// in the project at root, both absolute, as cfg describes it: MariaDB and Redis on unix
 // sockets only, then web, socketio, the workers of [services.workers], the
 // scheduler and the asset watcher, which start --no-watch disables. The
 // app services depend on the databases, so with
 // --ordered-shutdown they stop first. Every command line is built from an
 // argv; none carries Python source.
-func Spec(benchDir string, cfg wegtoml.Config) compose.Config {
-	l := Paths(benchDir)
+func Spec(root, benchDir string, cfg wegtoml.Config) compose.Config {
+	l := Paths(root, benchDir)
 	procs := map[string]compose.Process{
 		procMariaDB: mariadb(l),
 		procRedis:   redis(l),

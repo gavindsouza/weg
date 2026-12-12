@@ -84,7 +84,7 @@ func RemoveApp(ctx context.Context, r run.Runner, b Bench, name string, opts App
 	if err = removeCheckout(dir, linked); err != nil {
 		return err
 	}
-	return state.Update(b.Dir, func(s *state.State) error { s.ForgetApp(name); return nil })
+	return state.Update(b.Project.Root, func(s *state.State) error { s.ForgetApp(name); return nil })
 }
 
 // withoutApp returns b without the app name, as weg.toml reads once its
@@ -110,7 +110,7 @@ func (a *applier) refuseRemoval(name string) error {
 	if _, ok := a.b.Config.Apps[name]; !ok {
 		return errs.Usage(errs.CodeUsage, "weg.toml lists no app "+name)
 	}
-	st, err := state.Load(a.b.Dir)
+	st, err := state.Load(a.b.Project.Root)
 	if err != nil {
 		return err
 	}

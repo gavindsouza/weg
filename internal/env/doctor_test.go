@@ -58,7 +58,7 @@ func TestDoctorReportsEachFailure(t *testing.T) {
 	gitApp(t, b.appDir("shop"), "develop")
 	writeFile(t, filepath.Join(b.Dir, "env", "bin", "python"), "")
 	writeFile(t, filepath.Join(b.Dir, "env", "pyvenv.cfg"), "version = 3.10.1\n")
-	err := state.Update(b.Dir, func(st *state.State) error {
+	err := state.Update(b.Project.Root, func(st *state.State) error {
 		st.VersionChange = &state.VersionChange{From: "15", To: "16", Done: []string{"backup"}}
 		return nil
 	})

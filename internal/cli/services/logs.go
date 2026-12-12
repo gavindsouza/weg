@@ -98,7 +98,7 @@ func printLogs(ctx context.Context, o *LogsOptions) error {
 	if err != nil {
 		return err
 	}
-	dir := svc.Paths(p.BenchDir).Logs
+	dir := svc.Paths(p.Root, p.BenchDir).Logs
 	root, err := os.OpenRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return errs.Failure(errs.CodeFailure, "no service logs in "+dir+"; weg start writes them", nil)

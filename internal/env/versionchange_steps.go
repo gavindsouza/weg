@@ -62,7 +62,7 @@ func (c *changer) step(ctx context.Context, s Step) error {
 		}
 		return err
 	}
-	return state.Update(c.b.Dir, func(st *state.State) error {
+	return state.Update(c.b.Project.Root, func(st *state.State) error {
 		c.recordDone(st, s)
 		return nil
 	})
@@ -145,7 +145,7 @@ func (c *changer) sub(fn stepFunc, s Step) error {
 // sites/flow-server exists, once, before anything moves; going back keeps
 // what the change recorded.
 func (c *changer) stopAppServices() error {
-	sb := services.Bench{Dir: c.b.Dir}
+	sb := services.Bench{Root: c.b.Project.Root, Dir: c.b.Dir}
 	up, err := services.Answers(c.ctx, sb)
 	if err != nil {
 		return err
@@ -228,7 +228,7 @@ func (c *changer) flowServer() string {
 // recorded already is kept and never taken again, so a rerun after migrate
 // cannot replace it with one of the new version.
 func (c *changer) backupSite(name string) error {
-	st, err := state.Load(c.b.Dir)
+	st, err := state.Load(c.b.Project.Root)
 	if err != nil {
 		return err
 	}
@@ -271,7 +271,7 @@ func (c *changer) switchTo(app string) error {
 // change to a tracked file refuses; the untracked files the new version
 // left are listed, then cleaned.
 func (c *changer) switchBack(app string) error {
-	st, err := state.Load(c.b.Dir)
+	st, err := state.Load(c.b.Project.Root)
 	if err != nil {
 		return err
 	}
@@ -419,7 +419,7 @@ func (c *changer) node(s Step) error {
 // checkServices makes sure MariaDB and Redis answer on their sockets,
 // starting them when either does not.
 func (c *changer) checkServices() error {
-	l := services.Paths(c.b.Dir)
+	l := c.b.paths()
 	if c.answers(l.MariaDBSocket) && c.answers(l.RedisSocket) {
 		c.dbUp = true
 		return nil
@@ -457,7 +457,7 @@ func (c *changer) answers(sock string) bool {
 // Frappe's bench_migrate lock, stops the step; neither is ever deleted.
 // It never runs bench migrate-env, which flushes Redis and deletes env/.
 func (c *changer) migrateSite(name string) (err error) {
-	path := filepath.Join(c.b.Dir, ".weg", "run", "migrate-"+name+".lock")
+	path := filepath.Join(c.b.Project.Root, ".weg", "run", "migrate-"+name+".lock")
 	lock, ok, err := fsutil.TryLock(path)
 	if err != nil {
 		return errs.Failure(errs.CodeFailure, "lock the migrate of "+name, err)
@@ -530,7 +530,7 @@ func (c *changer) awaitRestore() error {
 // complete: a change forward stays recorded for going back, and going
 // back clears the record.
 func (c *changer) start(ctx context.Context) error {
-	sb := services.Bench{Dir: c.b.Dir}
+	sb := services.Bench{Root: c.b.Project.Root, Dir: c.b.Dir}
 	up, err := services.Answers(ctx, sb)
 	if err != nil {
 		return err
@@ -544,7 +544,7 @@ func (c *changer) start(ctx context.Context) error {
 			err = services.StartProcesses(ctx, c.r, sb, names)
 		}
 	} else {
-		_, err = services.Start(ctx, c.r, sb, services.Spec(c.b.Dir, c.b.Config), services.StartOptions{
+		_, err = services.Start(ctx, c.r, sb, services.Spec(c.b.Project.Root, c.b.Dir, c.b.Config), services.StartOptions{
 			Progress: c.opts.Progress,
 			Getenv:   c.opts.Getenv,
 		})

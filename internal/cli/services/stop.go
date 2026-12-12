@@ -67,7 +67,7 @@ func stopServices(ctx context.Context, o *StopOptions) error {
 		return err
 	}
 	w := progress(o.IO, o.Chatter)
-	res, err := svc.Stop(ctx, o.Runner, svc.Bench{Dir: p.BenchDir}, svc.StopOptions{Progress: w})
+	res, err := svc.Stop(ctx, o.Runner, svc.Bench{Root: p.Root, Dir: p.BenchDir}, svc.StopOptions{Progress: w})
 	if err != nil {
 		return err
 	}
