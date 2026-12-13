@@ -12,11 +12,13 @@ Packages sit in numbered layers, and a package imports only from lower layers. `
 | 1 | `run`, `result`, `remote/progress` |
 | 2 | `project`, `creds`, `files/*` |
 | 3 | `frappe`, `remote/site`, `remote/gitx` |
-| 4 | `remote/export`, `frappe/target`, `services`, `toolchain`, `scaffold` |
+| 4 | `remote/export`, `frappe/target`, `services`, `toolchain` (with `selfupdate`), `scaffold` |
 | 5 | `remote/history`, `remote/sitebranch` |
 | 6 | `remote/pull`, `remote/push`, `env` |
 | 7 | `cli/cmdutil`, `cli/*`, with `cli/root` on top |
 | top | `cli`, which only `main` imports |
+
+`selfupdate` shares the `toolchain` component in `.go-arch-lint.yml`: both download a pinned or released binary over HTTPS, check its digest and install it, and both may use only `errs`, `fsutil` and `run`.
 
 A new package is added to the map in the change that creates it, because a Go file outside every component fails the check. `scripts/gate-compare.sh` refuses a change that gives a component a new dependency the base branch lacked, so loosening the map takes a code-owner decision.
 
@@ -31,7 +33,7 @@ Each side effect has one owner, and `depguard` and `forbidigo` fail an import or
 | Writing files | `fsutil` and the file writers under `files/` |
 | cobra | `internal/cli` |
 | YAML, TOML | the `files/*` packages |
-| `net/http` | the packages that talk to a site or a release |
+| `net/http` | `remote/site`, `toolchain` and `selfupdate` |
 
 Code above these owners takes a `run.Runner`, an `*iostreams.IOStreams` or a typed file package, so a test can hand it a fake.
 
@@ -57,6 +59,21 @@ A command is a constructor `NewCmdX(f *cmdutil.Factory, runF func(*XOptions) err
 * **Gates** run in `make check`: format, vet, lint, architecture, deadcode, the confinement and gate self-tests, tests, build and vulnerability scan. `make check-fast` is the short loop.
 
 Run everything through the dev shell: `nix develop -c make check`.
+
+## Releases
+
+A release is built by [GoReleaser](https://goreleaser.com/) from `.goreleaser.yaml`: static binaries (CGO off, `-trimpath`, file times from the commit) for Linux amd64 and arm64 and macOS arm64, one archive each, an SBOM per archive and a SHA-256 checksums file. The version, commit and date are stamped into `internal/build`; a `go install` build reads them from Go's build info instead.
+
+`.github/workflows/release.yml` runs on a `v*` tag. It runs `make check`, builds a draft release, attests the checksums file with GitHub's artifact attestation ([decision 0018](adr/0018-attest-release-checksums.md)), checks an archive against the checksums and the attestation, and only then publishes the draft. That is SLSA Build Level 2 and nothing higher; [Install and verify](install.md#verify-a-release) says how a user checks it.
+
+Locally, in the dev shell:
+
+| Target | Does |
+|---|---|
+| `make snapshot` | the release build into `dist/`, versioned as a snapshot, with nothing published |
+| `make docs` | rewrites `docs/reference/commands.md` from the command tree; `make check` fails while it is stale |
+| `make docs-site` | builds this site with MkDocs in strict mode, so a broken link or anchor fails |
+| `make demos` | renders the VHS tapes in `docs/demos` against shims and a fake site (`nix develop .#demos -c make demos`) |
 
 ## Real-Frappe scripts
 
