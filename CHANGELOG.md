@@ -13,7 +13,7 @@ weg is rebuilt around two ideas: git history for a remote Frappe site, and a loc
 - `weg upgrade` is gone; change the version in the config and run `weg sync --allow-version-change`. `weg sync --update` replaces `weg update`.
 - `weg mcp`, `weg cloud` and the docker, image and container commands are gone. weg builds no images and has no MCP server or cloud mode.
 - `weg workspace` is gone. A clone no longer leaves an expanded workspace; the tree is clean.
-- `weg api` and `weg doctype` are gone, and `weg doc` has only `get`, `list`, `set`, `write` and `delete`. `weg doc rename` and `weg doc schema` are not built: use `weg call frappe.client.rename_doc` and `weg doc get DocType <name>`.
+- `weg api` and `weg doctype` are gone, and `weg doc` has only `get`, `list`, `new`, `set` and `delete`. `weg doc rename` and `weg doc schema` are not built: use `weg call frappe.client.rename_doc` and `weg doc get DocType <name>`.
 - The `weg self` stubs are gone. `self` has `install-tools` and `update`.
 
 **Removed flags**
