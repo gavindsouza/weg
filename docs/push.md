@@ -146,7 +146,7 @@ Push, sync and status write only data to stdout. Progress, warnings and errors g
 | --- | --- | --- |
 | 0 | Done, or nothing to push | |
 | 1 | The site or git failed | `push_incomplete` (stopped partway; rerun sends the rest), `site_unreachable`, `site_auth`, `site_error`, `missing_modified`, `git` |
-| 3 | Refused | `site_changed` (in the preflight, or a 417 during the push), `missing_link_target`, `doctype_missing`, `needs_confirmation`, `uncommitted_changes`, `needs_pull`, `site_branch_behind`, `invalid_document`, `unknown_push_baseline` |
+| 3 | Refused | `site_changed` (in the preflight, or a 417 during the push), `missing_link_target`, `doctype_missing`, `needs_confirmation`, `uncommitted_changes`, `needs_pull`, `site_branch_checked_out`, `site_branch_behind`, `invalid_document`, `unknown_push_baseline` |
 | 130 | Interrupted | |
 
 Every refusal in the preflight writes nothing. A `site_changed` during the push stops it at that document, after the earlier ones were written and recorded.

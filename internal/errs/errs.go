@@ -58,6 +58,9 @@ const (
 	// CodeSiteBranchBehind is a refusal (exit 3): the team's git remote
 	// holds site branch commits the export's site branch lacks.
 	CodeSiteBranchBehind = "site_branch_behind"
+	// CodeSiteBranchCheckedOut is a refusal (exit 3): HEAD names the site
+	// branch, which a pull or push moves without touching the work tree.
+	CodeSiteBranchCheckedOut = "site_branch_checked_out"
 	// CodeUnknownPushBaseline is a refusal (exit 3) of the one-way
 	// migration of an export made before the site branch: its push
 	// baseline file is not a commit, or not an ancestor of HEAD, so the

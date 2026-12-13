@@ -192,7 +192,8 @@ changed the same file.
 
 Pull exits 3 and changes nothing when a file it would change has uncommitted
 changes, or anything is staged and the pull must merge into local commits
-(uncommitted_changes), when the site branch is behind the team's git
+(uncommitted_changes), when the site branch is checked out
+(site_branch_checked_out), when the site branch is behind the team's git
 remote (site_branch_behind), when an export made before the site branch has
 a push baseline that cannot start it (unknown_push_baseline), or when [scope]
 modules names a module the site does not have (unknown_module). Ctrl-C
