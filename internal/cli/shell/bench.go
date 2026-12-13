@@ -87,6 +87,12 @@ func runBench(ctx context.Context, o *BenchOptions) error {
 	if err != nil {
 		return err
 	}
+	// Frappe's bench_helper reads FRAPPE_SITE when no --site is given, so
+	// commands outside frappe.BenchArgs' list still act on the chosen site.
+	// An explicit --site in the arguments wins.
+	if site != "" {
+		cmd.Env = append(cmd.Env, "FRAPPE_SITE="+site)
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = o.IO.In, o.IO.Out, o.IO.ErrOut
 	cmd.Foreground = true
 	return frappe.ExitStatus(o.Runner.Run(ctx, cmd))

@@ -111,7 +111,16 @@ func TestResolveSite(t *testing.T) {
 		},
 		{
 			name: "missing site_config.json", toml: benchToml, flag: "other", sites: []string{"site1"},
-			wantCode: errs.CodeNoSite, wantInMessage: []string{filepath.Join("sites", "other", "site_config.json")},
+			wantCode: errs.CodeSiteMissing, wantInMessage: []string{filepath.Join("sites", "other", "site_config.json")},
+		},
+		{
+			name: "WEG_SITE names a missing site", toml: benchToml, env: "typo.local", sites: []string{"site1"},
+			wantCode: errs.CodeSiteMissing, wantInMessage: []string{filepath.Join("sites", "typo.local", "site_config.json")},
+		},
+		{
+			name: "default site is missing", toml: "[frappe]\nversion = \"15\"\n\n[[sites]]\nname = \"gone\"\n",
+			sites:    []string{"site1"},
+			wantCode: errs.CodeSiteMissing, wantInMessage: []string{filepath.Join("sites", "gone", "site_config.json")},
 		},
 		{
 			name: "a path is not a site name", toml: benchToml, flag: "../site1", sites: []string{"site1"},

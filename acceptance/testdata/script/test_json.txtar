@@ -28,7 +28,7 @@ stdout '^true$'
 
 exits 2 weg test --json --site nowhere.localhost
 ! stdout .
-stderr '"code": "no_site"'
+stderr '"code": "site_missing"'
 
 -- app/pyproject.toml --
 [project]

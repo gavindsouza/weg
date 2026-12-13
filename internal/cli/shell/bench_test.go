@@ -1,11 +1,14 @@
 package shell
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/gavindsouza/weg/internal/cli/cmdutil"
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/run"
 )
@@ -132,5 +135,65 @@ func TestBenchHelpIsNotForwarded(t *testing.T) {
 	}
 	if len(fake.Calls()) != 0 || !strings.Contains(out.String(), "weg bench") {
 		t.Fatalf("calls=%d out=%q", len(fake.Calls()), out.String())
+	}
+}
+
+func benchFactory(site string) (*run.Fake, *cmdutil.Factory) {
+	f, _, _, _ := testFactory()
+	f.Getenv = func(k string) string {
+		if k == "WEG_SITE" {
+			return site
+		}
+		return ""
+	}
+	fake := &run.Fake{}
+	fake.Register(".", "", 0)
+	f.Runner = fake
+	return fake, f
+}
+
+func TestBenchWithAMissingNamedSiteRunsNothing(t *testing.T) {
+	newBench(t, twoSites)
+	fake, f := benchFactory("b.local")
+	cmd := NewCmdBench(f, nil)
+	cmd.SetArgs([]string{"--", "migrate"})
+	cmd.SilenceErrors, cmd.SilenceUsage = true, true
+	err := cmd.Execute()
+	var e *errs.Error
+	if !errors.As(err, &e) || e.Code != errs.CodeSiteMissing || errs.ExitCode(err) != 2 {
+		t.Fatalf("error = %v, want a site_missing usage error", err)
+	}
+	if n := len(fake.Calls()); n != 0 {
+		t.Fatalf("%d calls ran", n)
+	}
+}
+
+func TestBenchExportsTheResolvedSiteForUnlistedCommands(t *testing.T) {
+	newBench(t, twoSites)
+	fake, f := benchFactory("b.localhost")
+	cmd := NewCmdBench(f, nil)
+	cmd.SetArgs([]string{"--", "reinstall"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	calls := fake.Calls()
+	if len(calls) != 1 || !slices.Contains(calls[0].Env, "FRAPPE_SITE=b.localhost") {
+		t.Fatalf("env lacks FRAPPE_SITE=b.localhost: %+v", calls)
+	}
+}
+
+func TestBenchWithoutASiteSetsNoFrappeSite(t *testing.T) {
+	newBench(t, twoSites)
+	t.Setenv("FRAPPE_SITE", "")
+	fake, f := benchFactory("")
+	cmd := NewCmdBench(f, nil)
+	cmd.SetArgs([]string{"--", "reinstall"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	for _, kv := range fake.Calls()[0].Env {
+		if v, ok := strings.CutPrefix(kv, "FRAPPE_SITE="); ok && v != "" {
+			t.Fatalf("unexpected %s", kv)
+		}
 	}
 }

@@ -93,6 +93,10 @@ const (
 	// CodeNoSite is a local command with no site to act on: no --site, no
 	// WEG_SITE, no default site and not exactly one site (exit 2).
 	CodeNoSite = "no_site"
+	// CodeSiteMissing is a site that was named, by --site, WEG_SITE or the
+	// default in weg.toml, but has no site_config.json (exit 2). Unlike
+	// CodeNoSite it must never fall back to running without a site.
+	CodeSiteMissing = "site_missing"
 	// CodeHelperNoReply is a helper call that exited without a reply on
 	// either channel (exit 1). weg never reruns it, because it may have
 	// written to the database.
