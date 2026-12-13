@@ -11,9 +11,12 @@ import (
 )
 
 // newBench makes a bench with two sites, so that no site is chosen unless
-// WEG_SITE names one.
+// WEG_SITE names one. The commands install the Frappe helper in the user
+// cache, so HOME (macOS) and XDG_CACHE_HOME (Linux) point into the test.
 func newBench(t *testing.T, sites string) {
 	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	root := t.TempDir()
 	write := func(name, body string) {
 		p := filepath.Join(root, name)

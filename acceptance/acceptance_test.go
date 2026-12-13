@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -249,13 +250,14 @@ func findIn(name string, dirs []string) (string, bool) {
 }
 
 // workRoot returns the directory the scripts' $WORK directories go in:
-// a fresh one under /tmp, removed when the test ends. The default, under
-// TMPDIR, can be deep enough to push a bench's .weg/run/pc.sock past the
-// 107 bytes a unix socket path may have, which would move the socket out
-// of the bench.
+// a fresh one under /tmp with a short name, removed when the test ends.
+// The default, under TMPDIR, can be deep enough to push a bench's
+// .weg/run/pc.sock past the bytes a unix socket path may have (107 on
+// Linux, 103 on macOS, where $WORK also gains /private), which would move
+// the socket out of the bench.
 func workRoot(t *testing.T) string {
 	t.Helper()
-	dir := fmt.Sprintf("/tmp/wacc-%d-%d", os.Getpid(), time.Now().UnixNano())
+	dir := "/tmp/wacc-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

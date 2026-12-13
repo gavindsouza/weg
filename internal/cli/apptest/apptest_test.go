@@ -105,6 +105,10 @@ type harness struct {
 
 func (h *harness) run(t *testing.T, code int, args ...string) error {
 	t.Helper()
+	// The command installs the Frappe helper in the user cache: under
+	// XDG_CACHE_HOME on Linux, under HOME on macOS.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	ios, _, out, errOut := iostreams.Test()
 	h.out, h.errOut = out, errOut
 	h.fake = &run.Fake{}

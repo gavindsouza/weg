@@ -51,7 +51,9 @@ const fakeVersion = "Process Compose\nVersion:        v1.124.0\n"
 var shortDirs atomic.Int64
 
 // newBench makes a bench under /tmp, short enough for its in-bench socket
-// path, and changes into it. Only apps/frappe and a.localhost exist.
+// path, changes into it and returns its physical path, the form the
+// project root takes: on macOS /tmp is a symlink to /private/tmp. Only
+// apps/frappe and a.localhost exist.
 func newBench(t *testing.T) string {
 	t.Helper()
 	dir := fmt.Sprintf("/tmp/wclisvc-%d-%d", os.Getpid(), shortDirs.Add(1))
@@ -59,6 +61,10 @@ func newBench(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	writeFiles(t, dir, map[string]string{
 		"weg.toml":                           benchToml,
 		"apps/frappe/frappe/__init__.py":     "",
