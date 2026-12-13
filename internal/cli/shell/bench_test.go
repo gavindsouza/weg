@@ -197,3 +197,27 @@ func TestBenchWithoutASiteSetsNoFrappeSite(t *testing.T) {
 		}
 	}
 }
+
+func TestBenchLeavesWholeBenchCommandsUnpinned(t *testing.T) {
+	for _, args := range [][]string{
+		{"serve", "--port", "8001"},
+		{"frappe", "serve", "--port", "8001"},
+		{"doctor"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			newBench(t, twoSites)
+			t.Setenv("FRAPPE_SITE", "")
+			fake, f := benchFactory("a.localhost")
+			cmd := NewCmdBench(f, nil)
+			cmd.SetArgs(append([]string{"--"}, args...))
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			for _, kv := range fake.Calls()[0].Env {
+				if v, ok := strings.CutPrefix(kv, "FRAPPE_SITE="); ok && v != "" {
+					t.Fatalf("%s pins every request to one site", kv)
+				}
+			}
+		})
+	}
+}
