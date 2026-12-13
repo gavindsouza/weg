@@ -28,7 +28,7 @@
         };
       });
 
-      devShells = forAllSystems (pkgs: {
+      devShells = forAllSystems (pkgs: rec {
         default = pkgs.mkShell {
           packages = with pkgs; [
             go_1_27
@@ -53,6 +53,13 @@
             curl
           ];
           # Use the pinned toolchain; never let go.mod trigger a toolchain download.
+          GOTOOLCHAIN = "local";
+        };
+        # The default shell plus vhs, which brings ttyd, ffmpeg and a
+        # browser, for make demos. Kept apart so check never pulls them.
+        demos = pkgs.mkShell {
+          inputsFrom = [ default ];
+          packages = [ pkgs.vhs ];
           GOTOOLCHAIN = "local";
         };
       });

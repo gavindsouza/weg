@@ -9,7 +9,7 @@ SHELL := bash
 BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)
 TOOLS := go gofmt golangci-lint go-arch-lint deadcode govulncheck shellcheck actionlint zizmor yq jq python3 ruff goreleaser mkdocs
 
-.PHONY: check check-fast tools fmt fmt-check vet lint workflows release-config lint-changed arch legacy deadcode confinement gates test test-short build vuln helper snapshot docs docs-site
+.PHONY: check check-fast tools fmt fmt-check vet lint workflows release-config lint-changed arch legacy deadcode confinement gates test test-short build vuln helper snapshot docs docs-site demos
 
 check: tools fmt-check vet lint workflows release-config arch legacy deadcode confinement gates helper docs-site test build vuln
 
@@ -94,6 +94,21 @@ docs-site:
 	@out="$(SITE_DIR)"; \
 	if [ -z "$$out" ]; then out="$$(mktemp -d)"; trap 'rm -rf -- "$$out"' EXIT; fi; \
 	NO_MKDOCS_2_WARNING=1 PYTHONDONTWRITEBYTECODE=1 mkdocs build --strict --site-dir "$$out"
+
+# Renders the VHS tapes in docs/demos to GIFs beside them, inside the
+# acceptance harness: shims, a fake site and a temporary HOME. Not part of
+# check. Run as: nix develop .#demos -c make demos
+# DEMOS_TEXT keeps the text transcripts; without it they go to a temporary
+# directory that is removed.
+DEMOS_TEXT ?=
+demos:
+	@avail="$$(df -Pk /home | awk 'NR == 2 { print $$4 }')"; \
+	if [ "$$avail" -lt $$((10 * 1024 * 1024)) ]; then \
+		echo "make demos needs 10 GB free on /home; $$((avail / 1024 / 1024)) GB are" >&2; exit 1; \
+	fi; \
+	text="$(DEMOS_TEXT)"; \
+	if [ -z "$$text" ]; then text="$$(mktemp -d)"; trap 'rm -rf -- "$$text"' EXIT; fi; \
+	go test ./acceptance -run '^TestDemos$$' -count=1 -timeout 30m -args -demos=$(abspath docs/demos) -demos-text="$$text"
 
 test-short:
 	go test -short -count=1 ./...

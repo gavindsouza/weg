@@ -8,6 +8,8 @@ weg v2.0 is a pre-release until it is tagged. [Install and verify](install.md) s
 
 Clone a site, read what changed on it and by whom, edit a document, check what a push would send, then push.
 
+![weg remote clone, git log --stat, git diff, then weg remote push --dry-run and weg remote push against a site](demos/remote-history.gif)
+
 ```sh
 weg remote clone https://erp.example.com catalog
 cd catalog

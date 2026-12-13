@@ -4,28 +4,7 @@
 
 weg is git for your Frappe site: it keeps a remote site's customisations in git with their history replayed from the site's own Version log, and sends your edits back over REST with an API key and no helper app on the site. It also builds Frappe v15 and v16 environments that you can reproduce through Nix and devbox.
 
-```text
-$ weg remote clone https://erp.example.com catalog
-Frappe version: 15.50.0
-Fetching version history...
-Reconstructing history...
-Cloned to catalog/
-
-$ cd catalog
-$ git log --stat
-commit d9381dd
-Author: Administrator
-
-    feat(api): add Greet
-
- custom/server_script/greet.json | 13 +++++++++++++
- custom/server_script/greet.py   |  1 +
-
-$ weg remote push --dry-run
-would update Server Script Greet
-$ weg remote push
-updated Server Script Greet
-```
+![weg remote clone, git log --stat, git diff, then weg remote push --dry-run and weg remote push against a site](docs/demos/remote-history.gif)
 
 Every commit names the files it changed, and a push refuses when the site changed a document you also changed. See [Cloning and pulling](docs/remote.md) and [Pushing](docs/push.md).
 
