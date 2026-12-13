@@ -51,7 +51,7 @@ A MariaDB outside the range the new Frappe supports gets a warning and does not 
 
 Step 2 writes each site's database dump, its public and private files and a copy of its `site_config.json` into `.weg/backups/<site>/<UTC time>/`. That directory is outside `sites/<site>/private/backups`, which Frappe 16 prunes, and `.weg/.gitignore` keeps it out of git. `.weg/state.json` records each backup's paths under `version_change.backups`. It also records each app's branch and commit before the change, and whether `sites/flow-server` existed.
 
-A recorded backup is never taken again for the same change. A rerun after migrate has started therefore cannot replace the Frappe 15 backup with a Frappe 16 one. weg never deletes backups; remove old ones yourself. The old environment also stays, as `env.15`.
+A recorded backup is never taken again for the same change. A rerun after migrate has started therefore cannot replace the Frappe 15 backup with a Frappe 16 one. weg never deletes backups; remove old ones yourself. Going back needs the backup of the last change, so removing it makes going back impossible: sync then refuses with `no_backup`. The old environment also stays, as `env.15`.
 
 ## Resuming after an interruption
 

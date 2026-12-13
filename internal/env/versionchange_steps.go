@@ -226,17 +226,20 @@ func (c *changer) flowServer() string {
 }
 
 // backupSite backs site up and records the backup. A backup this change
-// recorded already is kept and never taken again, so a rerun after migrate
-// cannot replace it with one of the new version.
+// recorded already is kept and never taken again while its files exist, so
+// a rerun after migrate cannot replace it with one of the new version.
 func (c *changer) backupSite(name string) error {
 	st, err := state.Load(c.b.Project.Root)
 	if err != nil {
 		return err
 	}
 	if rec := st.VersionChange; rec != nil && rec.From == c.from && rec.To == c.to {
-		if _, ok := rec.Backups[name]; ok {
-			progressf(c.opts.Progress, "The backup of %s this change took is kept\n", name)
-			return nil
+		if bk, ok := rec.Backups[name]; ok {
+			if backupOnDisk(c.b, bk) {
+				progressf(c.opts.Progress, "The backup of %s this change took is kept\n", name)
+				return nil
+			}
+			progressf(c.opts.Progress, "The backup of %s this change took is gone from %s; taking it again\n", name, bk.Dir)
 		}
 	}
 	if err = c.ensureDB(); err != nil {
@@ -250,7 +253,7 @@ func (c *changer) backupSite(name string) error {
 		if st.VersionChange.Backups == nil {
 			st.VersionChange.Backups = map[string]state.Backup{}
 		}
-		if _, ok := st.VersionChange.Backups[name]; !ok {
+		if old, ok := st.VersionChange.Backups[name]; !ok || !backupOnDisk(c.b, old) {
 			st.VersionChange.Backups[name] = bk
 		}
 	})

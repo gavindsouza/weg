@@ -12,6 +12,7 @@ import (
 
 	"github.com/gavindsouza/weg/internal/errs"
 	"github.com/gavindsouza/weg/internal/files/state"
+	"github.com/gavindsouza/weg/internal/fsutil"
 	"github.com/gavindsouza/weg/internal/run"
 )
 
@@ -151,6 +152,13 @@ func backFromStopped(b Bench, st *state.State, to string) bool {
 	return true
 }
 
+// backupOnDisk reports whether bk's database dump and site_config.json
+// copy exist, the two files restoring a site needs. weg never deletes a
+// backup, but the user may have.
+func backupOnDisk(b Bench, bk state.Backup) bool {
+	return fsutil.FileExists(b.abs(bk.Database)) && fsutil.FileExists(b.abs(bk.SiteConfig))
+}
+
 // refName names where an app was: its branch, or a detached HEAD.
 func refName(ref state.AppRef) string {
 	if ref.Branch == "" {
@@ -258,16 +266,25 @@ func CheckGoingBack(b Bench, st *state.State) error {
 			"going back to Frappe v%s left %s awaiting restore; sync starts no service and migrates nothing "+
 				"until each is restored:\n  %s", to, strings.Join(rec.AwaitingRestore, ", "), strings.Join(cmds, "\n  ")))
 	}
-	var missing []string
+	var missing, gone []string
 	for _, site := range diskSites(b) {
-		if _, ok := rec.Backups[site]; !ok {
+		bk, ok := rec.Backups[site]
+		switch {
+		case !ok:
 			missing = append(missing, site)
+		case !backupOnDisk(b, bk):
+			gone = append(gone, site+" ("+bk.Dir+")")
 		}
 	}
 	if len(missing) > 0 {
 		return errs.Refused(errs.CodeNoBackup, fmt.Sprintf(
 			"the change from Frappe v%s took no backup of %s, so going back cannot restore it; nothing was changed",
 			to, strings.Join(missing, ", ")))
+	}
+	if len(gone) > 0 {
+		return errs.Refused(errs.CodeNoBackup, fmt.Sprintf(
+			"the backup files of the change from Frappe v%s are missing for %s, so going back cannot restore it; "+
+				"nothing was changed", to, strings.Join(gone, ", ")))
 	}
 	return nil
 }
